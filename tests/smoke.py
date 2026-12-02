@@ -1,0 +1,111 @@
+"""Smoke test for TARS with mocked Worker routes. Run: python3 tests/smoke.py"""
+import json, subprocess, sys, time, os, pathlib
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TONE = (ROOT / "tests" / "tone.mp3").read_bytes()
+WORKER = "https://tars-test.example.workers.dev"
+SHOTS = ROOT / "tests" / "shots"; SHOTS.mkdir(exist_ok=True)
+
+def sse(text_chunks):
+    out = ['event: message_start\ndata: {"type":"message_start"}\n\n']
+    for c in text_chunks:
+        out.append("event: content_block_delta\ndata: " + json.dumps({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": c}}) + "\n\n")
+    out.append('event: message_stop\ndata: {"type":"message_stop"}\n\n')
+    return "".join(out)
+
+failures = []
+def check(cond, msg):
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond: failures.append(msg)
+
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "8000"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chromium", args=["--autoplay-policy=no-user-gesture-required"])
+        page = b.new_page(viewport={"width": 1000, "height": 1300})
+        tts_texts, chat_bodies = [], []
+        replies = [
+            ["<set hum", "or=40/>Copy that. Humor at forty", " percent. Dr. Brand would approve. ", "Anything else?"],
+            ["The answer is 3", ".5 miles. ", "Don't make me ", "repeat it."],
+        ]
+        def handle(route):
+            req = route.request; path = req.url.replace(WORKER, "")
+            if req.headers.get("x-access-code") != "secret":
+                return route.fulfill(status=401, body='{"error":"Access code rejected."}', content_type="application/json")
+            if path == "/ping":
+                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+            if path == "/tts":
+                tts_texts.append(json.loads(req.post_data)["text"])
+                return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
+            if path == "/chat":
+                chat_bodies.append(json.loads(req.post_data))
+                return route.fulfill(status=200, body=sse(replies[len(chat_bodies) - 1]), content_type="text/event-stream")
+            route.fulfill(status=404, body="{}")
+        page.route(WORKER + "/**", handle)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto("http://localhost:8000/index.html")
+        page.screenshot(path=str(SHOTS / "01-boot.png"))
+
+        # First run: power on opens settings
+        page.click("#boot")
+        check(page.is_visible("#settings"), "settings dialog opens on first run")
+        page.fill("#cfgWorker", WORKER); page.fill("#cfgCode", "secret")
+        page.screenshot(path=str(SHOTS / "02-settings.png"))
+        page.click("#testBtn")
+        page.wait_for_function("document.getElementById('testOut').textContent.includes('Connected')")
+        check("Connected" in page.inner_text("#testOut"), "uplink test passes")
+        page.click("#closeSettings")
+        page.wait_for_function("document.getElementById('cacheOut').textContent.startsWith('Ready')", timeout=20000)
+        check(len(tts_texts) >= 40, f"voice library built ({len(tts_texts)} TTS calls)")
+        check(page.inner_text("#uplink") == "UPLINK: OK", "uplink pill shows OK")
+
+        # Local command
+        n_before = len(tts_texts)
+        page.fill("#typeInput", "set honesty to sixty"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(300)
+        check(page.inner_text("#ro-honesty") == "60", "local command sets honesty to 60")
+        check(len(tts_texts) == n_before, "cached settings line plays with no new TTS call")
+        check(len(chat_bodies) == 0, "local command doesn't call Claude")
+
+        # Question about setting should not trigger on a joke request
+        page.fill("#typeInput", "tell me a joke about honesty"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1500)
+        check(len(chat_bodies) == 1, "joke request goes to Claude, not the setting parser")
+        check(page.inner_text("#ro-humor") == "40", "<set> tag from Claude applied (humor 40)")
+        log = page.inner_text("#log")
+        check("<set" not in log, "settings tag hidden from log")
+        check("Dr. Brand would approve." in log, "full reply shown")
+        sys_prompt = chat_bodies[0]["system"]
+        check("Honesty: 60%" in sys_prompt, "system prompt carries live settings")
+        spoken = [t for t in tts_texts[n_before:]]
+        print("   spoken chunks:", spoken)
+        check(any(t.startswith("Copy that.") for t in spoken) and not any("<set" in t for t in spoken), "reply spoken in sentence chunks without tag")
+        check(not any(t.strip() == "Dr." or t.endswith(" Dr.") for t in spoken), "abbreviation 'Dr.' not split")
+        page.wait_for_timeout(2500)
+        page.screenshot(path=str(SHOTS / "03-conversation.png"), full_page=True)
+
+        n2 = len(tts_texts)
+        page.fill("#typeInput", "how far is it"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1500)
+        spoken2 = tts_texts[n2:]
+        print("   spoken chunks:", spoken2)
+        check(any("3.5 miles" in t for t in spoken2), "decimal not split across chunks")
+        check(len(chat_bodies[1]["messages"]) == 3, "conversation history sent (3 messages; local commands stay local)")
+
+        # Light theme + mobile
+        page.click("#themeBtn"); page.wait_for_timeout(200)
+        page.screenshot(path=str(SHOTS / "04-light.png"))
+        m = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        m.goto("http://localhost:8000/index.html"); m.click("#boot"); m.wait_for_timeout(400)
+        m.keyboard.press("Escape"); m.wait_for_timeout(300)
+        m.screenshot(path=str(SHOTS / "05-mobile.png"), full_page=True)
+        check(not errors, "no page errors " + "; ".join(errors))
+        b.close()
+finally:
+    srv.terminate()
+
+print("\n" + ("ALL PASSED" if not failures else f"{len(failures)} FAILED"))
+sys.exit(1 if failures else 0)

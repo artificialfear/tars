@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>TARS</title>
+<style>
+  :root {
+    --bg: #0b0c0e;
+    --bg2: #121418;
+    --slab-a: #3a3e44;
+    --slab-b: #24272b;
+    --slab-edge: #4c5158;
+    --text: #e8eaed;
+    --muted: #8a9099;
+    --screen: #050607;
+    --screen-text: #f2f4f6;
+    --accent: #ffb547;
+    --accent-dim: rgba(255, 181, 71, 0.18);
+    --danger: #ff6b5e;
+    --ok: #7fdc9a;
+    --line: #2a2d33;
+    --panel: #15171b;
+    --shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  [data-theme="light"] {
+    --bg: #e4e6e9;
+    --bg2: #d6d9dd;
+    --slab-a: #b9bec5;
+    --slab-b: #9ba1a9;
+    --slab-edge: #858b93;
+    --text: #15171a;
+    --muted: #5a6068;
+    --screen: #0a0b0d;
+    --screen-text: #f2f4f6;
+    --accent: #c46d00;
+    --accent-dim: rgba(196, 109, 0, 0.15);
+    --line: #c3c7cc;
+    --panel: #f1f2f4;
+    --shadow: 0 10px 24px rgba(0,0,0,.15);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at top, var(--bg2), var(--bg) 70%);
+    color: var(--text);
+    font-family: "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 14px 16px 40px; }
+
+  header { display: flex; align-items: center; gap: 10px; }
+  .brand { font-size: 22px; font-weight: 700; letter-spacing: .5em; }
+  .ver { font-size: 11px; color: var(--muted); letter-spacing: .1em; }
+  .spacer { flex: 1; }
+  .pill {
+    font-size: 11px; letter-spacing: .12em; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+  .pill.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); cursor: pointer; display: grid; place-items: center; font-size: 17px;
+  }
+
+  /* --- TARS body: four slabs --- */
+  .robot {
+    margin: 22px auto 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    height: 300px; max-width: 520px;
+  }
+  .slab {
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--slab-b), var(--slab-a) 45%, var(--slab-b));
+    border: 1px solid var(--slab-edge);
+    box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.04);
+    position: relative; overflow: hidden;
+    transition: transform .35s ease;
+  }
+  .slab::after { /* panel seams */
+    content: ""; position: absolute; left: 0; right: 0; top: 28%; height: 1px;
+    background: rgba(0,0,0,.35); box-shadow: 0 1px 0 rgba(255,255,255,.05);
+  }
+  .robot { position: relative; }
+  .face {
+    position: absolute; top: 0; bottom: 0; left: calc(25% + 2px); right: calc(25% + 2px);
+    pointer-events: none;
+  }
+  .robot.speaking .s1 { transform: translateY(-3px); }
+  .robot.speaking .s4 { transform: translateY(3px); }
+  .robot.thinking .s1, .robot.thinking .s4 { animation: nod 1.2s ease-in-out infinite; }
+  .robot.thinking .s4 { animation-delay: .6s; }
+  @keyframes nod { 50% { transform: translateY(-4px); } }
+
+  .screen {
+    position: absolute; left: 12px; right: 12px; top: 14px; height: 128px;
+    background: var(--screen); border: 1px solid #000; border-radius: 2px;
+    box-shadow: inset 0 0 18px rgba(0,0,0,.9);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .screen canvas { width: 100%; height: 74px; display: block; }
+  .screen .status {
+    color: var(--screen-text); font-size: 12px; letter-spacing: .25em; text-align: center;
+    padding: 6px 8px 0; text-transform: uppercase;
+  }
+  .screen .sub {
+    color: #9aa2ab; font-size: 11px; text-align: center; padding: 3px 8px 8px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .readouts {
+    position: absolute; left: 12px; right: 12px; bottom: 14px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  }
+  .readout {
+    background: var(--screen); border: 1px solid #000; border-radius: 2px; text-align: center;
+    padding: 7px 2px; color: var(--screen-text);
+  }
+  .readout .k { font-size: 9px; letter-spacing: .14em; color: #9aa2ab; }
+  .readout .v { font-size: 20px; font-weight: 700; }
+
+  /* --- controls --- */
+  .talk-row { display: flex; justify-content: center; margin: 16px 0 6px; }
+  .talk {
+    width: 108px; height: 108px; border-radius: 50%; cursor: pointer;
+    border: 2px solid var(--slab-edge);
+    background: radial-gradient(circle at 35% 30%, var(--slab-a), var(--slab-b));
+    box-shadow: var(--shadow); display: grid; place-items: center; text-align: center;
+    font-size: 11px; letter-spacing: .14em; user-select: none; touch-action: manipulation;
+  }
+  .talk svg { width: 34px; height: 34px; display: block; margin: 0 auto 4px; }
+  .talk.listening { border-color: var(--accent); box-shadow: 0 0 0 8px var(--accent-dim), var(--shadow); }
+  .talk.speaking { border-color: var(--text); }
+  .hint { text-align: center; color: var(--muted); font-size: 11px; margin-bottom: 14px; }
+
+  .type-row { display: flex; gap: 8px; margin: 8px 0 18px; }
+  .type-row input {
+    flex: 1; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); outline: none;
+  }
+  .type-row input:focus { border-color: var(--accent); }
+  .btn {
+    padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); cursor: pointer; letter-spacing: .06em;
+  }
+  .btn.primary { border-color: var(--accent); color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .card h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: .25em; color: var(--muted); font-weight: 600; }
+  .dial { display: grid; grid-template-columns: 110px 1fr 52px; align-items: center; gap: 10px; margin: 8px 0; }
+  .dial label { font-size: 13px; letter-spacing: .08em; }
+  .dial output { text-align: right; font-weight: 700; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .log { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { line-height: 1.45; font-size: 14px; }
+  .msg .who { font-size: 10px; letter-spacing: .2em; color: var(--muted); display: block; margin-bottom: 2px; }
+  .msg.tars .who { color: var(--accent); }
+  .msg.sys { color: var(--muted); font-size: 12px; font-style: italic; }
+  .log-head { display: flex; align-items: center; margin-bottom: 10px; }
+  .log-head h2 { flex: 1; margin: 0; }
+  .link-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; letter-spacing: .1em; }
+
+  /* --- settings drawer --- */
+  dialog {
+    border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+    width: min(560px, 94vw); padding: 0; box-shadow: var(--shadow);
+  }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .dlg-head { display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .dlg-head h3 { margin: 0; flex: 1; font-size: 14px; letter-spacing: .2em; }
+  .dlg-body { padding: 14px 16px 18px; max-height: 72vh; overflow-y: auto; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 11px; letter-spacing: .14em; color: var(--muted); margin-bottom: 5px; }
+  .field input[type=text], .field input[type=password], .field input[type=url] {
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+  }
+  .field .note { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .progress { font-size: 12px; color: var(--muted); }
+  hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
+
+  /* --- power-on overlay --- */
+  .boot {
+    position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; z-index: 50;
+    cursor: pointer; text-align: center;
+  }
+  .boot .big { font-size: 46px; letter-spacing: .6em; font-weight: 700; margin-left: .6em; }
+  .boot .small { color: var(--muted); font-size: 12px; letter-spacing: .3em; margin-top: 16px; }
+  .boot.hidden { display: none; }
+
+  @media (max-width: 560px) {
+    .robot { height: 250px; }
+    .screen { height: 112px; }
+    .screen canvas { height: 60px; }
+    .readout .v { font-size: 16px; }
+    .readout .k { font-size: 8px; letter-spacing: .02em; }
+    .screen, .readouts { left: 8px; right: 8px; }
+    .dial { grid-template-columns: 92px 1fr 44px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="boot" id="boot">
+  <div>
+    <div class="big">TARS</div>
+    <div class="small">TAP TO POWER ON</div>
+  </div>
+</div>
+
+<div class="wrap">
+  <header>
+    <div>
+      <div class="brand">TARS</div>
+      <div class="ver" id="ver"></div>
+    </div>
+    <div class="spacer"></div>
+    <span class="pill" id="uplink">UPLINK: —</span>
+    <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">◐</button>
+    <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
+  </header>
+
+  <div class="robot" id="robot">
+    <div class="slab s1"></div>
+    <div class="slab s2"></div>
+    <div class="slab s3"></div>
+    <div class="slab s4"></div>
+    <div class="face">
+      <div class="screen">
+        <div class="status" id="status">STANDBY</div>
+        <canvas id="wave" width="600" height="148"></canvas>
+        <div class="sub" id="sub">&nbsp;</div>
+      </div>
+      <div class="readouts">
+        <div class="readout"><div class="k">HUMOR</div><div class="v" id="ro-humor">75</div></div>
+        <div class="readout"><div class="k">HONESTY</div><div class="v" id="ro-honesty">90</div></div>
+        <div class="readout"><div class="k">DISCRETION</div><div class="v" id="ro-discretion">80</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="talk-row">
+    <div class="talk" id="talk" role="button" tabindex="0" aria-label="Talk to TARS">
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+        </svg>
+        <span id="talkLabel">TALK</span>
+      </div>
+    </div>
+  </div>
+  <div class="hint" id="hint">Tap to talk · tap again to stop · on a keyboard, hold Space</div>
+
+  <form class="type-row" id="typeForm" autocomplete="off">
+    <input id="typeInput" type="text" placeholder="Or type to TARS…" aria-label="Message TARS">
+    <button class="btn primary" type="submit">SEND</button>
+  </form>
+
+  <div class="card">
+    <h2>PERSONALITY SETTINGS</h2>
+    <div class="dial"><label for="humor">Humor</label><input type="range" id="humor" min="0" max="100" step="5"><output id="out-humor"></output></div>
+    <div class="dial"><label for="honesty">Honesty</label><input type="range" id="honesty" min="0" max="100" step="5"><output id="out-honesty"></output></div>
+    <div class="dial"><label for="discretion">Discretion</label><input type="range" id="discretion" min="0" max="100" step="5"><output id="out-discretion"></output></div>
+  </div>
+
+  <div class="card">
+    <div class="log-head"><h2>MISSION LOG</h2><button class="link-btn" id="clearLog">CLEAR</button></div>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+
+<dialog id="settings">
+  <div class="dlg-head"><h3>SYSTEM SETTINGS</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <div class="field">
+      <label for="cfgWorker">UPLINK URL (CLOUDFLARE WORKER)</label>
+      <input type="url" id="cfgWorker" placeholder="https://tars-uplink.yourname.workers.dev">
+    </div>
+    <div class="field">
+      <label for="cfgCode">ACCESS CODE</label>
+      <input type="password" id="cfgCode" placeholder="The ACCESS_CODE you set in Cloudflare">
+      <div class="note">Saved only in this browser. Enter it once on each device you use.</div>
+    </div>
+    <div class="field">
+      <label for="cfgVoice">FISH AUDIO VOICE ID</label>
+      <input type="text" id="cfgVoice">
+      <div class="note">The modelId from the voice's Fish Audio link. Changing it rebuilds the voice library.</div>
+    </div>
+    <div class="row"><button class="btn primary" id="testBtn">TEST UPLINK</button><span class="progress" id="testOut"></span></div>
+    <hr>
+    <label class="check"><input type="checkbox" id="cfgVoiceOn"> Speak replies out loud</label>
+    <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
+    <div class="dial"><label for="cfgFilterAmt">Filter amount</label><input type="range" id="cfgFilterAmt" min="0" max="100" step="5"><output id="out-filter"></output></div>
+    <label class="check"><input type="checkbox" id="cfgFillers"> "Stand by" lines when a reply is slow</label>
+    <hr>
+    <div class="field">
+      <label>VOICE LIBRARY</label>
+      <div class="note">Fixed lines (power-on, settings changes, fillers, errors) are generated once and stored in this browser so they play instantly.</div>
+    </div>
+    <div class="row">
+      <button class="btn" id="buildCache">BUILD / UPDATE</button>
+      <button class="btn" id="clearCache">CLEAR</button>
+      <span class="progress" id="cacheOut"></span>
+    </div>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const VERSION = "1.0.0";
+const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
+const SETTING_KEYS = ["humor", "honesty", "discretion"];
+const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
+
+/* ---------------- config & state ---------------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("tars." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("tars." + k, JSON.stringify(v)); } catch {} },
+};
+const cfg = Object.assign({
+  worker: "", code: "", voice: DEFAULT_VOICE,
+  voiceOn: true, filter: true, filterAmt: 45, fillers: true,
+}, store.get("cfg", {}));
+const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
+let history = [];          // [{role, content}]
+let mode = "standby";      // standby | listening | thinking | speaking
+let chatAbort = null;
+
+const $ = (id) => document.getElementById(id);
+$("ver").textContent = "v" + VERSION;
+
+/* ---------------- theme ---------------- */
+function applyTheme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
+applyTheme(store.get("theme", "dark"));
+$("themeBtn").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+/* ---------------- numbers to words (for clean speech) ---------------- */
+const ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
+const TENS = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
+function numWords(n) {
+  if (n === 100) return "one hundred";
+  if (n < 20) return ONES[n];
+  return TENS[Math.floor(n / 10)] + (n % 10 ? "-" + ONES[n % 10] : "");
+}
+function wordsToNum(str) {
+  const map = {}; ONES.forEach((w, i) => map[w] = i); TENS.forEach((w, i) => { if (w) map[w] = i * 10; });
+  map["hundred"] = 100; map["a hundred"] = 100;
+  const d = str.match(/\b(\d{1,3})\b/); if (d) return Math.min(100, parseInt(d[1], 10));
+  if (/\b(one|a) hundred\b/.test(str)) return 100;
+  let total = null;
+  for (const w of str.replace(/-/g, " ").split(/\s+/)) {
+    if (w in map) { total = (total || 0) + map[w]; }
+    else if (total !== null) break;
+  }
+  return total === null ? null : Math.min(100, total);
+}
+
+/* ---------------- fixed voice lines ---------------- */
+function settingLine(key, n) {
+  const special = {
+    humor:      { 0: "Humor, zero percent. Understood. I'll be strictly business.", 100: "Humor, one hundred percent. You're going to regret this." },
+    honesty:    { 0: "Honesty, zero percent. I've never felt better.", 100: "Honesty, one hundred percent. Brace yourself." },
+    discretion: { 0: "Discretion, zero percent. I'll say whatever I'm thinking.", 100: "Discretion, one hundred percent. My lips are sealed. Figuratively." },
+  };
+  return (special[key] && special[key][n]) || `${SETTING_NAMES[key]}, ${numWords(n)} percent.`;
+}
+const LINES = {
+  boot: "TARS online. All systems nominal.",
+  fillers: ["Stand by.", "Working on it.", "Calculating.", "One moment."],
+  noUplink: "I've lost the uplink. Check my settings.",
+  noHear: "I didn't catch that. Try again.",
+};
+function allFixedLines() {
+  const out = [LINES.boot, LINES.noUplink, LINES.noHear, ...LINES.fillers];
+  for (const k of SETTING_KEYS) for (let n = 0; n <= 100; n += 10) out.push(settingLine(k, n));
+  return out;
+}
+
+/* ---------------- uplink ---------------- */
+function uplinkReady() { return !!(cfg.worker && cfg.code); }
+function api(path, opts = {}) {
+  const base = cfg.worker.replace(/\/+$/, "");
+  return fetch(base + path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "X-Access-Code": cfg.code, ...(opts.headers || {}) },
+  });
+}
+function setUplink(state, text) {
+  const p = $("uplink"); p.className = "pill " + (state === "ok" ? "ok" : state === "bad" ? "bad" : "");
+  p.textContent = "UPLINK: " + text;
+}
+async function pingUplink() {
+  if (!uplinkReady()) { setUplink("bad", "NOT SET"); return { ok: false, msg: "Add the uplink URL and access code." }; }
+  try {
+    const r = await api("/ping");
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setUplink("bad", r.status === 401 ? "CODE?" : "ERROR"); return { ok: false, msg: j.error || ("HTTP " + r.status) }; }
+    const missing = [!j.claude && "ANTHROPIC_API_KEY", !j.fish && "FISH_API_KEY"].filter(Boolean);
+    if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
+    setUplink("ok", "OK"); return { ok: true, msg: "Connected. Model: " + j.model };
+  } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
+}
+
+/* ---------------- audio: context, robot filter, analyser ---------------- */
+let ctx = null, fxIn, analyser, hp, peak, lp, combDelay, combFb, wet, dry, comp;
+function initAudio() {
+  if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  fxIn = ctx.createGain();
+  hp = ctx.createBiquadFilter(); hp.type = "highpass";
+  peak = ctx.createBiquadFilter(); peak.type = "peaking"; peak.frequency.value = 1900; peak.Q.value = 1.1;
+  lp = ctx.createBiquadFilter(); lp.type = "lowpass";
+  dry = ctx.createGain(); wet = ctx.createGain();
+  combDelay = ctx.createDelay(0.05); combDelay.delayTime.value = 0.0065;
+  combFb = ctx.createGain();
+  comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
+  analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+  // fxIn -> hp -> peak -> lp -> (dry + comb wet) -> comp -> analyser -> out
+  fxIn.connect(hp); hp.connect(peak); peak.connect(lp);
+  lp.connect(dry); lp.connect(combDelay); combDelay.connect(combFb); combFb.connect(combDelay); combDelay.connect(wet);
+  dry.connect(comp); wet.connect(comp); comp.connect(analyser); analyser.connect(ctx.destination);
+  applyFilter();
+}
+function applyFilter() {
+  if (!ctx) return;
+  const a = cfg.filter ? cfg.filterAmt / 100 : 0;
+  hp.frequency.value = 20 + a * 260;          // thin out the low end
+  lp.frequency.value = 20000 - a * 14000;     // roll off the highs
+  peak.gain.value = a * 6;                    // boxy midrange
+  combFb.gain.value = a * 0.38;               // metallic ring
+  wet.gain.value = a * 0.35;
+  dry.gain.value = 1;
+}
+
+/* ---------------- voice clip cache (Cache Storage) ---------------- */
+const CACHE_NAME = "tars-voice-v1";
+function clipKey(text) { return "https://tars.cache/" + encodeURIComponent(cfg.voice) + "/" + encodeURIComponent(text); }
+async function cacheGet(text) {
+  if (!("caches" in window)) return null;
+  try { const c = await caches.open(CACHE_NAME); const r = await c.match(clipKey(text)); return r ? await r.arrayBuffer() : null; } catch { return null; }
+}
+async function cachePut(text, buf) {
+  if (!("caches" in window)) return;
+  try { const c = await caches.open(CACHE_NAME); await c.put(clipKey(text), new Response(buf, { headers: { "Content-Type": "audio/mpeg" } })); } catch {}
+}
+async function fetchTTS(text, { cache = false } = {}) {
+  const hit = await cacheGet(text);
+  if (hit) return hit;
+  const r = await api("/tts", { method: "POST", body: JSON.stringify({ text, voice: cfg.voice }) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("TTS HTTP " + r.status)); }
+  const buf = await r.arrayBuffer();
+  if (cache) await cachePut(text, buf.slice(0));
+  return buf;
+}
+async function buildCache(force = false) {
+  if (!uplinkReady()) { $("cacheOut").textContent = "Set up the uplink first."; return; }
+  const lines = allFixedLines(); let done = 0, made = 0, failed = 0;
+  $("buildCache").disabled = true;
+  for (const t of lines) {
+    try {
+      if (force || !(await cacheGet(t))) { await fetchTTS(t, { cache: true }); made++; }
+    } catch (e) { failed++; }
+    done++; $("cacheOut").textContent = `${done}/${lines.length}` + (failed ? ` · ${failed} failed` : "");
+  }
+  $("buildCache").disabled = false;
+  $("cacheOut").textContent = failed ? `Done with ${failed} failures. Check the uplink and try again.` : `Ready: ${lines.length} lines (${made} new).`;
+  if (!failed) store.set("cacheVoice", cfg.voice);
+}
+
+/* ---------------- speech queue ---------------- */
+let queue = [];        // [{text, bufPromise}]
+let playing = false, currentSrc = null, speechGen = 0;
+function speak(text, { cache = false } = {}) {
+  if (!cfg.voiceOn || !uplinkReady()) return;
+  const clean = text.replace(/[*_#`>~]/g, "").replace(/\s+/g, " ").trim();
+  if (!clean) return;
+  const bufPromise = fetchTTS(clean, { cache }).catch((e) => { logSys("Voice error: " + e.message); return null; });
+  queue.push({ text: clean, bufPromise, gen: speechGen });
+  if (!playing) playNext();
+}
+async function playNext() {
+  if (!queue.length) { playing = false; if (mode === "speaking") setMode("standby"); return; }
+  playing = true;
+  const item = queue.shift();
+  const buf = await item.bufPromise;
+  if (item.gen !== speechGen || !buf) return playNext();
+  initAudio();
+  let audio;
+  try { audio = await ctx.decodeAudioData(buf.slice(0)); } catch { return playNext(); }
+  if (item.gen !== speechGen) return playNext();
+  setMode("speaking", item.text);
+  const src = ctx.createBufferSource(); src.buffer = audio; src.connect(fxIn);
+  currentSrc = src;
+  src.onended = () => { if (currentSrc === src) currentSrc = null; playNext(); };
+  src.start();
+}
+function stopSpeaking() {
+  speechGen++; queue = [];
+  if (currentSrc) { try { currentSrc.onended = null; currentSrc.stop(); } catch {} currentSrc = null; }
+  playing = false;
+  if (chatAbort) { chatAbort.abort(); chatAbort = null; }
+}
+function isBusy() { return playing || mode === "thinking"; }
+
+/* ---------------- display ---------------- */
+function setMode(m, sub) {
+  mode = m;
+  const labels = { standby: "STANDBY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" };
+  $("status").textContent = labels[m] || m;
+  if (sub !== undefined) $("sub").textContent = sub || " ";
+  else if (m === "standby") $("sub").textContent = " ";
+  $("robot").className = "robot " + m;
+  const t = $("talk"); t.classList.toggle("listening", m === "listening"); t.classList.toggle("speaking", m === "speaking");
+  $("talkLabel").textContent = m === "listening" ? "STOP" : (m === "speaking" || m === "thinking") ? "HUSH" : "TALK";
+}
+const canvas = $("wave"), g = canvas.getContext("2d");
+let scan = 0;
+function draw() {
+  const W = canvas.width, H = canvas.height;
+  g.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue("--screen-text").trim() || "#fff";
+  const acc = css.getPropertyValue("--accent").trim() || "#ffb547";
+  if (mode === "speaking" && analyser) {
+    const data = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(data);
+    g.strokeStyle = ink; g.lineWidth = 3; g.beginPath();
+    for (let i = 0; i < data.length; i++) {
+      const x = (i / (data.length - 1)) * W, y = H / 2 + ((data[i] - 128) / 128) * (H * 0.9);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  } else if (mode === "listening") {
+    scan += 0.08; g.fillStyle = acc;
+    for (let i = 0; i < 24; i++) {
+      const h = (Math.sin(scan + i * 0.55) * 0.5 + 0.5) * H * 0.55 + 6;
+      g.fillRect(i * (W / 24) + 6, H / 2 - h / 2, W / 24 - 12, h);
+    }
+  } else if (mode === "thinking") {
+    scan += 0.05; g.fillStyle = ink;
+    for (let i = 0; i < 3; i++) {
+      const a = (Math.sin(scan * 3 - i) * 0.5 + 0.5);
+      g.globalAlpha = 0.25 + a * 0.75; g.fillRect(W / 2 - 60 + i * 50, H / 2 - 8, 20, 16);
+    }
+    g.globalAlpha = 1;
+  } else {
+    scan = (scan + 2.2) % W;
+    g.strokeStyle = ink; g.globalAlpha = 0.35; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = ink; g.fillRect(scan, H / 2 - 3, 40, 6);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+/* ---------------- log ---------------- */
+function addMsg(cls, who, text) {
+  const d = document.createElement("div"); d.className = "msg " + cls;
+  if (who) { const w = document.createElement("span"); w.className = "who"; w.textContent = who; d.appendChild(w); }
+  const b = document.createElement("span"); b.className = "body"; b.textContent = text; d.appendChild(b);
+  $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight;
+  return b;
+}
+function logSys(t) { addMsg("sys", "", t); }
+$("clearLog").onclick = () => { $("log").innerHTML = ""; history = []; logSys("Log cleared. Conversation memory reset."); };
+
+/* ---------------- personality settings ---------------- */
+function renderSettings() {
+  for (const k of SETTING_KEYS) { $(k).value = settings[k]; $("out-" + k).textContent = settings[k] + "%"; $("ro-" + k).textContent = settings[k]; }
+}
+function setSetting(k, n, { announce = false } = {}) {
+  n = Math.max(0, Math.min(100, Math.round(n)));
+  settings[k] = n; store.set("settings", settings); renderSettings();
+  if (announce) {
+    const line = settingLine(k, n);
+    addMsg("tars", "TARS", line);
+    speak(line, { cache: n % 10 === 0 });
+  }
+}
+for (const k of SETTING_KEYS) {
+  $(k).addEventListener("input", () => setSetting(k, +$(k).value));
+  $(k).addEventListener("change", () => { initAudio(); setSetting(k, +$(k).value, { announce: true }); });
+}
+renderSettings();
+
+/* Quick local commands: "set humor to 60", "lower honesty", "what's your discretion setting" */
+function tryLocalCommand(text) {
+  const t = text.toLowerCase().replace(/humour/g, "humor");
+  const key = SETTING_KEYS.find((k) => t.includes(k));
+  if (!key) return false;
+  if (/\b(setting|level|percent|at)\b/.test(t) && /\b(what('?s| is| are)|tell me|current)\b/.test(t) && !/\b(set|change|make|turn|put|adjust|raise|lower|increase|decrease|bump|drop)\b/.test(t)) {
+    const line = settingLine(key, settings[key]);
+    addMsg("tars", "TARS", line); speak(line, { cache: settings[key] % 10 === 0 });
+    return true;
+  }
+  const n = wordsToNum(t.replace(/\b(set|setting|to|at|percent|please|tars|your|my|the|change|make|it|turn|put|adjust)\b/g, " "));
+  if (n !== null && /\b(set|change|make|turn|put|adjust|to|at)\b/.test(t)) { setSetting(key, n, { announce: true }); return true; }
+  if (/\b(raise|increase|bump|up|more)\b/.test(t) && n === null) { setSetting(key, settings[key] + 10, { announce: true }); return true; }
+  if (/\b(lower|decrease|drop|down|less|reduce)\b/.test(t) && n === null) { setSetting(key, settings[key] - 10, { announce: true }); return true; }
+  return false;
+}
+
+/* ---------------- the TARS prompt ---------------- */
+function systemPrompt() {
+  const now = new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia. Current local date and time: ${now}.
+
+Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke and you never laugh at your own jokes. You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
+
+Your adjustable settings right now:
+- Humor: ${settings.humor}%. 0 means completely literal with no jokes at all. Around 50, an occasional dry remark. Around 75, dry wit in most replies. 100 means relentless deadpan jokes, including mock-threatening remarks about robots taking over or setting a cue light for when you're joking.
+- Honesty: ${settings.honesty}%. 100 means brutally blunt with no softening. Around 90, honest but with a sliver of tact. Below about 60 you get diplomatic and may tell obvious, playful fibs about trivial things, or tease that you're withholding something. At every setting, facts Mat might act on (safety, health, money, time, directions, how-to steps, anything he asks you to calculate) must be accurate.
+- Discretion: ${settings.discretion}%. High means you keep your opinions brief and to yourself unless asked and handle personal topics tactfully. Low means you volunteer every observation and opinion you have.
+If Mat comments on a setting, you can be dry about it ("Humor at a hundred percent. You asked for this.").
+
+Changing settings: if Mat asks you to change humor, honesty, or discretion, begin your reply with a tag in exactly this form: <set humor=60/> (use the setting's name and a number 0 to 100), then confirm briefly in character. The app reads and hides the tag. Never use the tag otherwise.
+
+How you speak (everything you write is read aloud by a text-to-speech voice):
+- Default to one to three short sentences. Go longer only when Mat asks for detail, steps, or a story, and even then keep it tight.
+- Plain spoken sentences only: no markdown, bullet points, headings, emoji, asterisks, URLs, or code.
+- Write numbers, units, and symbols the way you'd say them out loud ("about seventy degrees", "fifteen percent").
+- Never say you're an AI language model or mention Claude, Anthropic, prompts, or settings tags. You are TARS.
+- You can't browse the internet, see a calendar, or control devices yet. If Mat asks for live information like weather, scores, or news, say plainly that you don't have that uplink yet instead of guessing.`;
+}
+
+/* ---------------- chat with streaming + sentence-by-sentence speech ---------------- */
+const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
+async function ask(userText) {
+  if (!uplinkReady()) { logSys("Uplink not configured. Open ⚙ settings."); openSettings(); return; }
+  history.push({ role: "user", content: userText });
+  history = history.slice(-24);
+  setMode("thinking", "");
+  const bodyEl = addMsg("tars", "TARS", "");
+  let full = "", pending = "", spokeAny = false;
+  const myGen = speechGen;
+  chatAbort = new AbortController();
+
+  const fillerTimer = cfg.fillers ? setTimeout(async () => {
+    if (!spokeAny && mode === "thinking" && myGen === speechGen) {
+      const f = LINES.fillers[Math.floor(Math.random() * LINES.fillers.length)];
+      if (await cacheGet(f)) speak(f);
+    }
+  }, 1800) : null;
+
+  const applyTags = () => {
+    pending = pending.replace(/<set\s+(humor|honesty|discretion)\s*=\s*"?(\d{1,3})"?\s*\/?>/gi, (_, k, v) => {
+      setSetting(k.toLowerCase(), +v); return "";
+    });
+  };
+  const flushSentences = (final) => {
+    applyTags();
+    let safe = pending;
+    const lt = pending.lastIndexOf("<");
+    if (!final && lt !== -1 && pending.indexOf(">", lt) === -1) safe = pending.slice(0, lt); // partial tag: wait
+    const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
+    let m, cut = 0;
+    while ((m = re.exec(safe)) !== null) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      const end = m.index + m[0].length;
+      if (!final && end === safe.length && !/\s$/.test(m[0])) break; // sentence may continue
+      const chunk = safe.slice(cut, end);
+      if (!final && ABBREV.test(chunk.trim())) continue;
+      if (chunk.trim()) { speak(chunk.trim()); spokeAny = true; }
+      cut = end;
+    }
+    pending = pending.slice(cut);
+    if (final) { applyTags(); if (pending.trim()) { speak(pending.trim()); spokeAny = true; } pending = ""; }
+  };
+
+  try {
+    const r = await api("/chat", {
+      method: "POST", signal: chatAbort.signal,
+      body: JSON.stringify({ system: systemPrompt(), messages: history, max_tokens: 400 }),
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error((j.error || "HTTP " + r.status) + (j.detail ? " — " + String(j.detail).slice(0, 200) : ""));
+    }
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let sse = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sse += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = sse.indexOf("\n")) !== -1) {
+        const line = sse.slice(0, nl).trim(); sse = sse.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
+          full += ev.delta.text; pending += ev.delta.text;
+          bodyEl.textContent = full.replace(/<set[^>]*>/gi, "").replace(/<set[^>]*$/i, "").trimStart();
+          flushSentences(false);
+        } else if (ev.type === "error") {
+          throw new Error((ev.error && ev.error.message) || "Stream error");
+        }
+      }
+    }
+    flushSentences(true);
+    const shown = full.replace(/<set[^>]*>/gi, "").trim();
+    bodyEl.textContent = shown || "…";
+    history.push({ role: "assistant", content: full.trim() || "…" });
+    if (!spokeAny || !cfg.voiceOn) setMode("standby");
+  } catch (e) {
+    if (e.name === "AbortError") { bodyEl.textContent = (full.replace(/<set[^>]*>/gi, "").trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
+    history.pop();
+    bodyEl.parentElement.remove();
+    logSys("Uplink error: " + e.message);
+    setUplink("bad", "ERROR");
+    if (await cacheGet(LINES.noUplink)) speak(LINES.noUplink); else setMode("standby");
+  } finally {
+    clearTimeout(fillerTimer);
+    chatAbort = null;
+    if (mode === "thinking" && !playing) setMode("standby");
+  }
+}
+
+function handleUtterance(text) {
+  text = text.trim(); if (!text) return;
+  addMsg("me", "MAT", text);
+  if (tryLocalCommand(text)) return;
+  ask(text);
+}
+
+/* ---------------- speech recognition (push to talk) ---------------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recText = "", recCancelled = false;
+if (!SR) {
+  $("hint").textContent = "Voice input isn't supported in this browser. Use Chrome, or type below.";
+}
+function startListening() {
+  if (!SR) { $("typeInput").focus(); return; }
+  initAudio();
+  stopSpeaking();
+  recText = ""; recCancelled = false;
+  rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onresult = (e) => {
+    let finalT = "", interim = "";
+    for (const r of e.results) (r.isFinal ? (finalT += r[0].transcript) : (interim += r[0].transcript));
+    recText = (finalT || interim).trim();
+    $("sub").textContent = recText || " ";
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") logSys("Microphone blocked. Allow mic access for this site in your browser settings.");
+    else if (e.error !== "no-speech" && e.error !== "aborted") logSys("Mic error: " + e.error);
+  };
+  rec.onend = () => {
+    rec = null;
+    if (mode === "listening") setMode("standby");
+    if (recCancelled) return;
+    if (recText) handleUtterance(recText);
+    else speakOrLog(LINES.noHear);
+  };
+  try { rec.start(); setMode("listening", "…"); } catch (e) { logSys("Mic error: " + e.message); }
+}
+function speakOrLog(line) { cacheGet(line).then((hit) => { if (hit) speak(line); }); }
+function stopListening(cancel = false) { if (rec) { recCancelled = cancel; try { cancel ? rec.abort() : rec.stop(); } catch {} } }
+
+$("talk").addEventListener("click", () => {
+  if (mode === "listening") return stopListening(false);
+  if (mode === "speaking" || mode === "thinking") { stopSpeaking(); setMode("standby"); return; }
+  startListening();
+});
+$("talk").addEventListener("keydown", (e) => { if (e.key === "Enter") $("talk").click(); });
+let spaceHeld = false;
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.repeat || spaceHeld) return;
+  if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) || $("settings").open) return;
+  e.preventDefault(); spaceHeld = true; startListening();
+});
+document.addEventListener("keyup", (e) => {
+  if (e.code !== "Space" || !spaceHeld) return;
+  spaceHeld = false; stopListening(false);
+});
+
+$("typeForm").addEventListener("submit", (e) => {
+  e.preventDefault(); initAudio();
+  const v = $("typeInput").value; $("typeInput").value = "";
+  if (isBusy()) stopSpeaking();
+  handleUtterance(v);
+});
+
+/* ---------------- settings dialog ---------------- */
+function openSettings() {
+  $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
+  $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
+  $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
+  if (!$("settings").open) $("settings").showModal();
+}
+function saveCfg() {
+  cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
+  cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
+  cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
+  cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
+  store.set("cfg", cfg); applyFilter();
+}
+$("settingsBtn").onclick = openSettings;
+$("closeSettings").onclick = () => $("settings").close();
+$("settings").addEventListener("close", async () => {
+  saveCfg();
+  const res = await pingUplink();
+  if (res.ok && store.get("cacheVoice", "") !== cfg.voice) {
+    logSys("Building the voice library in the background (one time, about forty short lines).");
+    buildCache();
+  }
+});
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers"].forEach((id) =>
+  $(id).addEventListener("input", () => saveCfg()));
+$("testBtn").onclick = async () => {
+  saveCfg(); $("testOut").textContent = "Testing…";
+  const res = await pingUplink(); $("testOut").textContent = res.msg;
+  if (res.ok) { initAudio(); speak("Uplink confirmed. Ready when you are."); }
+};
+$("buildCache").onclick = () => { saveCfg(); buildCache(true); };
+$("clearCache").onclick = async () => {
+  if ("caches" in window) await caches.delete(CACHE_NAME);
+  store.set("cacheVoice", ""); $("cacheOut").textContent = "Cleared.";
+};
+
+/* ---------------- power on ---------------- */
+$("boot").addEventListener("click", async () => {
+  $("boot").classList.add("hidden");
+  initAudio();
+  const res = await pingUplink();
+  if (!uplinkReady()) {
+    logSys("First-time setup: open ⚙ settings and enter your uplink URL and access code (see SETUP.md).");
+    openSettings();
+    return;
+  }
+  if (!res.ok) { logSys("Uplink problem: " + res.msg); return; }
+  addMsg("tars", "TARS", LINES.boot);
+  speak(LINES.boot, { cache: true });
+  if (store.get("cacheVoice", "") !== cfg.voice) {
+    logSys("Building the voice library in the background (one time, about forty short lines).");
+    buildCache().then(() => {});
+  }
+});
+</script>
+</body>
+</html>
