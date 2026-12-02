@@ -45,6 +45,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - `/ping` reports `caching: true` on the v1.6 worker. If it doesn't, the page sends the system prompt as a plain string (`uplinkCaching`), so an older worker still works.
 - The page logs `[TARS] tokens: {input, cacheRead, cacheWrite}` to the console and keeps it in `window.tarsLastUsage`.
 
+## Face layout (v1.7)
+- `.face` grid: `.lcds` (left `.lcd` = Mission Log `#log` + CLR `#clearLog`; right `.lcd` = Settings with `input.bar` ranges whose fill is the CSS var `--v`, segmented with a mask) above `.screen` (status, waveform, sub). Under 720px wide, the LCDs stack and the dials sit side by side.
+- Font: `fonts/vt323.woff2` (VT323, SIL OFL), from @fontsource/vt323.
+- The old readout boxes (`#ro-*`) and the cards below the robot were removed.
+
 ## Testing
 `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 

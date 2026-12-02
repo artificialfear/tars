@@ -107,7 +107,7 @@ try:
         n_before = len(tts_texts)
         page.fill("#typeInput", "set honesty to sixty"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(300)
-        check(page.inner_text("#ro-honesty") == "60", "local command sets honesty to 60")
+        check(page.inner_text("#out-honesty") == "60%", "local command sets honesty to 60")
         check(len(tts_texts) == n_before, "cached settings line plays with no new TTS call")
         check(len(chat_bodies) == 0, "local command doesn't call Claude")
 
@@ -115,7 +115,7 @@ try:
         page.fill("#typeInput", "tell me a joke about honesty"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1500)
         check(len(chat_bodies) == 1, "joke request goes to Claude, not the setting parser")
-        check(page.inner_text("#ro-humor") == "40", "<set> tag from Claude applied (humor 40)")
+        check(page.inner_text("#out-humor") == "40%", "<set> tag from Claude applied (humor 40)")
         log = page.inner_text("#log")
         check("<set" not in log, "settings tag hidden from log")
         check("Dr. Brand would approve." in log, "full reply shown")
@@ -196,7 +196,7 @@ try:
         page.screenshot(path=str(SHOTS / "06-calendar-cards.png"), full_page=True)
 
         # Holding Space must not scroll the page
-        page.evaluate("window.scrollTo(0,0)"); page.click("h2")
+        page.evaluate("window.scrollTo(0,0)"); page.click(".hint")
         page.keyboard.down("Space")
         for _ in range(15): page.keyboard.down("Space")  # auto-repeat presses
         page.wait_for_timeout(300); page.keyboard.up("Space"); page.wait_for_timeout(200)

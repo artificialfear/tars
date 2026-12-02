@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.7.0 — 2026-12-01
+- TARS's face now has two green LCD panels: Mission Log on the left, Settings on the right (drag the LED bars to adjust). The status screen with the voice waveform sits below them.
+- New pixel-terminal font (VT323, bundled). On phones the panels stack vertically.
+
 ## v1.6.1 — 2026-12-01
 - Works with both the old and the new uplink, so TARS keeps talking until the new uplink is deployed. Caching turns on automatically once it is.
 
