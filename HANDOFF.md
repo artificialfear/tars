@@ -24,6 +24,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Billed to Mat's Individual Org API credit ($100/month from his Max plan; no auto-reload). About 1 cent per searched question.
 - The page inserts a space between text blocks (search answers arrive as several cited blocks), shows SEARCHING on `server_tool_use`, and tags the log entry.
 
+## Background (v1.4)
+- `#space` canvas, absolutely positioned and centered on the #robot rect (recomputed on resize/load). Original procedural black hole: starfield, about 6000 disk particles (3200 on mobile) with Keplerian speeds and Doppler brightening, a lensed arc plus a faint secondary image for the far side, a shadow, and a photon ring. Dark theme only; toggle `cfg.bg`; pauses when hidden; one static frame if prefers-reduced-motion.
+- Mat first offered a film still of Gargantua. It isn't used: the repo is public and the frame is the film's artwork. Keep the background procedural and original.
+- Gotcha: the element id "space" creates `window.space`, so the renderer is exposed as `window.tarsSpace`.
+
 ## Testing
 `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
