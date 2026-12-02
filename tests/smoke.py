@@ -43,13 +43,21 @@ try:
         replies = [
             ["<set hum", "or=40/>Copy that. Humor at forty", " percent. Dr. Brand would approve. ", "Anything else?"],
             ["The answer is 3", ".5 miles. ", "Don't make me ", "repeat it."],
+            None,
+            ['<event title="Dentist" start="2026-12-03T15:00" loc', 'ation="Smile Dental" alert="30"/>Dentist, Thursday at three. Confirm on screen.'],
+            ['<reminder text="Call Mom" at="2026-12-02T18:30"/>Reminder at six thirty tomorrow. Confirm on screen.'],
+            ['<event title="Winter concert" start="2026-12-05" allday="true"/>All-day concert Saturday. Confirm on screen.'],
         ]
+        added = []
         def handle(route):
             req = route.request; path = req.url.replace(WORKER, "")
             if req.headers.get("x-access-code") != "secret":
                 return route.fulfill(status=401, body='{"error":"Access code rejected."}', content_type="application/json")
             if path == "/ping":
-                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"calendar":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"calendar":true,"calendarWrite":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+            if path == "/calendar/add":
+                added.append(json.loads(req.post_data))
+                return route.fulfill(status=200, content_type="application/json", body='{"ok":true,"id":"x","link":"https://calendar.google.com/x"}')
             if path.startswith("/calendar"):
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"configured": True, "events": [
                     {"title": "Jazz rehearsal", "start": "2026-12-01T16:00", "end": "2026-12-01T17:30", "allDay": False, "location": "Band room"},
@@ -144,6 +152,37 @@ try:
         check("isn't turned on for your Anthropic organization" in log3, "shows hint when search unavailable")
         print("   spoken chunks:", tts_texts[n3:])
         check(tts_texts[n3:][:3] == ["Checking.", "The Falcons won twenty-four to seventeen.", "Try to contain your excitement."], "search answer spoken in order")
+
+        # Calendar writing: event card
+        page.fill("#typeInput", "add dentist thursday at 3"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1200)
+        check("Adding to Mat's calendar" in chat_bodies[3]["system"], "prompt has calendar-write rules")
+        cards = page.locator(".action-card")
+        check(cards.count() == 1, "event tag shows a confirm card")
+        ctext = cards.nth(0).inner_text()
+        print("   card:", ctext.replace("\n", " | "))
+        check("Dentist" in ctext and "Thursday, December 3, 3:00 PM to 4:00 PM" not in ctext and "Thursday, December 3, 3:00 PM" in ctext and "Smile Dental" in ctext and "30 min" in ctext, "card shows title, time, place, alert")
+        check("<event" not in page.inner_text("#log"), "event tag hidden from log")
+        check(len(added) == 0, "nothing added before confirming")
+        cards.nth(0).locator(".add").click(); page.wait_for_timeout(500)
+        check(len(added) == 1 and added[0]["start"] == "2026-12-03T15:00" and added[0]["alertMinutes"] == 30 and added[0]["location"] == "Smile Dental", "ADD sends the event")
+        check("Added to Google Calendar" in cards.nth(0).inner_text(), "card shows added")
+        # reminder card
+        page.fill("#typeInput", "remind me to call mom tomorrow at 6:30pm"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1200)
+        rc = page.locator(".action-card").nth(1)
+        rtext = rc.inner_text(); print("   card:", rtext.replace("\n", " | "))
+        check("Reminder: Call Mom" in rtext and "6:30 PM" in rtext and "Alert at the time" in rtext, "reminder card")
+        rc.locator(".add").click(); page.wait_for_timeout(500)
+        check(added[1]["end"] == "2026-12-02T18:45" and added[1]["alertMinutes"] == 0, "reminder sent as 15-min event with alert at time")
+        # all-day + cancel
+        page.fill("#typeInput", "put the winter concert on saturday"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1200)
+        ac = page.locator(".action-card").nth(2)
+        check("all day" in ac.inner_text(), "all-day card")
+        ac.locator(".cancel").click(); page.wait_for_timeout(300)
+        check(len(added) == 2 and "Cancelled" in ac.inner_text(), "CANCEL adds nothing")
+        page.screenshot(path=str(SHOTS / "06-calendar-cards.png"), full_page=True)
 
         # Holding Space must not scroll the page
         page.evaluate("window.scrollTo(0,0)"); page.click("h2")

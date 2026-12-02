@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5.0 — 2026-12-01
+- TARS can add events and reminders to your Google Calendar. He shows an Add/Cancel card first, so nothing lands without your OK. Reminders buzz your phone at the time.
+- One-time Google sign-in setup: see SETUP.md.
+
 ## v1.4.0 — 2026-12-01
 - Animated black hole behind TARS: a starfield, a swirling accretion disk, and light bent over the top of the shadow. Drawn live in code (original artwork, no image files).
 - Toggle in Settings. Shown in dark theme only. Pauses when the app is in the background, and holds still if your device asks for reduced motion.

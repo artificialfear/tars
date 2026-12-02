@@ -1,10 +1,13 @@
-// TARS uplink — Cloudflare Worker (v1.3)
+// TARS uplink — Cloudflare Worker (v1.5)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
 //   POST /chat      Anthropic Messages API (+ optional web search), streamed back to the page
 //   POST /tts       Fish Audio text-to-speech (returns MP3)
 //   GET  /calendar  next 8 days from Mat's Google Calendar (secret iCal feed)
+//   POST /calendar/add  create an event on Mat's Google Calendar (needs Google sign-in)
+//   GET  /google/connect?code=ACCESS_CODE  one-time Google sign-in (opens in a browser tab)
+//   GET  /google/callback  Google sends you back here; shows the refresh token to save
 // Settings (Cloudflare > Worker > Settings > Variables and Secrets):
 //   ANTHROPIC_API_KEY (secret), FISH_API_KEY (secret), ACCESS_CODE (secret)
 //   GCAL_ICS_URL (secret, optional) Google Calendar "Secret address in iCal format"
@@ -12,6 +15,8 @@
 //   FISH_MODEL (text, optional) default s2.1-pro
 //   ALLOWED_ORIGINS (text, optional) comma list
 //   TIMEZONE (text, optional) default America/New_York
+//   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (secrets) from Google Cloud > Clients
+//   GOOGLE_REFRESH_TOKEN (secret) shown once by /google/callback
 
 const DEFAULT_ORIGINS = [
   "https://artificialfear.github.io",
@@ -41,13 +46,20 @@ export default {
         headers: { ...cors, "Content-Type": "application/json" },
       });
 
+    const url = new URL(request.url);
+
+    // One-time Google sign-in. These are opened in a normal browser tab, so they
+    // can't send the X-Access-Code header: the code travels in a signed state value instead.
+    if (url.pathname === "/google/connect" || url.pathname === "/google/callback") {
+      return googleSignIn(url, env);
+    }
+
     // Access code check (keeps strangers from spending your API credit)
     const code = request.headers.get("X-Access-Code") || "";
     if (!env.ACCESS_CODE || code !== env.ACCESS_CODE) {
       return json({ error: "Access code rejected." }, 401);
     }
 
-    const url = new URL(request.url);
     try {
       if (url.pathname === "/ping") {
         return json({
@@ -55,6 +67,7 @@ export default {
           claude: !!env.ANTHROPIC_API_KEY,
           fish: !!env.FISH_API_KEY,
           calendar: !!env.GCAL_ICS_URL,
+          calendarWrite: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN),
           model: env.CLAUDE_MODEL || "claude-haiku-5-5",
         });
       }
@@ -141,6 +154,41 @@ if (url.pathname === "/tts" && request.method === "POST") {
         const tz = env.TIMEZONE || "America/New_York";
         const days = Math.min(Number(url.searchParams.get("days")) || 8, 31);
         return json({ configured: true, timezone: tz, events: calendarEvents(ics, tz, new Date(), days) });
+      }
+
+      if (url.pathname === "/calendar/add" && request.method === "POST") {
+        if (!env.GOOGLE_REFRESH_TOKEN) return json({ error: "Google Calendar sign-in isn't set up yet." }, 400);
+        const b = await request.json();
+        const tz = env.TIMEZONE || "America/New_York";
+        const title = String(b.title || "").slice(0, 200).trim();
+        if (!title || !b.start) return json({ error: "An event needs a title and a start." }, 400);
+        const event = { summary: title };
+        if (b.location) event.location = String(b.location).slice(0, 300);
+        if (b.description) event.description = String(b.description).slice(0, 2000);
+        if (b.allDay) {
+          const startDate = String(b.start).slice(0, 10);
+          const endDate = b.end ? String(b.end).slice(0, 10) : startDate;
+          event.start = { date: startDate };
+          event.end = { date: addDays(endDate, 1) };            // Google's all-day end date is exclusive
+        } else {
+          const start = String(b.start).slice(0, 16) + ":00";
+          const end = (b.end ? String(b.end).slice(0, 16) : addMinutes(String(b.start).slice(0, 16), 60)) + ":00";
+          event.start = { dateTime: start, timeZone: tz };
+          event.end = { dateTime: end, timeZone: tz };
+        }
+        const alert = Number(b.alertMinutes);
+        event.reminders = Number.isFinite(alert) && alert >= 0
+          ? { useDefault: false, overrides: [{ method: "popup", minutes: Math.min(alert, 40320) }] }
+          : { useDefault: true };
+        const token = await googleAccessToken(env);
+        const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify(event),
+        });
+        const j = await r.json();
+        if (!r.ok) return json({ error: "Google Calendar error " + r.status, detail: (j.error && j.error.message) || "" }, 502);
+        return json({ ok: true, id: j.id, link: j.htmlLink });
       }
 
       return json({ error: "Unknown route." }, 404);
@@ -379,4 +427,97 @@ function fmtWall(d, allDay) {
 
 function unescapeText(s) {
   return s.replace(/\\n/gi, " ").replace(/\\([,;\\])/g, "$1").trim();
+}
+
+// ---------------------------------------------------------------------------
+// Google sign-in and tokens
+// ---------------------------------------------------------------------------
+
+let cachedToken = null, cachedTokenExpires = 0;
+async function googleAccessToken(env) {
+  if (cachedToken && Date.now() < cachedTokenExpires - 60000) return cachedToken;
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      refresh_token: env.GOOGLE_REFRESH_TOKEN,
+      grant_type: "refresh_token",
+    }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error("Google sign-in expired or was revoked (" + (j.error || r.status) + "). Run /google/connect again.");
+  cachedToken = j.access_token;
+  cachedTokenExpires = Date.now() + (j.expires_in || 3600) * 1000;
+  return cachedToken;
+}
+
+async function hmac(key, msg) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg));
+  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/[+/=]/g, "");
+}
+
+function page(title, bodyHtml) {
+  return new Response(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>body{background:#0b0c0e;color:#e8eaed;font-family:Menlo,Consolas,monospace;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.5}
+textarea{width:100%;height:110px;background:#15171b;color:#ffb547;border:1px solid #333;border-radius:8px;padding:10px;font:inherit}
+button{margin-top:10px;padding:10px 16px;border-radius:8px;border:1px solid #ffb547;background:none;color:#ffb547;font:inherit;cursor:pointer}
+code{color:#ffb547}</style></head><body>${bodyHtml}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+}
+
+async function googleSignIn(url, env) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    return page("TARS", "<h2>Not ready</h2><p>Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> to the worker first.</p>");
+  }
+  const redirect = url.origin + "/google/callback";
+  if (url.pathname === "/google/connect") {
+    if (!env.ACCESS_CODE || url.searchParams.get("code") !== env.ACCESS_CODE) {
+      return page("TARS", "<h2>Access code rejected</h2><p>Open <code>/google/connect?code=YOUR_ACCESS_CODE</code>.</p>");
+    }
+    const nonce = crypto.randomUUID();
+    const state = nonce + "." + (await hmac(env.ACCESS_CODE, nonce));
+    const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    auth.search = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: "code",
+      scope: "https://www.googleapis.com/auth/calendar.events",
+      access_type: "offline", prompt: "consent", state,
+    }).toString();
+    return Response.redirect(auth.toString(), 302);
+  }
+  // callback
+  const [nonce, sig] = String(url.searchParams.get("state") || "").split(".");
+  if (!nonce || !sig || sig !== (await hmac(env.ACCESS_CODE || "", nonce))) {
+    return page("TARS", "<h2>Sign-in link expired or invalid</h2><p>Start again from <code>/google/connect</code>.</p>");
+  }
+  if (url.searchParams.get("error")) {
+    return page("TARS", "<h2>Google sign-in was cancelled</h2><p>" + url.searchParams.get("error").replace(/[<>&]/g, "") + "</p>");
+  }
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code: url.searchParams.get("code") || "", client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirect, grant_type: "authorization_code",
+    }),
+  });
+  const j = await r.json();
+  if (!r.ok || !j.refresh_token) {
+    return page("TARS", "<h2>Google didn't return a refresh token</h2><p>" + String(j.error_description || j.error || "Try /google/connect again.").replace(/[<>&]/g, "") + "</p>");
+  }
+  return page("TARS: Google connected", `<h2>Google Calendar connected</h2>
+<p>Last step: copy this token into your Cloudflare worker as a <b>Secret</b> named <code>GOOGLE_REFRESH_TOKEN</code>, then deploy.</p>
+<textarea id="t" readonly>${j.refresh_token}</textarea>
+<button onclick="navigator.clipboard.writeText(document.getElementById('t').value).then(()=>this.textContent='Copied')">Copy token</button>
+<p>Treat it like a password. Close this tab when you're done; it won't be shown again.</p>`);
+}
+
+function addDays(isoDate, n) {
+  const d = new Date(isoDate + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function addMinutes(isoLocal, n) {
+  const d = new Date(isoLocal + ":00Z"); d.setUTCMinutes(d.getUTCMinutes() + n);
+  return d.toISOString().slice(0, 16);
 }
