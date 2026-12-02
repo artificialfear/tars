@@ -60,6 +60,39 @@ The whole setup takes about 30–40 minutes. Do the steps in order and keep a no
 
 Anyone with that secret address can read your calendar. Never post it publicly. If it ever leaks, Google lets you reset it on the same settings page.
 
+## Optional: let TARS add events and reminders (Google sign-in)
+
+This is a one-time setup of about 15 minutes, done on a computer. Afterward, TARS can put events on your Google Calendar. You confirm each one with an Add/Cancel card first. Your phone gets them through the Google Calendar app.
+
+**A. Make a Google Cloud project**
+1. Go to **console.cloud.google.com** and sign in with the Google account that owns your calendar.
+2. Use the project picker at the top → **New project** → name it `TARS` → **Create**, then make sure it's selected.
+3. Search the top bar for **Google Calendar API** → open it → **Enable**.
+
+**B. Set up the sign-in screen**
+4. Search **Google Auth Platform** (it may be called **OAuth consent screen**) → **Get started**.
+   - App name: `TARS` · Support email: you · Audience: **External** · Contact email: you → **Create**.
+5. Open **Audience** → **Publish app** → confirm. *This step matters: while an app is in "Testing," Google signs it out after 7 days. Publishing keeps it signed in. It stays private; only you will use it.*
+
+**C. Make the client**
+6. Open **Clients** → **Create client** → type **Web application** → name `TARS uplink`.
+7. Under **Authorized redirect URIs** → **Add URI** → paste exactly:
+   `https://tars-uplink.mathew-t-graham.workers.dev/google/callback`
+8. **Create.** Google shows a **Client ID** and **Client secret**. Keep that window open.
+
+**D. Give them to the worker**
+9. In Cloudflare, open the worker's **Settings → Variables and Secrets** and add two **Secrets**: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Deploy.
+
+**E. Sign in once**
+10. Open `https://tars-uplink.mathew-t-graham.workers.dev/google/connect?code=YOUR_ACCESS_CODE` (your TARS access code).
+11. Pick your Google account. You'll see **"Google hasn't verified this app."** That's expected, because it's your own app. Click **Advanced → Go to TARS (unsafe) → Continue/Allow**.
+12. The page shows a long **refresh token**. Copy it into Cloudflare as a third **Secret** named `GOOGLE_REFRESH_TOKEN`. Deploy, then close that tab.
+13. In TARS: **⚙ → TEST UPLINK** should say **"+ adding events."**
+
+Try: "TARS, add dentist Thursday at three at Smile Dental," or "Remind me to call Mom tomorrow at six thirty."
+
+If TARS ever says Google sign-in expired, repeat step 10–12. To cut TARS off completely, remove TARS at **myaccount.google.com → Security → Third-party apps**.
+
 ## 5. Power on
 
 1. Open **https://artificialfear.github.io/tars/** in **Chrome**, on your computer or Android phone.

@@ -180,6 +180,16 @@
   .log-head h2 { flex: 1; margin: 0; }
   .link-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 11px; letter-spacing: .1em; }
 
+  .action-card {
+    border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-top: 6px;
+    background: var(--accent-dim); font-size: 13px; line-height: 1.5;
+  }
+  .action-card .kind { font-size: 10px; letter-spacing: .2em; color: var(--accent); }
+  .action-card .ttl { font-size: 15px; font-weight: 700; margin: 2px 0; }
+  .action-card .row { margin-top: 8px; }
+  .action-card .done { color: var(--ok); }
+  .action-card .err { color: var(--danger); }
+
   /* --- settings drawer --- */
   dialog {
     border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
@@ -332,7 +342,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -351,6 +361,7 @@ let history = [];          // [{role, content}]
 let mode = "standby";      // standby | listening | thinking | speaking
 let chatAbort = null;
 let searchWarned = false;
+let calWrite = store.get("calWrite", false);
 
 const $ = (id) => document.getElementById(id);
 $("ver").textContent = "v" + VERSION;
@@ -492,9 +503,11 @@ const LINES = {
   fillers: ["Stand by.", "Working on it.", "Calculating.", "One moment."],
   noUplink: "I've lost the uplink. Check my settings.",
   noHear: "I didn't catch that. Try again.",
+  added: "Copy that. It's on the calendar.",
+  cancelled: "Scrubbed.",
 };
 function allFixedLines() {
-  const out = [LINES.boot, LINES.noUplink, LINES.noHear, ...LINES.fillers];
+  const out = [LINES.boot, LINES.noUplink, LINES.noHear, LINES.added, LINES.cancelled, ...LINES.fillers];
   for (const k of SETTING_KEYS) for (let n = 0; n <= 100; n += 10) out.push(settingLine(k, n));
   return out;
 }
@@ -521,7 +534,9 @@ async function pingUplink() {
     const missing = [!j.claude && "ANTHROPIC_API_KEY", !j.fish && "FISH_API_KEY"].filter(Boolean);
     if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
     setUplink("ok", "OK");
-    return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "linked" : "not linked") + "." };
+    calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
+    return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
+      (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
   } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
 }
 
@@ -827,11 +842,78 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Never say you're an AI language model or mention Claude, Anthropic, prompts, or settings tags. You are TARS.
 - Live data: you have the weather and Mat's calendar below. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
+${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date above ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
 - You can't control devices yet.
 
 ${weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding."}
 
 ${calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet." : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment."}`;
+}
+
+/* ---------------- calendar actions (confirm card) ---------------- */
+function hideTags(t) {
+  return t.replace(/<(set|event|reminder)\b[^>]*>/gi, "").replace(/<(s|se|set|e|ev|eve|even|event|r|re|rem|remi|remin|remind|reminde|reminder)\b[^>]*$/i, "").replace(/<$/, "");
+}
+function parseAttrs(str) {
+  const out = {}; const re = /([a-z]+)\s*=\s*"([^"]*)"/gi; let m;
+  while ((m = re.exec(str))) out[m[1].toLowerCase()] = m[2].trim();
+  return out;
+}
+function niceWhen(start, end, allDay) {
+  const d = new Date(start.length <= 10 ? start + "T12:00" : start);
+  if (isNaN(d)) return start;
+  const day = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  if (allDay) {
+    if (end && end !== start) return day + " through " + new Date(end + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    return day + ", all day";
+  }
+  let s = day + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (end) { const e = new Date(end); if (!isNaN(e)) s += " to " + e.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
+  return s;
+}
+function actionCard(kind, a, anchor) {
+  let ev;
+  if (kind === "reminder") {
+    const at = a.at || a.start || "";
+    const [dd, tt] = at.split("T");
+    let endT = "";
+    if (tt) { const [h, m] = tt.split(":").map(Number); const t = h * 60 + m + 15; endT = dd + "T" + String(Math.floor(t / 60) % 24).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); if (t >= 1440) endT = ""; }
+    ev = { title: "Reminder: " + (a.text || a.title || "reminder"), start: at, end: endT || undefined, allDay: false, alertMinutes: 0, location: "" };
+  } else {
+    const allDay = /^(true|yes|1)$/i.test(a.allday || "") || /^\d{4}-\d{2}-\d{2}$/.test(a.start || "");
+    ev = { title: a.title || "(untitled)", start: a.start || "", end: a.end || undefined, allDay,
+           alertMinutes: a.alert !== undefined && a.alert !== "" ? Number(a.alert) : 10, location: a.location || "" };
+  }
+  const card = document.createElement("div"); card.className = "action-card";
+  const valid = ev.start && /^\d{4}-\d{2}-\d{2}/.test(ev.start) && (ev.allDay || /T\d{2}:\d{2}/.test(ev.start));
+  const alertTxt = ev.allDay ? "" : ev.alertMinutes === 0 ? "Alert at the time" : "Alert " + ev.alertMinutes + " min before";
+  card.innerHTML = `<div class="kind">${kind === "reminder" ? "ADD REMINDER" : "ADD TO CALENDAR"}</div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
+    <div class="row"><button class="btn primary add">ADD</button> <button class="btn cancel">CANCEL</button> <span class="status"></span></div>`;
+  card.querySelector(".ttl").textContent = ev.title;
+  card.querySelector(".when").textContent = valid ? niceWhen(ev.start, kind === "reminder" ? "" : ev.end, ev.allDay) : "Couldn't read the date/time. Cancel and try again.";
+  card.querySelector(".loc").textContent = ev.location ? "At " + ev.location : "";
+  card.querySelector(".alrt").textContent = alertTxt;
+  const addB = card.querySelector(".add"), canB = card.querySelector(".cancel"), st = card.querySelector(".status");
+  if (!valid) addB.disabled = true;
+  addB.onclick = async () => {
+    addB.disabled = canB.disabled = true; st.textContent = "Adding…"; st.className = "status";
+    try {
+      const r = await api("/calendar/add", { method: "POST", body: JSON.stringify(ev) });
+      const j = await r.json();
+      if (!r.ok) throw new Error((j.error || "HTTP " + r.status) + (j.detail ? " (" + j.detail + ")" : ""));
+      st.textContent = "✓ Added to Google Calendar"; st.className = "status done";
+      calCache.at = 0;
+      initAudio(); speak(LINES.added, { cache: true });
+    } catch (e) {
+      st.textContent = "Failed: " + e.message; st.className = "status err"; addB.disabled = canB.disabled = false;
+    }
+  };
+  canB.onclick = () => {
+    addB.disabled = canB.disabled = true; st.textContent = "Cancelled"; st.className = "status";
+    initAudio(); speak(LINES.cancelled, { cache: true });
+  };
+  (anchor || $("log")).appendChild(card);
+  $("log").scrollTop = $("log").scrollHeight;
 }
 
 /* ---------------- chat with streaming + sentence-by-sentence speech ---------------- */
@@ -857,6 +939,11 @@ async function ask(userText) {
   const applyTags = () => {
     pending = pending.replace(/<set\s+(humor|honesty|discretion)\s*=\s*"?(\d{1,3})"?\s*\/?>/gi, (_, k, v) => {
       setSetting(k.toLowerCase(), +v); return "";
+    });
+    pending = pending.replace(/<(event|reminder)\b([^>]*)\/?>/gi, (_, kind, attrs) => {
+      const a = parseAttrs(attrs);
+      actionCard(kind.toLowerCase(), a, bodyEl.parentElement);
+      return "";
     });
   };
   const flushSentences = (final) => {
@@ -911,7 +998,7 @@ async function ask(userText) {
           let piece = ev.delta.text;
           if (newBlock) { newBlock = false; if (/[.!?]$/.test(full.trim()) && piece && !/^\s/.test(piece)) piece = " " + piece; }
           full += piece; pending += piece;
-          bodyEl.textContent = full.replace(/<set[^>]*>/gi, "").replace(/<set[^>]*$/i, "").trimStart();
+          bodyEl.textContent = hideTags(full).trimStart();
           flushSentences(false);
         } else if (ev.type === "error") {
           throw new Error((ev.error && ev.error.message) || "Stream error");
@@ -919,12 +1006,12 @@ async function ask(userText) {
       }
     }
     flushSentences(true);
-    const shown = full.replace(/<set[^>]*>/gi, "").trim();
+    const shown = hideTags(full).trim();
     bodyEl.textContent = (shown || "…") + (searches ? `  [searched the web${searches > 1 ? " ×" + searches : ""}]` : "");
     history.push({ role: "assistant", content: full.trim() || "…" });
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
-    if (e.name === "AbortError") { bodyEl.textContent = (full.replace(/<set[^>]*>/gi, "").trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
+    if (e.name === "AbortError") { bodyEl.textContent = (hideTags(full).trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
     history.pop();
     bodyEl.parentElement.remove();
     logSys("Uplink error: " + e.message);
