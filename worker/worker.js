@@ -1,8 +1,8 @@
-// TARS uplink — Cloudflare Worker (v1.2)
+// TARS uplink — Cloudflare Worker (v1.3)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
-//   POST /chat      Anthropic Messages API, streamed back to the page
+//   POST /chat      Anthropic Messages API (+ optional web search), streamed back to the page
 //   POST /tts       Fish Audio text-to-speech (returns MP3)
 //   GET  /calendar  next 8 days from Mat's Google Calendar (secret iCal feed)
 // Settings (Cloudflare > Worker > Settings > Variables and Secrets):
@@ -30,6 +30,7 @@ export default {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-Access-Code",
       "Access-Control-Max-Age": "86400",
+"Access-Control-Expose-Headers": "X-Search",
       "Vary": "Origin",
     };
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -59,34 +60,53 @@ export default {
       }
 
       if (url.pathname === "/chat" && request.method === "POST") {
-        const body = await request.json();
-        const messages = Array.isArray(body.messages) ? body.messages.slice(-30) : [];
-        if (!messages.length) return json({ error: "No messages." }, 400);
-        const upstream = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": env.ANTHROPIC_API_KEY,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            model: env.CLAUDE_MODEL || "claude-haiku-5-5",
-            max_tokens: Math.min(Number(body.max_tokens) || 400, 800),
-            system: String(body.system || "").slice(0, 20000),
-            messages,
-            stream: true,
-          }),
-        });
-        if (!upstream.ok) {
-          const detail = await upstream.text();
-          return json({ error: "Claude error " + upstream.status, detail }, 502);
-        }
-        return new Response(upstream.body, {
-          headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
-        });
-      }
+const body = await request.json();
+const messages = Array.isArray(body.messages) ? body.messages.slice(-30) : [];
+if (!messages.length) return json({ error: "No messages." }, 400);
+const payload = {
+model: env.CLAUDE_MODEL || "claude-haiku-5-5",
+max_tokens: Math.min(Number(body.max_tokens) || 400, 800),
+system: String(body.system || "").slice(0, 20000),
+messages,
+stream: true,
+};
+const wantSearch = !!body.search;
+if (wantSearch) {
+payload.tools = [{
+type: "web_search_20250305",
+name: "web_search",
+max_uses: 2,
+user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: "America/New_York" },
+}];
+}
+const callClaude = () => fetch("https://api.anthropic.com/v1/messages", {
+method: "POST",
+headers: {
+"x-api-key": env.ANTHROPIC_API_KEY,
+"anthropic-version": "2023-06-01",
+"content-type": "application/json",
+},
+body: JSON.stringify(payload),
+});
+let upstream = await callClaude();
+let searchState = wantSearch ? "on" : "off";
+if (!upstream.ok && wantSearch && upstream.status === 400) {
+const detail = await upstream.text();
+if (!/search/i.test(detail)) return json({ error: "Claude error 400", detail }, 502);
+delete payload.tools; // web search not enabled for this org: answer without it
+searchState = "unavailable";
+upstream = await callClaude();
+}
+if (!upstream.ok) {
+const detail = await upstream.text();
+return json({ error: "Claude error " + upstream.status, detail }, 502);
+}
+return new Response(upstream.body, {
+headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState },
+});
+}
 
-      if (url.pathname === "/tts" && request.method === "POST") {
+if (url.pathname === "/tts" && request.method === "POST") {
         const body = await request.json();
         const text = String(body.text || "").slice(0, 1500);
         if (!text.trim()) return json({ error: "No text." }, 400);

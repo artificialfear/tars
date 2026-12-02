@@ -7,6 +7,20 @@ TONE = (ROOT / "tests" / "tone.mp3").read_bytes()
 WORKER = "https://tars-test.example.workers.dev"
 SHOTS = ROOT / "tests" / "shots"; SHOTS.mkdir(exist_ok=True)
 
+def sse_search():
+    ev = lambda o: "data: " + json.dumps(o) + "\n\n"
+    out = ev({"type": "message_start"})
+    out += ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    out += ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Checking."}})
+    out += ev({"type": "content_block_start", "index": 1, "content_block": {"type": "server_tool_use", "id": "s1", "name": "web_search"}})
+    out += ev({"type": "content_block_start", "index": 2, "content_block": {"type": "web_search_tool_result", "tool_use_id": "s1", "content": []}})
+    out += ev({"type": "content_block_start", "index": 3, "content_block": {"type": "text", "text": ""}})
+    out += ev({"type": "content_block_delta", "index": 3, "delta": {"type": "text_delta", "text": "The Falcons won twenty-four to seventeen. "}})
+    out += ev({"type": "content_block_start", "index": 4, "content_block": {"type": "text", "text": ""}})
+    out += ev({"type": "content_block_delta", "index": 4, "delta": {"type": "text_delta", "text": "Try to contain your excitement."}})
+    out += ev({"type": "message_stop"})
+    return out
+
 def sse(text_chunks):
     out = ['event: message_start\ndata: {"type":"message_start"}\n\n']
     for c in text_chunks:
@@ -45,6 +59,9 @@ try:
                 return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
             if path == "/chat":
                 chat_bodies.append(json.loads(req.post_data))
+                if len(chat_bodies) == 3:
+                    return route.fulfill(status=200, body=sse_search(), content_type="text/event-stream",
+                                         headers={"X-Search": "unavailable", "Access-Control-Expose-Headers": "X-Search"})
                 return route.fulfill(status=200, body=sse(replies[len(chat_bodies) - 1]), content_type="text/event-stream")
             route.fulfill(status=404, body="{}")
         page.route(WORKER + "/**", handle)
@@ -114,6 +131,19 @@ try:
         print("   spoken chunks:", spoken2)
         check(any("3.5 miles" in t for t in spoken2), "decimal not split across chunks")
         check(len(chat_bodies[1]["messages"]) == 3, "conversation history sent (3 messages; local commands stay local)")
+
+        # Web search reply
+        n3 = len(tts_texts)
+        page.fill("#typeInput", "did the falcons win"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1500)
+        check(chat_bodies[2].get("search") is True, "search flag sent to worker")
+        check("Web search for current info" in chat_bodies[2]["system"] or "web_search tool" in chat_bodies[2]["system"], "prompt has search rules")
+        log3 = page.inner_text("#log")
+        check("Checking. The Falcons won twenty-four to seventeen. Try to contain your excitement." in log3, "text blocks joined with spaces")
+        check("[searched the web]" in log3, "log marks searched answer")
+        check("isn't turned on for your Anthropic organization" in log3, "shows hint when search unavailable")
+        print("   spoken chunks:", tts_texts[n3:])
+        check(tts_texts[n3:][:3] == ["Checking.", "The Falcons won twenty-four to seventeen.", "Try to contain your excitement."], "search answer spoken in order")
 
         # Holding Space must not scroll the page
         page.evaluate("window.scrollTo(0,0)"); page.click("h2")
