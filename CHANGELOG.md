@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.10.0 — 2026-12-02
+- Walking pose: TARS's outer slabs now sit behind the two flat center slabs. The left one is stepped up; the right one swings its foot out.
+
+## v1.9.2 — 2026-12-02
+- Fixed answers getting lost on phones. Phones stop listening on their own when you pause, so the "tap again to stop" tap was landing after the question was already sent and cancelled the answer. Taps in the first few seconds after listening ends are now ignored while TARS is working on a reply.
+- After a "Stand by" filler line, the panel now stays on THINK until the real answer arrives, instead of dropping back to STANDBY.
+
 ## v1.9.1 — 2026-12-02
 - Orange sideways "TARS" lettering with braille dots (T-A-R-S) on the panel below the Mission Log.
 

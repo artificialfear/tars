@@ -104,11 +104,19 @@
   }
   .slab::before { top: 18.5%; }
   .slab::after { top: 39.5%; }
-  .robot.speaking .s1 { transform: translateY(-3px); }
-  .robot.speaking .s4 { transform: translateY(3px); }
+  /* Walking pose: the outer slabs sit behind the flat center pair. The left one is
+     straight and stepped up; the right one swings its foot out. Centers never move. */
+  .s2, .s3 { z-index: 2; }
+  .s1, .s4 { z-index: 1; filter: brightness(.82); --dy: 0px; }
+  .s1 { --pose: translate(22%, -2.5%); transform-origin: 50% 50%; }
+  .s4 { --pose: translate(-32%, 1.5%) rotate(-3.5deg); transform-origin: 0 0; }
+  .s1, .s4 { transform: var(--pose) translateY(var(--dy)); }
+  .robot.speaking .s1 { --dy: -3px; }
+  .robot.speaking .s4 { --dy: 3px; }
   .robot.thinking .s1, .robot.thinking .s4 { animation: nod 1.2s ease-in-out infinite; }
   .robot.thinking .s4 { animation-delay: .6s; }
-  @keyframes nod { 50% { transform: translateY(-4px); } }
+  @keyframes nod { 50% { transform: var(--pose) translateY(-4px); } }
+  .s2, .s3 { box-shadow: var(--shadow), -6px 0 14px rgba(0,0,0,.35), 6px 0 14px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04); }
 
   /* --- LCD panels (one per center slab) --- */
   .lcd {
@@ -365,7 +373,7 @@
       </div>
     </div>
   </div>
-  <div class="hint" id="hint">Tap to talk · tap again to stop · on a keyboard, hold Space</div>
+  <div class="hint" id="hint">Tap to talk · TARS sends when you pause · tap while he talks to hush · on a keyboard, hold Space</div>
 
   <form class="type-row" id="typeForm" autocomplete="off">
     <input id="typeInput" type="text" placeholder="Or type to TARS…" aria-label="Message TARS">
@@ -416,7 +424,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.9.1";
+const VERSION = "1.10.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -685,18 +693,23 @@ async function buildCache(force = false) {
 /* ---------------- speech queue ---------------- */
 let queue = [];        // [{text, bufPromise}]
 let playing = false, currentSrc = null, speechGen = 0;
-function speak(text, { cache = false } = {}) {
+function speak(text, { cache = false, filler = false } = {}) {
   if (!cfg.voiceOn || !uplinkReady()) return;
   const clean = text.replace(/[*_#`>~]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return;
   const bufPromise = fetchTTS(clean, { cache }).catch((e) => { logSys("Voice error: " + e.message); return null; });
-  queue.push({ text: clean, bufPromise, gen: speechGen });
+  queue.push({ text: clean, bufPromise, gen: speechGen, filler });
   if (!playing) playNext();
 }
 async function playNext() {
-  if (!queue.length) { playing = false; if (mode === "speaking") setMode("standby"); return; }
+  if (!queue.length) {
+    playing = false; fillerPlaying = false;
+    if (mode === "speaking") setMode(chatAbort ? "thinking" : "standby");   // a filler ended but the answer is still coming
+    return;
+  }
   playing = true;
   const item = queue.shift();
+  fillerPlaying = !!item.filler;
   const buf = await item.bufPromise;
   if (item.gen !== speechGen || !buf) return playNext();
   initAudio();
@@ -709,6 +722,7 @@ async function playNext() {
   src.onended = () => { if (currentSrc === src) currentSrc = null; playNext(); };
   src.start();
 }
+let fillerPlaying = false;
 function stopSpeaking() {
   speechGen++; queue = [];
   if (currentSrc) { try { currentSrc.onended = null; currentSrc.stop(); } catch {} currentSrc = null; }
@@ -1076,7 +1090,7 @@ async function ask(userText) {
   const fillerTimer = cfg.fillers ? setTimeout(async () => {
     if (!spokeAny && mode === "thinking" && myGen === speechGen) {
       const f = LINES.fillers[Math.floor(Math.random() * LINES.fillers.length)];
-      if (await cacheGet(f)) speak(f);
+      if (await cacheGet(f)) speak(f, { filler: true });
     }
   }, 1800) : null;
 
@@ -1183,7 +1197,11 @@ function handleUtterance(text) {
 
 /* ---------------- speech recognition (push to talk) ---------------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, recText = "", recCancelled = false;
+let rec = null, recText = "", recCancelled = false, recEndedAt = 0;
+// Phones end listening on their own when you pause. A tap that lands just after that is
+// almost always the "tap again to stop" tap arriving late, not a request to hush TARS.
+const waitingForAnswer = () => mode === "thinking" || (mode === "speaking" && fillerPlaying);
+const lateStopTap = () => waitingForAnswer() && performance.now() - recEndedAt < 6000;
 if (!SR) {
   $("hint").textContent = "Voice input isn't supported in this browser. Use Chrome, or type below.";
 }
@@ -1204,7 +1222,7 @@ function startListening() {
     else if (e.error !== "no-speech" && e.error !== "aborted") logSys("Mic error: " + e.error);
   };
   rec.onend = () => {
-    rec = null;
+    rec = null; recEndedAt = performance.now();
     if (mode === "listening") setMode("standby");
     if (recCancelled) return;
     if (recText) handleUtterance(recText);
@@ -1217,6 +1235,7 @@ function stopListening(cancel = false) { if (rec) { recCancelled = cancel; try {
 
 $("talk").addEventListener("click", () => {
   if (mode === "listening") return stopListening(false);
+  if (lateStopTap()) return;
   if (mode === "speaking" || mode === "thinking") { stopSpeaking(); setMode("standby"); return; }
   startListening();
 });
@@ -1229,6 +1248,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || spaceIsForTyping()) return;
   e.preventDefault();                      // every Space press, including auto-repeats: no page scroll
   if (e.repeat || spaceHeld) return;
+  if (lateStopTap()) return;
   spaceHeld = true;
   if (mode === "speaking" || mode === "thinking") stopSpeaking();
   startListening();
