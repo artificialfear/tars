@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.12.0 — 2026-12-02 (worker v1.8)
+- TARS reads the Family Google calendar alongside Mat's own. Family events are tagged [Family] so TARS can say whose they are.
+- Worker: new optional text variable GCAL_EXTRA ("Family=<calendar id>", comma-separated for more), read through the existing Google sign-in.
+
 ## v1.11.1 — 2026-12-02
 - Found the real cause of "Working on it" with no answer: TARS's model (Haiku 5.5) does hidden thinking that counts against the reply length limit, so answers that needed a web search ran out of room right after "Checking." The app now asks for twice the room (the current worker allows up to 800 tokens).
 - Worker v1.7 (needs a redeploy): turns hidden thinking off and allows 1,024–1,500 tokens, so the full limit goes to the spoken answer. It automatically falls back if the model refuses those settings.

@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v1.7)
+// TARS uplink — Cloudflare Worker (v1.8)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
@@ -11,6 +11,7 @@
 // Settings (Cloudflare > Worker > Settings > Variables and Secrets):
 //   ANTHROPIC_API_KEY (secret), FISH_API_KEY (secret), ACCESS_CODE (secret)
 //   GCAL_ICS_URL (secret, optional) Google Calendar "Secret address in iCal format"
+//   GCAL_EXTRA (text, optional) more calendars to read via Google sign-in: "Family=<calendar id>,..."
 //   CLAUDE_MODEL (text, optional) default claude-haiku-5-5
 //   FISH_MODEL (text, optional) default s2.1-pro
 //   ALLOWED_ORIGINS (text, optional) comma list
@@ -161,13 +162,18 @@ export default {
       }
 
       if (url.pathname === "/calendar") {
-        if (!env.GCAL_ICS_URL) return json({ configured: false, events: [] });
-        const r = await fetch(env.GCAL_ICS_URL, { cf: { cacheTtl: 300 } });
-        if (!r.ok) return json({ error: "Calendar feed error " + r.status }, 502);
-        const ics = await r.text();
+        if (!env.GCAL_ICS_URL && !env.GCAL_EXTRA) return json({ configured: false, events: [] });
         const tz = env.TIMEZONE || "America/New_York";
         const days = Math.min(Number(url.searchParams.get("days")) || 8, 31);
-        return json({ configured: true, timezone: tz, events: calendarEvents(ics, tz, new Date(), days) });
+        let events = [];
+        if (env.GCAL_ICS_URL) {
+          const r = await fetch(env.GCAL_ICS_URL, { cf: { cacheTtl: 300 } });
+          if (!r.ok) return json({ error: "Calendar feed error " + r.status }, 502);
+          events = calendarEvents(await r.text(), tz, new Date(), days);
+        }
+        const extra = await extraCalendars(env, tz, days);
+        events = events.concat(extra.events).sort((a, b) => a.start.localeCompare(b.start) || (b.allDay - a.allDay));
+        return json({ configured: true, timezone: tz, events: events.slice(0, 80), errors: extra.errors });
       }
 
       if (url.pathname === "/calendar/add" && request.method === "POST") {
@@ -547,4 +553,39 @@ function cleanSystem(sys) {
     });
   }
   return String(sys || "").slice(0, 20000);
+}
+
+// Extra Google calendars (e.g. the Family calendar), read with the same Google sign-in used for adding events.
+// GCAL_EXTRA (text variable): "Family=family123@group.calendar.google.com" — comma-separate more than one.
+async function extraCalendars(env, tz, days) {
+  const out = { events: [], errors: [] };
+  if (!env.GCAL_EXTRA || !env.GOOGLE_REFRESH_TOKEN) return out;
+  const token = await googleAccessToken(env);
+  const today = fmtWall(toWall(new Date(), tz), true);
+  const last = addDays(today, days);
+  for (const item of env.GCAL_EXTRA.split(",")) {
+    const eq = item.indexOf("=");
+    const label = eq > 0 ? item.slice(0, eq).trim() : "Shared";
+    const id = (eq > 0 ? item.slice(eq + 1) : item).trim();
+    if (!id) continue;
+    const q = new URLSearchParams({
+      singleEvents: "true", orderBy: "startTime", maxResults: "100", timeZone: tz,
+      timeMin: new Date(Date.now() - 2 * 86400000).toISOString(),
+      timeMax: new Date(Date.now() + (days + 2) * 86400000).toISOString(),
+    });
+    const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(id) + "/events?" + q, {
+      headers: { "Authorization": "Bearer " + token },
+    });
+    const j = await r.json();
+    if (!r.ok) { out.errors.push(label + ": " + ((j.error && j.error.message) || r.status)); continue; }
+    for (const e of j.items || []) {
+      if (e.status === "cancelled" || !e.start) continue;
+      const allDay = !!e.start.date;
+      const start = allDay ? e.start.date : String(e.start.dateTime).slice(0, 16);
+      const end = allDay ? addDays(e.end.date, -1) : String(e.end.dateTime).slice(0, 16);
+      if ((allDay ? end : end.slice(0, 10)) < today || start.slice(0, 10) >= last) continue;
+      out.events.push({ title: e.summary || "(busy)", start, end, allDay, location: e.location || "", calendar: label });
+    }
+  }
+  return out;
 }
