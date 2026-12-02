@@ -7,7 +7,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
   - Speech input: Chrome Web Speech API (push-to-talk button, or hold Space).
   - Brain: the Worker's `/chat` route streams the Anthropic Messages API (SSE). The page splits the stream into sentences and queues each one for TTS as soon as it's complete, so speech starts before the reply finishes.
   - Voice: the Worker's `/tts` route calls Fish Audio `POST /v1/tts` with `reference_id` = the voice model ID (default `6a57e35f5c8244dbb5d012a3c434ec16`, changeable in settings).
-  - Robot filter: a Web Audio chain (highpass → mid peak → lowpass → short comb delay → compressor → analyser). The "Filter amount" setting controls it.
+  - Robot filter: a Web Audio chain (highpass → mid peak → lowpass → compressor → analyser). The comb delay node is still wired in but muted since v1.0.1, because Mat heard it as echo/reverb. The "Filter amount" setting controls the EQ.
   - Voice library: about 40 fixed lines (boot line, settings confirmations at every 10%, fillers, errors) generated on first run and stored in Cache Storage under `tars-voice-v1`, keyed by voice ID + text. **Audio is never committed to the repo**, deliberately: the voice may be a community clone of a real actor, and the repo is public.
   - Settings (humor / honesty / discretion) go into the system prompt on every turn. They change through sliders, local voice commands (`tryLocalCommand`), or Claude emitting `<set humor=60/>`, which the page applies and hides.
   - localStorage keys: `tars.cfg`, `tars.settings`, `tars.theme`, `tars.cacheVoice`. These are per device.
