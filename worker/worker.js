@@ -202,7 +202,7 @@ function parseICS(text) {
     const head = line.slice(0, ci), value = line.slice(ci + 1);
     const [name, ...paramList] = head.split(";");
     const params = {};
-    for (const p of paramList) { const [k, v] = p.split("="); params[k.toUpperCase()] = (v || "").replace(/"/g, ""); }
+    for (const p of paramList) { const [k, v] = p.split("="); params[k.toUpperCase()] = (v || "").replace(/\x22/g, ""); }
     switch (name.toUpperCase()) {
       case "UID": cur.uid = value; break;
       case "SUMMARY": cur.summary = unescapeText(value); break;

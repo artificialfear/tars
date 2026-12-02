@@ -50,6 +50,16 @@ The whole setup takes about 30–40 minutes. Do the steps in order and keep a no
 3. Tell Claude it's ready. Claude pushes the code.
 4. In the repo, go to **Settings → Pages → Deploy from a branch → `main` / root → Save**. Wait 1–2 minutes.
 
+## Optional: link your Google Calendar (read-only)
+
+1. On a computer, open **calendar.google.com → ⚙ Settings**.
+2. In the left column, under **Settings for my calendars**, click your calendar (usually your name).
+3. Scroll to **Integrate calendar** and copy the **Secret address in iCal format** (it ends in `basic.ics`).
+4. In Cloudflare, open the worker's **Settings → Variables and Secrets → + Add variable**. Type: **Secret**, name: `GCAL_ICS_URL`, value: that address. Deploy.
+5. In TARS, use **⚙ → TEST UPLINK**. It should say "Calendar: linked."
+
+Anyone with that secret address can read your calendar. Never post it publicly. If it ever leaks, Google lets you reset it on the same settings page.
+
 ## 5. Power on
 
 1. Open **https://artificialfear.github.io/tars/** in **Chrome**, on your computer or Android phone.
