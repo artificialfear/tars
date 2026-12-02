@@ -37,7 +37,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Google Cloud project `tars-516502` (named "TARS"): Calendar API enabled; Auth Platform set to External, **In production**; home page plus privacy.html; authorized domains artificialfear.github.io and mathew-t-graham.workers.dev; Web client "TARS uplink" with redirect `https://tars-uplink.mathew-t-graham.workers.dev/google/callback`. Set up 2026-12-01.
 - Not supported yet: editing or deleting events.
 
-## Prompt caching (v1.6)
+## Prompt caching (v1.6; worker deployed 2026-12-01, version 8c8045bc)
 - The system prompt is one fixed text block with `cache_control` (persona, rules, tag formats). It must not contain anything that changes per turn, or the cache breaks. Toggling search or calendar-write changes it, which is fine because that's rare.
 - Per-turn data goes in a `[STATUS <time>] … [END STATUS]` text block at the front of each user message (`liveContext()`). Settings, weather, and calendar are included only when they differ from what was last sent (`lastSent`). User messages are stored in `history` exactly as sent, so the prefix stays identical turn to turn.
 - History is trimmed to 22 messages; trimming or a failed request resets `lastSent`, so the next status is complete.
@@ -54,7 +54,6 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Voice: a Fish Audio community voice Mat found.
 
 ## Open items / ideas for v2
-- **PENDING (2026-12-01): deploy worker v1.6 to Cloudflare.** Chrome was unreachable when it was built. Until then, caching is off but everything works.
 - Smart-home actions (tie into the smart-home / Google Home replacement project) via Claude tool use in the Worker.
 - "Hey TARS" wake word, which would likely need a local/PC version.
 - Persistent memory across sessions (Cloudflare KV).
