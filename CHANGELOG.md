@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9.0 — 2026-12-02
+- Tap the right (Settings) panel to open full-screen settings with big bars and − / + buttons. TARS confirms the new value out loud (once, after you stop tapping). Close with CLOSE, Escape, or a tap outside.
+- The small settings bars are now display-only gauges, so a tap anywhere on the panel opens the big view.
+
 ## v1.8.1 — 2026-12-01
 - Phones: TARS is sized to fit the screen, and the talk button now sits next to the type box in one row pinned to the bottom, so you never have to scroll to talk.
 
