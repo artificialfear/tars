@@ -560,7 +560,7 @@ async function makeBriefing(env, kind, persona) {
   const task = kind === "evening"
     ? "Write Mat's evening preview of TOMORROW: tomorrow's weather, tomorrow's events with times, and anything to prepare tonight."
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming.";
-  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences, times said naturally ("four thirty"). Only mention events that are listed. Use saved notes only if relevant today.`;
+  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences and under 70 words, times said naturally ("four thirty"). Only mention events that are listed. Don't comment on what time the briefing is being given. Use saved notes only if relevant today.`;
   const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\n${weather}\n\nCALENDAR (next 7 days):\n${events}\n\nSAVED NOTES:\n${mem}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
