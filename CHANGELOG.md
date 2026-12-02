@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.0.3 — 2026-12-02
+- Smaller print in the left (log) panel so about twice as many lines fit; it shows the last 12 messages. Tap the panel for the full-size log.
+
 ## v2.0.2 — 2026-12-02
 - Notifications show a TARS silhouette (four slabs, walking pose) in the status bar instead of a white square. Android draws that small icon as a single-color cutout, so it needs a transparent background.
 
