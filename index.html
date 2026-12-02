@@ -14,9 +14,9 @@
   :root {
     --bg: #0b0c0e;
     --bg2: #121418;
-    --slab-a: #3a3e44;
-    --slab-b: #24272b;
-    --slab-edge: #4c5158;
+    --slab-a: #686d75;
+    --slab-b: #464a51;
+    --slab-edge: #80868e;
     --text: #e8eaed;
     --muted: #8a9099;
     --screen: #050607;
@@ -92,6 +92,8 @@
     border-radius: 2px;
     background:
       linear-gradient(90deg, transparent 49.5%, rgba(0,0,0,.28) 49.5%, rgba(0,0,0,.28) 50.5%, transparent 50.5%),
+      linear-gradient(180deg, rgba(255,255,255,.07), transparent 30%, rgba(255,255,255,.04) 62%, transparent 85%),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px),
       linear-gradient(90deg, var(--slab-b), var(--slab-a) 45%, var(--slab-b));
     border: 1px solid var(--slab-edge);
     box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.04);
@@ -424,7 +426,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.10.0";
+const VERSION = "1.10.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };

@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.10.1 — 2026-12-02
+- TARS is a lighter metallic grey in the dark theme, with a faint brushed-metal sheen.
+
 ## v1.10.0 — 2026-12-02
 - Walking pose: TARS's outer slabs now sit behind the two flat center slabs. The left one is stepped up; the right one swings its foot out.
 
