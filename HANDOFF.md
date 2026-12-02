@@ -34,6 +34,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker: `/google/connect?code=ACCESS_CODE` redirects to Google OAuth (scope calendar.events, offline, prompt=consent) with state `nonce.HMAC(ACCESS_CODE, nonce)`. `/google/callback` exchanges the code and **shows the refresh token once** for Mat to save as the secret `GOOGLE_REFRESH_TOKEN`. Claude never handles it. `POST /calendar/add` refreshes the access token (cached in memory) and inserts into `primary` with timeZone America/New_York and a popup alert override.
 - The OAuth app must be **published** (In production), or refresh tokens expire after 7 days.
 - Page: Claude emits `<event title start end location alert allday/>` or `<reminder text at/>`. `applyTags` turns them into `.action-card`s. Reminders become 15-minute events titled "Reminder: …" with alert 0. Nothing is added until Mat taps ADD. The prompt includes the write rules only when `/ping` reports `calendarWrite`.
+- Google Cloud project `tars-516502` (named "TARS"): Calendar API enabled; Auth Platform set to External, **In production**; home page plus privacy.html; authorized domains artificialfear.github.io and mathew-t-graham.workers.dev; Web client "TARS uplink" with redirect `https://tars-uplink.mathew-t-graham.workers.dev/google/callback`. Set up 2026-12-01.
 - Not supported yet: editing or deleting events.
 
 ## Testing
