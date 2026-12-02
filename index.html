@@ -154,6 +154,9 @@
   input[type=range].bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 9px; background: transparent; border: 0; }
   input[type=range].bar::-moz-range-thumb { width: 4px; height: 9px; background: transparent; border: 0; }
   input[type=range].bar:focus-visible { outline: 1px dashed var(--lcd-ink); outline-offset: 2px; }
+  .badge { position: absolute; left: 9%; top: 43%; height: 25%; width: auto; max-width: 84%; fill: #d4683f; pointer-events: none;
+    filter: drop-shadow(0 1px 0 rgba(0,0,0,.45)); }
+  .badge text { font-family: "Avenir Next", "Futura", "Century Gothic", "Segoe UI", Arial, sans-serif; font-size: 50px; font-weight: 500; letter-spacing: 0; }
   #setPanel { cursor: pointer; }
   #setPanel:hover { box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px var(--lcd-dim); }
   #setPanel input[type=range].bar { pointer-events: none; }   /* small bars are gauges; tap opens the big view */
@@ -309,6 +312,7 @@
   <div class="robot" id="robot">
     <div class="slab s1"></div>
     <div class="slab s2">
+      <svg class="badge" viewBox="0 66 78 138" aria-hidden="true"><text transform="translate(40 200) rotate(-90)" x="0" y="0" textLength="128" lengthAdjust="spacingAndGlyphs">TARS</text><circle cx="62" cy="190" r="3.4"/><circle cx="72" cy="190" r="3.4"/><circle cx="52" cy="180" r="3.4"/><circle cx="62" cy="180" r="3.4"/><circle cx="52" cy="158" r="3.4"/><circle cx="52" cy="126" r="3.4"/><circle cx="62" cy="126" r="3.4"/><circle cx="72" cy="126" r="3.4"/><circle cx="62" cy="116" r="3.4"/><circle cx="62" cy="94" r="3.4"/><circle cx="72" cy="94" r="3.4"/><circle cx="52" cy="84" r="3.4"/></svg>
       <section class="lcd" id="logPanel" role="button" tabindex="0" aria-label="Mission log (tap to expand)">
         <div class="lcd-head"><span class="t">LOG</span><span class="status" id="status">STANDBY</span></div>
         <div class="mini" id="miniLog"></div>
@@ -412,7 +416,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.9.0";
+const VERSION = "1.9.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
