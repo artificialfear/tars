@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.9.1 — 2026-12-02
+- Orange sideways "TARS" lettering with braille dots (T-A-R-S) on the panel below the Mission Log.
+
 ## v1.9.0 — 2026-12-02
 - Tap the right (Settings) panel to open full-screen settings with big bars and − / + buttons. TARS confirms the new value out loud (once, after you stop tapping). Close with CLOSE, Escape, or a tap outside.
 - The small settings bars are now display-only gauges, so a tap anywhere on the panel opens the big view.
