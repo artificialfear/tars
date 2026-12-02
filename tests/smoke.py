@@ -64,6 +64,8 @@ try:
                     {"title": "Winter concert", "start": "2026-12-05", "end": "2026-12-05", "allDay": True, "location": ""}]}))
             if path == "/tts":
                 tts_texts.append(json.loads(req.post_data)["text"])
+                if "FISHFAIL" in tts_texts[-1]:
+                    return route.fulfill(status=502, content_type="application/json", body='{"error":"Fish Audio error 402","detail":"{\\"message\\":\\"Insufficient balance\\"}"}')
                 return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
             if path == "/chat":
                 chat_bodies.append(json.loads(req.post_data))
@@ -218,6 +220,17 @@ try:
         for _ in range(15): page.keyboard.down("Space")  # auto-repeat presses
         page.wait_for_timeout(300); page.keyboard.up("Space"); page.wait_for_timeout(200)
         check(page.evaluate("window.scrollY") == 0, "holding Space doesn't scroll")
+
+        # Fish Audio failure: one clear note, answer read with the backup voice
+        page.evaluate("window.__backup = []; speechSynthesis.speak = (u) => { window.__backup.push(u.text); setTimeout(() => u.onend && u.onend(), 30); }; 0")
+        page.evaluate("stopSpeaking(); speak('FISHFAIL one.'); speak('FISHFAIL two.')")
+        page.wait_for_timeout(800)
+        logtxt = page.text_content("#log")
+        check(logtxt.count("out of credits") == 1, "Fish 402 explained once, in plain words")
+        check(page.evaluate("window.__backup") == ["FISHFAIL one.", "FISHFAIL two."], "backup voice reads the answer when Fish fails")
+        # name fix
+        check(page.evaluate("fixName('hey tires what time is it')") == "hey TARS what time is it", "'hey tires' becomes 'hey TARS'")
+        check(page.evaluate("fixName('I need new tires')") == "I need new tires", "real tires left alone")
 
         # Light theme + mobile
         page.click("#themeBtn"); page.wait_for_timeout(200)

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.11.0 — 2026-12-02
+- If TARS's voice service (Fish Audio) fails, the Mission Log now says why in plain words, once (for example, out of credits), and TARS reads the answer with the phone's built-in voice instead of going silent after "Working on it."
+- Voice requests give up after 20 seconds, and replies give up after 45 seconds of silence from the uplink, with a message in the log, instead of hanging forever.
+- Your phone hears "TARS" as "tires," "tars" or "stars." Those get corrected when you're clearly addressing him ("Hey tires…", "…thanks, tires"), and TARS is told to expect the mix-up. "New tires for my car" is left alone.
+
 ## v1.10.1 — 2026-12-02
 - TARS is a lighter metallic grey in the dark theme, with a faint brushed-metal sheen.
 

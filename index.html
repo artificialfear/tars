@@ -426,7 +426,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.10.1";
+const VERSION = "1.11.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -668,12 +668,26 @@ async function cachePut(text, buf) {
   if (!("caches" in window)) return;
   try { const c = await caches.open(CACHE_NAME); await c.put(clipKey(text), new Response(buf, { headers: { "Content-Type": "audio/mpeg" } })); } catch {}
 }
+function voiceErrorText(err, detail) {
+  const m = String(err) + " " + String(detail || "");
+  if (/\b402\b|insufficient|balance|credit/i.test(m)) return "Fish Audio is out of credits (402). Top up at fish.audio, then TARS's voice comes back.";
+  if (/\b401\b|\b403\b|unauthor|invalid api key/i.test(m)) return "Fish Audio rejected the API key (" + err + ").";
+  if (/\b429\b|rate/i.test(m)) return "Fish Audio is rate-limiting TARS right now (429). Try again in a minute.";
+  return err + (detail ? " — " + String(detail).slice(0, 160) : "");
+}
+let voiceErrShown = "";
 async function fetchTTS(text, { cache = false } = {}) {
   const hit = await cacheGet(text);
   if (hit) return hit;
-  const r = await api("/tts", { method: "POST", body: JSON.stringify({ text, voice: cfg.voice }) });
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || ("TTS HTTP " + r.status)); }
-  const buf = await r.arrayBuffer();
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 20000);
+  let r, buf;
+  try {
+    r = await api("/tts", { method: "POST", signal: ac.signal, body: JSON.stringify({ text, voice: cfg.voice }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(voiceErrorText(j.error || ("HTTP " + r.status), j.detail)); }
+    buf = await r.arrayBuffer();
+  } catch (e) {
+    throw e.name === "AbortError" ? new Error("Fish Audio didn't answer within 20 seconds.") : e;
+  } finally { clearTimeout(to); }
   if (cache) await cachePut(text, buf.slice(0));
   return buf;
 }
@@ -699,7 +713,11 @@ function speak(text, { cache = false, filler = false } = {}) {
   if (!cfg.voiceOn || !uplinkReady()) return;
   const clean = text.replace(/[*_#`>~]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return;
-  const bufPromise = fetchTTS(clean, { cache }).catch((e) => { logSys("Voice error: " + e.message); return null; });
+  const bufPromise = fetchTTS(clean, { cache }).catch((e) => {
+    // Say why once per problem (not once per sentence), then read the answer with the phone's own voice.
+    if (voiceErrShown !== e.message) { voiceErrShown = e.message; logSys("Voice error: " + e.message + " Using the backup voice for now."); }
+    return null;
+  });
   queue.push({ text: clean, bufPromise, gen: speechGen, filler });
   if (!playing) playNext();
 }
@@ -713,7 +731,13 @@ async function playNext() {
   const item = queue.shift();
   fillerPlaying = !!item.filler;
   const buf = await item.bufPromise;
-  if (item.gen !== speechGen || !buf) return playNext();
+  if (item.gen !== speechGen) return playNext();
+  if (!buf) {
+    if (item.filler || !("speechSynthesis" in window)) return playNext();
+    setMode("speaking", item.text);
+    return backupSpeak(item.text, item.gen).then(playNext);
+  }
+  if (voiceErrShown) voiceErrShown = "";
   initAudio();
   let audio;
   try { audio = await ctx.decodeAudioData(buf.slice(0)); } catch { return playNext(); }
@@ -725,8 +749,21 @@ async function playNext() {
   src.start();
 }
 let fillerPlaying = false;
+function backupSpeak(text, gen) {
+  return new Promise((done) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.95; u.pitch = 0.6;
+    const v = speechSynthesis.getVoices().find((x) => /^en(-|_)US/i.test(x.lang) && /male|david|guy|daniel/i.test(x.name))
+      || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
+    if (v) u.voice = v;
+    u.onend = u.onerror = () => done();
+    if (gen !== speechGen) return done();
+    speechSynthesis.speak(u);
+  });
+}
 function stopSpeaking() {
   speechGen++; queue = [];
+  try { speechSynthesis.cancel(); } catch {}
   if (currentSrc) { try { currentSrc.onended = null; currentSrc.stop(); } catch {} currentSrc = null; }
   playing = false;
   if (chatAbort) { chatAbort.abort(); chatAbort = null; }
@@ -966,6 +1003,8 @@ function systemPrompt() {
 
 Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke and you never laugh at your own jokes. You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
 
+Speech-to-text: Mat talks to you through his phone's speech recognition, which usually mishears your name as "tires", "tars", "tar", "stars" or "tours". When one of those words is clearly him addressing you, treat it as your name and don't mention the mix-up. If he plainly means car tires, answer about tires.
+
 Status updates: some of Mat's messages begin with a [STATUS ...] block written by the app, not by Mat. It holds the current time and, when they change, your settings, the weather, and his calendar. Always go by the most recent status for each item. Never read a status block aloud or mention it; just use what's in it.
 
 Your adjustable settings (current values are in the latest status):
@@ -1126,6 +1165,9 @@ async function ask(userText) {
     if (final) { applyTags(); if (pending.trim()) { speak(pending.trim()); spokeAny = true; } pending = ""; }
   };
 
+  let stallTimer = null; let stalled = false;
+  const armStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; if (chatAbort) chatAbort.abort(); }, 45000); };
+  armStall();
   try {
     const r = await api("/chat", {
       method: "POST", signal: chatAbort.signal,
@@ -1143,6 +1185,7 @@ async function ask(userText) {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      armStall();
       sse += dec.decode(value, { stream: true });
       let nl;
       while ((nl = sse.indexOf("\n")) !== -1) {
@@ -1177,6 +1220,7 @@ async function ask(userText) {
     history.push({ role: "assistant", content: full.trim() || "…" });
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
+    if (e.name === "AbortError" && stalled) e = new Error("No reply from the uplink in 45 seconds. Try again.");
     if (e.name === "AbortError") { bodyEl.textContent = (hideTags(full).trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
     history.pop(); lastSent = {};   // that status never reached TARS, so resend it next time
     bodyEl.parentElement.remove();
@@ -1184,12 +1228,22 @@ async function ask(userText) {
     setUplink("bad", "ERROR");
     if (await cacheGet(LINES.noUplink)) speak(LINES.noUplink); else setMode("standby");
   } finally {
-    clearTimeout(fillerTimer);
+    clearTimeout(fillerTimer); clearTimeout(stallTimer);
     chatAbort = null;
     if (mode === "thinking" && !playing) setMode("standby");
   }
 }
 
+// Phone speech recognition hears "TARS" as "tires", "tars", "stars"... Fix the common spots:
+// at the start ("Tires, what's..."), after a greeting ("hey tires"), or at the end ("thanks, tires").
+// "My tires" / "new tires" etc. are left alone, and TARS's prompt covers anything this misses.
+const NAME_RE = "(?:tires|tyres|tars|tar's|tarz|tar|stars|tours|tears|tarps)";
+function fixName(t) {
+  return t
+    .replace(new RegExp("^(\\s*(?:hey|hi|hello|ok|okay|yo|so|alright|thanks|thank you)?[\\s,]*)" + NAME_RE + "\\b", "i"), "$1TARS")
+    .replace(new RegExp("\\b(hey|hi|hello|okay|ok|yo|thanks|thank you|good morning|good night|goodnight|morning|night)([\\s,]+)" + NAME_RE + "\\b", "gi"), "$1$2TARS")
+    .replace(new RegExp(",\\s*" + NAME_RE + "([.!?]*)\\s*$", "i"), ", TARS$1");
+}
 function handleUtterance(text) {
   text = text.trim(); if (!text) return;
   addMsg("me", "MAT", text);
@@ -1227,7 +1281,7 @@ function startListening() {
     rec = null; recEndedAt = performance.now();
     if (mode === "listening") setMode("standby");
     if (recCancelled) return;
-    if (recText) handleUtterance(recText);
+    if (recText) handleUtterance(fixName(recText));
     else speakOrLog(LINES.noHear);
   };
   try { rec.start(); setMode("listening", "…"); } catch (e) { logSys("Mic error: " + e.message); }
