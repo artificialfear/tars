@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.11.1 — 2026-12-02
+- Found the real cause of "Working on it" with no answer: TARS's model (Haiku 5.5) does hidden thinking that counts against the reply length limit, so answers that needed a web search ran out of room right after "Checking." The app now asks for twice the room (the current worker allows up to 800 tokens).
+- Worker v1.7 (needs a redeploy): turns hidden thinking off and allows 1,024–1,500 tokens, so the full limit goes to the spoken answer. It automatically falls back if the model refuses those settings.
+
 ## v1.11.0 — 2026-12-02
 - If TARS's voice service (Fish Audio) fails, the Mission Log now says why in plain words, once (for example, out of credits), and TARS reads the answer with the phone's built-in voice instead of going silent after "Working on it."
 - Voice requests give up after 20 seconds, and replies give up after 45 seconds of silence from the uplink, with a message in the log, instead of hanging forever.
