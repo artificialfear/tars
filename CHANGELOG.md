@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.0.2 — 2026-12-02
+- Notifications show a TARS silhouette (four slabs, walking pose) in the status bar instead of a white square. Android draws that small icon as a single-color cutout, so it needs a transparent background.
+
 ## v2.0.1 — 2026-12-02
 - No Fish Audio low-credit warning while the worker uses a "-free" Fish model (it doesn't use credit); Settings → Credits says so instead.
 
