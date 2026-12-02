@@ -1,0 +1,159 @@
+// Run: node tests/worker_test.mjs   (exercises the worker's routes with fake Google/Claude/Fish/KV)
+import worker from "../worker/worker.js";
+
+let fail = 0;
+const check = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail++; };
+
+// --- fake KV
+const store = new Map();
+const KV = {
+  async get(k, type) { const v = store.get(k); return v === undefined ? null : type === "json" ? JSON.parse(v) : v; },
+  async put(k, v) { store.set(k, v); },
+  async list({ prefix, limit }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((name) => ({ name })) }; },
+};
+const env = {
+  ACCESS_CODE: "c", ANTHROPIC_API_KEY: "a", FISH_API_KEY: "f", KV,
+  GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s", GOOGLE_REFRESH_TOKEN: "r",
+  GCAL_EXTRA: "Family=family1@group.calendar.google.com",
+};
+const waits = [];
+const ctx = { waitUntil: (p) => waits.push(p) };
+const settle = async () => { while (waits.length) await waits.shift(); };
+
+// --- fake upstreams
+const calls = [];
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+const d = (n) => { const x = new Date(today + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const sse = (evts) => evts.map((e) => "data: " + JSON.stringify(e) + "\n\n").join("");
+globalThis.fetch = async (url, opts = {}) => {
+  url = String(url); calls.push({ url, opts });
+  if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }));
+  if (url.includes("googleapis.com/calendar")) {
+    if (opts.method === "PATCH") return new Response(JSON.stringify({ id: "ev1", htmlLink: "L" }));
+    if (opts.method === "DELETE") return new Response(null, { status: 204 });
+    if (opts.method === "POST") return new Response(JSON.stringify({ id: "new1", htmlLink: "L" }));
+    if (/events\/ev1$/.test(url)) return new Response(JSON.stringify({ start: { dateTime: d(1) + "T15:00:00-05:00" }, end: { dateTime: d(1) + "T16:30:00-05:00" } }));
+    if (url.includes("family1")) return new Response(JSON.stringify({ items: [{ id: "fam1", summary: "Grandma visit", start: { date: d(2) }, end: { date: d(4) } }] }));
+    return new Response(JSON.stringify({ items: [
+      { id: "ev1", summary: "Dentist", location: "Smile Dental", start: { dateTime: d(1) + "T15:00:00-05:00" }, end: { dateTime: d(1) + "T16:30:00-05:00" } },
+      { id: "old", summary: "Old", start: { dateTime: d(-3) + "T10:00:00-05:00" }, end: { dateTime: d(-3) + "T11:00:00-05:00" } },
+      { id: "x", status: "cancelled", summary: "Gone", start: { date: d(1) }, end: { date: d(2) } }] }));
+  }
+  if (url.includes("api.anthropic.com")) {
+    const body = JSON.parse(opts.body);
+    if (!body.stream) return new Response(JSON.stringify({ content: [{ type: "text", text: "Good morning. Rain later; bring the umbrella. Dentist at three." }], usage: { input_tokens: 900, output_tokens: 40 } }));
+    return new Response(sse([
+      { type: "message_start", message: { usage: { input_tokens: 20, cache_read_input_tokens: 5000, cache_creation_input_tokens: 100, output_tokens: 1 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Checking." } },
+      { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 1500, server_tool_use: { web_search_requests: 2 } } },
+      { type: "message_stop" }]), { headers: { "Content-Type": "text/event-stream" } });
+  }
+  if (url.includes("wallet/self/api-credit")) return new Response(JSON.stringify({ credit: "0.42" }));
+  if (url.includes("open-meteo")) return new Response(JSON.stringify({ current: { temperature_2m: 61, weather_code: 3 }, daily: { time: [d(0)], temperature_2m_max: [70], temperature_2m_min: [55], precipitation_probability_max: [60], weather_code: [61] } }));
+  if (url.startsWith("https://push.example")) return new Response("", { status: url.endsWith("gone") ? 410 : 201 });
+  return new Response("not mocked: " + url, { status: 599 });
+};
+
+const call = async (path, body, method) => {
+  const r = await worker.fetch(new Request("https://w" + path, {
+    method: method || (body ? "POST" : "GET"),
+    headers: { "X-Access-Code": "c", "Content-Type": "application/json", Origin: "https://artificialfear.github.io" },
+    body: body ? JSON.stringify(body) : undefined,
+  }), env, ctx);
+  const text = await r.text(); await settle();
+  try { return { status: r.status, j: JSON.parse(text) }; } catch { return { status: r.status, text }; }
+};
+
+// ping
+let r = await call("/ping");
+check(r.j.ok && r.j.memory && r.j.push && r.j.live && r.j.calendars.length === 2, "ping lists features and calendars");
+check(r.j.vapidPublicKey.length > 80 && JSON.parse(store.get("vapid")).privateKey, "notification keys generated once and kept in KV");
+const k1 = r.j.vapidPublicKey; r = await call("/ping"); check(r.j.vapidPublicKey === k1, "same notification key on the next ping");
+check((await call("/ping".replace("", ""), null)).status === 200, "ping ok");
+const bad = await worker.fetch(new Request("https://w/ping", { headers: { "X-Access-Code": "nope" } }), env, ctx);
+check(bad.status === 401, "wrong access code rejected");
+
+// calendar
+r = await call("/calendar?days=14");
+const titles = r.j.events.map((e) => e.title);
+check(titles.includes("Dentist") && titles.includes("Grandma visit") && !titles.includes("Old") && !titles.includes("Gone"), "reads Mine + Family, drops past/cancelled");
+const fam = r.j.events.find((e) => e.title === "Grandma visit");
+check(fam.calendar === "Family" && fam.cal === "family" && fam.allDay && fam.end === d(3), "family event tagged, all-day end inclusive");
+const den = r.j.events.find((e) => e.title === "Dentist");
+check(den.id === "ev1" && den.cal === "mine" && den.start === d(1) + "T15:00" && !den.calendar, "own event has id, local time, no tag");
+
+calls.length = 0;
+r = await call("/calendar/update", { calendar: "mine", id: "ev1", start: d(2) + "T09:00" });
+const patch = calls.find((c) => c.opts.method === "PATCH");
+check(r.j.ok && patch && JSON.parse(patch.opts.body).end.dateTime === d(2) + "T10:30:00", "moving an event keeps its 90-minute length");
+r = await call("/calendar/delete", { calendar: "mine", id: "ev1" });
+check(r.j.ok && calls.some((c) => c.opts.method === "DELETE" && c.url.endsWith("/primary/events/ev1")), "delete hits the right event");
+calls.length = 0;
+r = await call("/calendar/add", { calendar: "family", title: "Dinner at Mom's", start: d(3) + "T18:00" });
+check(r.j.ok && r.j.calendar === "Family" && calls.some((c) => c.opts.method === "POST" && c.url.includes("family1")), "add to Family calendar");
+r = await call("/calendar/add", { calendar: "nope", title: "x", start: d(3) + "T18:00" });
+check(r.status === 502 && /Unknown calendar/.test(r.j.error), "unknown calendar refused");
+
+// memory
+r = await call("/memory", { action: "add", text: "Mat's dentist is Dr. Patel at Smile Dental." });
+r = await call("/memory", { action: "add", text: "Emily's winter concert is December 14." });
+r = await call("/memory", { action: "add", text: "Emily's winter concert is December 14." });
+check(r.j.items.length === 2, "memory adds, ignores duplicates");
+r = await call("/memory", { action: "forget", text: "the dentist Patel" });
+check(r.j.items.length === 1 && /concert/.test(r.j.items[0].text), "forget removes the matching memory only");
+r = await call("/memory", { action: "delete", id: r.j.items[0].id });
+check(r.j.items.length === 0, "delete by id");
+await call("/memory", { action: "add", text: "Coffee: black, no sugar." });
+
+// chat metering + cut-off log
+r = await call("/chat", { system: [{ type: "text", text: "sys" }], messages: [{ role: "user", content: "hi" }], search: true });
+const month = new Date().toISOString().slice(0, 7);
+const spend = JSON.parse(store.get("spend:" + month));
+const expected = (20 * 0.10 + 100 * 0.125 + 5000 * 0.01 + 1500 * 0.50) / 1e6 + 2 * 0.01;
+check(Math.abs(spend.usd - expected) < 1e-9 && spend.searches === 2 && spend.calls === 1, "chat cost tracked ($" + spend.usd.toFixed(5) + ")");
+const sent = calls.filter((c) => c.url.includes("anthropic")).pop();
+const payload = JSON.parse(sent.opts.body);
+check(payload.thinking.type === "disabled" && payload.max_tokens === 1024, "chat request: thinking off, 1024 tokens");
+r = await call("/logs");
+check(r.j.items.some((x) => x.kind === "chat-cut-off"), "cut-off reply logged");
+await call("/log", { kind: "client-voice", detail: "Fish 402 on phone" });
+r = await call("/logs");
+check(r.j.items[0].kind === "client-voice", "client problems logged, newest first");
+
+// settings + usage + warnings
+r = await call("/settings", { anthropic: { amount: 3, expires: d(5) }, briefing: { time: "06:15", days: [1, 2, 3, 4, 5] } });
+check(r.j.anthropic.amount === 3 && r.j.briefing.time === "06:15" && r.j.evening.enabled === false, "settings saved with defaults");
+r = await call("/usage");
+check(r.j.fish.credit === 0.42, "Fish credit read");
+check(r.j.warnings.length === 3, "warnings: low Fish, low Anthropic, expiring soon → " + r.j.warnings.join(" | "));
+
+// push + briefing
+const sub = (ep) => ({ endpoint: "https://push.example/" + ep, keys: { p256dh: "BO33uUUbAQ549kFfAqbaYcNHGU9LTQBeYOW5Eoe0Ysf4Use8rC06H4Y76vXROWiJdAC86EfQOkPOwIYCd-qKG0Q", auth: "1FTvWTMBs4llcqZK3ZMR4g" } });
+await call("/push/subscribe", { subscription: sub("phone"), device: "Android" });
+await call("/push/subscribe", { subscription: sub("gone") });
+r = await call("/push/test", {});
+check(r.j.sent === 1 && r.j.devices === 1, "push sent to live device, expired one dropped");
+const pushReq = calls.filter((c) => c.url === "https://push.example/phone").pop();
+check(pushReq.opts.headers["Content-Encoding"] === "aes128gcm" && /^vapid t=/.test(pushReq.opts.headers.Authorization), "push is encrypted + VAPID-signed");
+r = await call("/briefing", { kind: "morning" });
+check(/umbrella/.test(r.j.text), "briefing generated");
+const bReq = calls.filter((c) => c.url.includes("anthropic")).pop();
+const bUser = JSON.parse(bReq.opts.body).messages[0].content;
+check(/Dentist/.test(bUser) && /Grandma visit \[Family\]/.test(bUser) && /Coffee/.test(bUser) && /Savannah weather/.test(bUser), "briefing sees weather, both calendars, memory");
+
+// scheduled run: force "now" into the briefing window by setting the time to the current minute
+const wall = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+const hhmm = String(wall.getHours()).padStart(2, "0") + ":" + String(wall.getMinutes()).padStart(2, "0");
+await call("/settings", { briefing: { enabled: true, time: hhmm, days: [0, 1, 2, 3, 4, 5, 6] } });
+store.delete("sent:briefing"); store.delete("sent:credit");
+calls.length = 0;
+await worker.scheduled({}, env, ctx); await settle();
+const pushes = calls.filter((c) => c.url === "https://push.example/phone").length;
+check(pushes >= 1 && store.get("sent:briefing") === today, "cron sends the morning briefing once (" + pushes + " push" + (pushes > 1 ? "es incl. credit warning)" : ")"));
+calls.length = 0;
+await worker.scheduled({}, env, ctx); await settle();
+check(calls.filter((c) => c.url.startsWith("https://push.example") && true).length === 0, "cron doesn't repeat the same day");
+
+console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
+process.exit(fail ? 1 : 0);

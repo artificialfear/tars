@@ -1,8 +1,6 @@
 // Run: node tests/calendar_test.mjs
 import fs from "fs";
-const src = fs.readFileSync(new URL("../worker/worker.js", import.meta.url), "utf8") + "\nexport { calendarEvents };\n";
-fs.writeFileSync("/tmp/worker_test.mjs", src);
-const { calendarEvents } = await import("/tmp/worker_test.mjs");
+import { calendarEvents } from "../worker/lib/ics.js";
 const ics = fs.readFileSync(new URL("./fixture.ics", import.meta.url), "utf8");
 const now = new Date("2026-12-02T01:30:00Z"); // = Tue Dec 1, 8:30 PM Eastern
 const ev = calendarEvents(ics, "America/New_York", now, 8);

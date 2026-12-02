@@ -1,0 +1,177 @@
+"""Tests for v2 features (memory, calendar changes, family calendar, streaming voice, briefing,
+credits, settings panels) with a mocked uplink. Run: python3 tests/v2_test.py"""
+import json, subprocess, sys, time, math, struct, pathlib, datetime
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TONE = (ROOT / "tests" / "tone.mp3").read_bytes()
+WORKER = "https://tars-test.example.workers.dev"
+SHOTS = ROOT / "tests" / "shots"; SHOTS.mkdir(exist_ok=True)
+failures = []
+def check(c, m):
+    print(("PASS " if c else "FAIL ") + m)
+    if not c: failures.append(m)
+
+today = datetime.date.today()
+d = lambda n: (today + datetime.timedelta(days=n)).isoformat()
+def sse(chunks):
+    ev = lambda o: "data: " + json.dumps(o) + "\n\n"
+    out = ev({"type": "message_start", "message": {"usage": {"input_tokens": 10}}})
+    out += ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+    for c in chunks: out += ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": c}})
+    return out + ev({"type": "message_stop"})
+
+def pcm(seconds=0.4, freq=220):
+    n = int(44100 * seconds)
+    return b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * freq * i / 44100))) for i in range(n))
+
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "8001"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(0.8)
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="chromium", args=["--autoplay-policy=no-user-gesture-required"])
+        page = b.new_page(viewport={"width": 1000, "height": 1300}); page.set_default_timeout(8000)
+        state = {"memory": [], "tts": [], "chat": [], "posts": [], "replies": [], "ws_texts": [], "ws_mode": "ok", "ws_count": 0}
+
+        def handle(route):
+            req = route.request; path = req.url.replace(WORKER, "").split("?")[0]
+            body = json.loads(req.post_data) if req.post_data else {}
+            if path == "/ping":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "ok": True, "claude": True, "fish": True, "calendar": True, "calendarWrite": True, "caching": True,
+                    "model": "claude-haiku-5-5", "fishModel": "s2.1-pro", "voiceStyle": "steady-1",
+                    "memory": True, "logs": True, "live": True, "push": False, "vapidPublicKey": "",
+                    "calendars": [{"key": "mine", "label": "Mine"}, {"key": "family", "label": "Family"}]}))
+            if path == "/tts":
+                state["tts"].append(body["text"]); return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
+            if path == "/calendar":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"configured": True, "withIds": True, "events": [
+                    {"title": "Dentist", "start": d(1) + "T15:00", "end": d(1) + "T16:00", "allDay": False, "location": "Smile Dental", "id": "g1", "cal": "mine"},
+                    {"title": "Jazz rehearsal", "start": d(2) + "T16:00", "end": d(2) + "T17:30", "allDay": False, "location": "", "id": "g2", "cal": "mine", "recurring": True},
+                    {"title": "Grandma visit", "start": d(3), "end": d(4), "allDay": True, "location": "", "id": "f1", "cal": "family", "calendar": "Family"}]}))
+            if path.startswith("/calendar/"):
+                state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "calendar": "Family" if body.get("calendar") == "family" else "Mine"}))
+            if path == "/memory":
+                if body.get("action") == "add": state["memory"].append({"id": "m%d" % len(state["memory"]), "text": body["text"]})
+                if body.get("action") == "delete": state["memory"] = [m for m in state["memory"] if m["id"] != body["id"]]
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": state["memory"]}))
+            if path == "/log":
+                state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+            if path == "/usage":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"month": "2026-12", "spend": {"usd": 0.4213, "calls": 57, "searches": 9},
+                    "fish": {"credit": 0.8}, "anthropic": {"remaining": 93.5, "expires": "2026-12-26"}, "warnings": ["Fish Audio credit is down to $0.80."]}))
+            if path == "/settings":
+                state["posts"].append((path, body))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"briefing": {"enabled": True, "time": "06:15", "days": [1, 2, 3, 4, 5]}, "evening": {"enabled": False, "time": "20:00", "days": [0, 1, 2, 3, 4]}, "anthropic": None}))
+            if path == "/briefing":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"text": "Good morning. Fifty-five and clear. Dentist at three.", "kind": "morning", "at": datetime.datetime.now().isoformat()}))
+            if path == "/chat":
+                state["chat"].append(body)
+                return route.fulfill(status=200, body=sse(state["replies"].pop(0)), content_type="text/event-stream")
+            route.fulfill(status=404, body="{}")
+        page.route(WORKER + "/**", handle)
+        page.route("https://api.open-meteo.com/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "current": {"temperature_2m": 60, "apparent_temperature": 58, "weather_code": 0, "wind_speed_10m": 5, "relative_humidity_2m": 50, "precipitation": 0},
+            "daily": {"time": [d(i) for i in range(4)], "weather_code": [0]*4, "temperature_2m_max": [70]*4, "temperature_2m_min": [50]*4,
+                      "precipitation_probability_max": [0]*4, "precipitation_sum": [0]*4, "sunrise": [d(0)+"T07:09"]*4, "sunset": [d(0)+"T17:24"]*4, "uv_index_max": [3]*4}})))
+
+        def on_ws(ws):
+            state["ws_count"] += 1
+            mode = state["ws_mode"]
+            if mode == "dead":
+                ws.on_message(lambda m: None); return      # accepts text, never sends audio
+            def on_msg(m):
+                msg = json.loads(m)
+                if msg["event"] == "text": state["ws_texts"].append(msg["text"])
+                if msg["event"] == "flush" and mode == "ok": ws.send(pcm(0.3))
+                if msg["event"] == "stop":
+                    ws.send(pcm(0.3)); ws.send(json.dumps({"event": "finish", "reason": "stop"}))
+            ws.on_message(on_msg)
+        page.route_web_socket("wss://tars-test.example.workers.dev/tts/live**", on_ws)
+
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(f"""localStorage.setItem('tars.cfg', JSON.stringify({{worker:'{WORKER}', code:'secret'}}));
+          localStorage.setItem('tars.cacheVoice', JSON.stringify('6a57e35f5c8244dbb5d012a3c434ec16|s2.1-pro/steady-1|steady-1'));""")
+        page.goto("http://localhost:8001/index.html?briefing=1")
+        page.click("#boot"); page.wait_for_timeout(1500)
+        logtxt = page.text_content("#log")
+        check("MORNING BRIEFING" in logtxt and "Dentist at three" in logtxt, "opening from the notification shows the briefing card")
+        check("Fish Audio credit is down" in logtxt, "credit warning shown at power-on")
+        check("briefing=1" not in page.url, "briefing flag removed from the address")
+        page.keyboard.press("Escape")
+
+        # 1. memory + streaming voice
+        n_tts = len(state["tts"])
+        state["replies"].append(["<remember>Mat's dentist is Dr. Patel</remember>", "Noted. ", "Dr. Patel it is."])
+        page.fill("#typeInput", "remember that my dentist is Dr. Patel"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(1500)
+        logtxt = page.text_content("#log")
+        check(state["memory"] and state["memory"][0]["text"] == "Mat's dentist is Dr. Patel", "remember tag saved to memory")
+        check("Saved to memory" in logtxt and "<remember>" not in logtxt and "Dr. Patel it is." in logtxt, "tag hidden, note shown")
+        check("".join(state["ws_texts"]).strip() == "Noted. Dr. Patel it is.", "reply streamed to the live voice without the tag: %r" % "".join(state["ws_texts"]))
+        check(len(state["tts"]) == n_tts, "no clip requests when streaming works")
+        check(page.evaluate("mode") == "standby", "back to standby after the stream finishes")
+        sys0 = state["chat"][-1]["messages"][-1]["content"][0]["text"]
+        check("MEMORY" in sys0 and "[e1]" in sys0 and "[Family]" in sys0 and "(repeats)" in sys0, "status has memory, event ids, family tag, repeats")
+        state["replies"].append(["Got it."])
+        page.fill("#typeInput", "thanks"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1000)
+        check("Mat's dentist is Dr. Patel" in state["chat"][-1]["messages"][-1]["content"][0]["text"], "next status includes the new memory")
+        sp = state["chat"][-1]["system"][0]["text"]
+        check("<remember>" in sp and '<change ref="e3"' in sp and 'calendar="family"' in sp, "prompt explains memory, changes, family calendar")
+
+        # 2. change + cancel + family add cards
+        state["replies"].append(['<change ref="e1" start="%sT16:00"/>' % d(1), "Moving the dentist to four. Confirm on screen."])
+        page.fill("#typeInput", "move my dentist to 4"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        check(page.is_visible("#logView"), "change card opens the log")
+        card = page.locator(".action-card").last
+        check("CHANGE EVENT" in card.inner_text() and "Was:" in card.inner_text(), "change card shows before and after")
+        card.locator(".go").click(); page.wait_for_timeout(500)
+        upd = [b for (pth, b) in state["posts"] if pth == "/calendar/update"]
+        check(upd and upd[-1] == {"calendar": "mine", "id": "g1", "start": d(1) + "T16:00", "allDay": False}, "update sent with event id: %s" % (upd[-1] if upd else None))
+        page.keyboard.press("Escape")
+        state["replies"].append(['<cancel ref="e2"/>', "Deleting Thursday's rehearsal. Confirm on screen."])
+        page.fill("#typeInput", "cancel rehearsal"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        card = page.locator(".action-card").last
+        check("DELETE EVENT" in card.inner_text() and "Only this occurrence" in card.inner_text(), "delete card warns about repeating event")
+        card.locator(".go").click(); page.wait_for_timeout(500)
+        dl = [b for (pth, b) in state["posts"] if pth == "/calendar/delete"]
+        check(dl and dl[-1] == {"calendar": "mine", "id": "g2"}, "delete sent with event id")
+        page.keyboard.press("Escape")
+        state["replies"].append(['<event title="Dinner at Mom\'s" start="%sT18:00" calendar="family"/>' % d(5), "On the family calendar. Confirm on screen."])
+        page.fill("#typeInput", "add dinner at mom's to the family calendar"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        card = page.locator(".action-card").last
+        check("ADD TO FAMILY CALENDAR" in card.inner_text(), "family add card labelled")
+        card.locator(".add").click(); page.wait_for_timeout(500)
+        add = [b for (pth, b) in state["posts"] if pth == "/calendar/add"]
+        check(add and add[-1].get("calendar") == "family", "add goes to the family calendar")
+        page.screenshot(path=str(SHOTS / "10-v2-cards.png"))
+        page.keyboard.press("Escape")
+
+        # 3. streaming voice failure → clips fallback
+        state["ws_mode"] = "dead"; n_tts = len(state["tts"])
+        state["replies"].append(["Stream test. ", "Second sentence here."])
+        page.fill("#typeInput", "test"); page.press("#typeInput", "Enter"); page.wait_for_timeout(9500)
+        check(len(state["tts"]) > n_tts and any("Stream test" in t for t in state["tts"][n_tts:]), "dead stream falls back to clips: %s" % state["tts"][n_tts:])
+        check(any(pth == "/log" and "live-voice" in bd.get("kind", "") for (pth, bd) in state["posts"]), "stream failure reported to the problem log")
+        state["ws_mode"] = "ok"
+
+        # 4. settings panels
+        page.click("#settingsBtn"); page.wait_for_timeout(800)
+        check("Fish Audio credit: $0.80" in page.inner_text("#usageOut") and "57 replies" in page.inner_text("#usageOut"), "credits panel shows usage")
+        check("Dr. Patel" in page.inner_text("#memList"), "memory list shows saved notes")
+        page.locator("#memList button").first.click(); page.wait_for_timeout(400)
+        check(not state["memory"] and "Nothing saved" in page.inner_text("#memList"), "memory note deleted from settings")
+        check(page.input_value("#briefTime") == "06:15" and page.input_value("#briefDays") == "weekdays", "briefing schedule loaded")
+        page.select_option("#briefDays", "daily"); page.wait_for_timeout(900)
+        sets = [b for (pth, b) in state["posts"] if pth == "/settings" and b]
+        check(sets and sets[-1]["briefing"]["days"] == [0, 1, 2, 3, 4, 5, 6], "schedule change saved")
+        check(page.is_disabled("#pushBtn"), "push button disabled when the uplink has no notifications")
+        page.screenshot(path=str(SHOTS / "11-v2-settings.png"), full_page=True)
+        check(not errors, "no page errors " + "; ".join(errors))
+        b.close()
+finally:
+    srv.terminate()
+
+print("\n" + ("ALL PASSED" if not failures else f"{len(failures)} FAILED"))
+sys.exit(1 if failures else 0)

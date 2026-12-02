@@ -27,7 +27,7 @@ The whole setup takes about 30–40 minutes. Do the steps in order and keep a no
 1. Sign up free at **dash.cloudflare.com**.
 2. Go to **Workers & Pages → Create → Create Worker** (the "Hello World" starter is fine).
 3. Name it `tars-uplink` and click **Deploy**.
-4. Click **Edit code**. Delete everything in the editor, paste in the full contents of `worker/worker.js` from this repo, and click **Deploy**.
+4. Connect the code: in the worker go to **Settings → Builds → Connect**, pick GitHub, authorize Cloudflare for the `tars` repo, branch `main`, root directory `/`, deploy command `npx wrangler deploy`. Every push to main now deploys `worker/` using `wrangler.toml` (it also creates the cron schedule and KV binding). Create the KV namespace first (**Storage & databases → Workers KV → Create**, name `tars-kv`) and put its id in `wrangler.toml`.
 5. Go back to the worker's **Settings → Variables and Secrets** and add these. Choose type **Secret** for all three:
 
    | Name | Value |

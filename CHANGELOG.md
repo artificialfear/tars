@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.0 — 2026-12-02 (worker v2.0)
+- **Memory:** say "remember that…" and TARS keeps it across conversations and devices; "forget…" removes it. See and delete notes in Settings → Memory.
+- **Morning briefing:** a phone notification at 6:15 on weekdays with the weather, your day, and anything coming up; tap it to hear it. "Brief me" works any time. Optional evening preview of tomorrow. Turn notifications on in Settings → Notifications.
+- **Calendar changes:** "move my dentist to four", "cancel Thursday's rehearsal", and "put dinner at Mom's on the family calendar", each with a confirm card.
+- **Streaming voice:** each reply is spoken as one continuous take, so no more changes in tone between sentences, and it starts sooner. Falls back to the old way automatically if streaming fails.
+- **Credit warnings:** TARS tracks what he spends and checks your Fish Audio balance; low or expiring credit shows up at power-on and as a notification. Settings → Credits shows this month's usage.
+- **Problem log:** failures are recorded on the uplink so they can be diagnosed later from anywhere (Settings → SHOW PROBLEM LOG).
+- **Auto-deploy:** the uplink now deploys from GitHub automatically.
+
 ## v1.13.0 — 2026-12-02 (worker v1.9)
 - Steadier voice: the worker asks Fish Audio for a less varied delivery (temperature 0.45, top_p 0.6) and loudness-normalized clips.
 - Every clip is levelled to the same loudness on the phone before it plays.
