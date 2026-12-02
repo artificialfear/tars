@@ -262,9 +262,18 @@
   .field input[type=text], .field input[type=password], .field input[type=url] {
     width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
   }
-  .field .note { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  dialog .note, .field .note { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row + .row { margin-top: 8px; }
+  dialog input[type=time], dialog input[type=date], dialog input[type=number], dialog select {
+    background: var(--panel-2, #15171b); color: var(--text); border: 1px solid var(--line, #333); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
+  .memlist { list-style: none; margin: 6px 0 0; padding: 0; max-height: 180px; overflow: auto; }
+  .memlist li { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--line, #333); font-size: 13px; line-height: 1.35; }
+  .memlist li button { flex: none; background: none; border: 1px solid var(--line, #444); color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; font: inherit; }
+  .memlist .empty { color: var(--muted); border: 0; }
+  pre.logs { max-height: 220px; overflow: auto; font-size: 11px; white-space: pre-wrap; background: rgba(0,0,0,.25); padding: 8px; border-radius: 8px; }
+  .brief-text { margin: 4px 0 6px; line-height: 1.45; }
   .progress { font-size: 12px; color: var(--muted); }
   hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
 
@@ -421,12 +430,39 @@
       <button class="btn" id="clearCache">CLEAR</button>
       <span class="progress" id="cacheOut"></span>
     </div>
+    <label class="check"><input type="checkbox" id="cfgLive"> Streaming voice: speak each reply as one continuous take (smoother, starts sooner; falls back to clips if it fails)</label>
+    <hr>
+    <div class="field">
+      <label>NOTIFICATIONS</label>
+      <div class="note" id="pushNote">Morning briefing and credit warnings, sent to this device.</div>
+    </div>
+    <div class="row"><button class="btn" id="pushBtn">TURN ON</button><button class="btn" id="pushTest">SEND TEST</button><span class="progress" id="pushOut"></span></div>
+    <div class="row"><span>Morning briefing</span><input type="time" id="briefTime" value="06:15"><select id="briefDays"><option value="weekdays">Weekdays</option><option value="daily">Every day</option><option value="off">Off</option></select></div>
+    <div class="row"><label class="check" style="margin:0"><input type="checkbox" id="eveOn"> Evening preview of tomorrow at</label><input type="time" id="eveTime" value="20:00"></div>
+    <div class="row"><button class="btn" id="briefNow">PLAY A BRIEFING NOW</button><span class="progress" id="briefOut"></span></div>
+    <hr>
+    <div class="field">
+      <label>MEMORY</label>
+      <div class="note">Things you've asked TARS to remember ("remember that…", "forget…"). Shared by all your devices.</div>
+      <ul class="memlist" id="memList"></ul>
+    </div>
+    <div class="row"><button class="btn" id="memClear">FORGET EVERYTHING</button></div>
+    <hr>
+    <div class="field">
+      <label>CREDITS</label>
+      <div class="note" id="usageOut">Open settings with the uplink connected to see usage.</div>
+    </div>
+    <div class="row"><span>Anthropic balance $</span><input type="number" id="anBal" step="0.01" min="0" style="width:96px"><span>expires</span><input type="date" id="anExp"><button class="btn" id="anSave">SAVE</button></div>
+    <div class="note" style="margin-top:6px">Copy the balance from platform.claude.com → Billing. TARS counts down from there and warns you when it's low or about to expire.</div>
+    <hr>
+    <div class="row"><button class="btn" id="logsBtn">SHOW PROBLEM LOG</button><span class="progress">v<span id="ver2"></span></span></div>
+    <pre class="logs" id="logsOut" hidden></pre>
   </div>
 </dialog>
 
 <script>
 "use strict";
-const VERSION = "1.13.0";
+const VERSION = "2.0.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -438,8 +474,10 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true,
+  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true,
 }, store.get("cfg", {}));
+// What the uplink can do (from /ping), remembered between visits.
+const feat = Object.assign({ memory: false, push: false, live: false, logs: false, calendars: [], vapidPublicKey: "" }, store.get("feat", {}));
 const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
 let history = [];          // [{role, content}]
 let mode = "standby";      // standby | listening | thinking | speaking
@@ -449,7 +487,7 @@ let calWrite = store.get("calWrite", false);
 let uplinkCaching = store.get("uplinkCaching", false);   // older uplinks only accept the system prompt as plain text
 
 const $ = (id) => document.getElementById(id);
-$("ver").textContent = "v" + VERSION;
+$("ver").textContent = "v" + VERSION; $("ver2").textContent = VERSION;
 
 /* ---------------- theme ---------------- */
 function applyTheme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); if (window.tarsSpace) window.tarsSpace.update(); }
@@ -590,6 +628,8 @@ const LINES = {
   noHear: "I didn't catch that. Try again.",
   added: "Copy that. It's on the calendar.",
   cancelled: "Scrubbed.",
+  changed: "Done. The calendar is updated.",
+  deleted: "Gone. It's off the calendar.",
 };
 function allFixedLines() {
   const out = [LINES.boot, LINES.noUplink, LINES.noHear, LINES.added, LINES.cancelled, ...LINES.fillers];
@@ -599,6 +639,14 @@ function allFixedLines() {
 
 /* ---------------- uplink ---------------- */
 function uplinkReady() { return !!(cfg.worker && cfg.code); }
+// Sends a problem to the uplink's log so it can be looked at later from anywhere.
+function reportProblem(kind, detail) {
+  if (!uplinkReady() || !feat.logs) return;
+  const dev = (navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|CrOS|Linux/) || ["?"])[0];
+  api("/log", { method: "POST", body: JSON.stringify({ kind: "app-" + kind, detail: String(detail).slice(0, 900) + ` [v${VERSION}, ${dev}]` }) }).catch(() => {});
+}
+window.addEventListener("error", (e) => reportProblem("crash", (e.message || "error") + " @ " + (e.lineno || "?")));
+window.addEventListener("unhandledrejection", (e) => reportProblem("crash", "Unhandled: " + ((e.reason && e.reason.message) || e.reason)));
 function api(path, opts = {}) {
   const base = cfg.worker.replace(/\/+$/, "");
   return fetch(base + path, {
@@ -622,6 +670,8 @@ async function pingUplink() {
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
     fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
+    Object.assign(feat, { memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
+    store.set("feat", feat);
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
   } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
@@ -721,7 +771,7 @@ function speak(text, { cache = false, filler = false } = {}) {
   if (!clean) return;
   const bufPromise = fetchTTS(clean, { cache }).catch((e) => {
     // Say why once per problem (not once per sentence), then read the answer with the phone's own voice.
-    if (voiceErrShown !== e.message) { voiceErrShown = e.message; logSys("Voice error: " + e.message + " Using the backup voice for now."); }
+    if (voiceErrShown !== e.message) { voiceErrShown = e.message; logSys("Voice error: " + e.message + " Using the backup voice for now."); reportProblem("voice", e.message); }
     return null;
   });
   queue.push({ text: clean, bufPromise, gen: speechGen, filler });
@@ -730,7 +780,8 @@ function speak(text, { cache = false, filler = false } = {}) {
 async function playNext() {
   if (!queue.length) {
     playing = false; fillerPlaying = false;
-    if (mode === "speaking") setMode(chatAbort ? "thinking" : "standby");   // a filler ended but the answer is still coming
+    if (live && live.busy()) return;                                        // the streamed reply is still playing
+    if (mode === "speaking") setMode(chatAbort || live ? "thinking" : "standby");   // a filler ended but the answer is still coming
     return;
   }
   playing = true;
@@ -755,6 +806,7 @@ async function playNext() {
   currentSrc = src;
   src.onended = () => { if (currentSrc === src) currentSrc = null; playNext(); };
   src.start();
+  clipEndsAt = ctx.currentTime + audio.duration;
 }
 // Fish returns each clip at its own volume. Measure the speech part of the clip (ignoring
 // silence) and scale it to one target level, so sentences don't jump louder and softer.
@@ -780,12 +832,110 @@ function backupSpeak(text, gen) {
 }
 function stopSpeaking() {
   speechGen++; queue = [];
+  if (live) { live.abort(); live = null; }
   try { speechSynthesis.cancel(); } catch {}
   if (currentSrc) { try { currentSrc.onended = null; currentSrc.stop(); } catch {} currentSrc = null; }
   playing = false;
   if (chatAbort) { chatAbort.abort(); chatAbort = null; }
 }
-function isBusy() { return playing || mode === "thinking"; }
+function isBusy() { return playing || mode === "thinking" || !!(live && live.busy()); }
+
+/* ---------------- streaming voice: one continuous take per reply ---------------- */
+// The worker relays Fish Audio's live WebSocket: text goes in as the reply is written, and raw
+// 16-bit 44.1 kHz audio comes back, which is scheduled back-to-back so there are no seams.
+let live = null, clipEndsAt = 0;
+const LIVE_GAIN = 1.27;   // Fish's loudness-normalized stream, matched to the clip level (levelFor)
+function liveReady() { return cfg.liveVoice && cfg.voiceOn && feat.live && uplinkReady() && "WebSocket" in window; }
+class LiveTake {
+  constructor(onFail) {
+    initAudio();
+    this.gen = speechGen; this.onFail = onFail; this.sources = []; this.nextAt = 0; this.sent = "";
+    this.gotAudio = false; this.failed = false; this.finished = false; this.ended = false; this.carry = null;
+    this.out = ctx.createGain(); this.out.gain.value = LIVE_GAIN; this.out.connect(fxIn);
+    const u = new URL(cfg.worker.replace(/\/+$/, "") + "/tts/live");
+    u.protocol = u.protocol === "http:" ? "ws:" : "wss:";
+    u.searchParams.set("code", cfg.code);
+    this.pending = [{ event: "start", voice: cfg.voice }];
+    try { this.ws = new WebSocket(u.toString()); } catch (e) { this.fail("couldn't open: " + e.message); return; }
+    this.ws.binaryType = "arraybuffer";
+    this.ws.onopen = () => { for (const m of this.pending) this.ws.send(JSON.stringify(m)); this.pending = null; };
+    this.ws.onmessage = (ev) => {
+      if (typeof ev.data !== "string") return this.audio(ev.data);
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.event === "finish") { if (m.reason === "error") this.fail(m.detail || "voice stream error"); else this.finish(); }
+    };
+    this.ws.onerror = () => this.fail("connection error");
+    this.ws.onclose = () => { if (!this.finished && !this.failed) { if (this.gotAudio) this.finish(); else this.fail("stream closed before any audio"); } };
+  }
+  send(m) {
+    if (this.failed || this.finished) return;
+    if (this.pending) this.pending.push(m);
+    else if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m));
+  }
+  text(t) {
+    const first = !this.sent;
+    this.sent += (this.sent ? " " : "") + t;
+    this.send({ event: "text", text: t + " " });
+    if (first) {
+      this.send({ event: "flush" });                       // start talking after the first sentence
+      this.watch = setTimeout(() => { if (!this.gotAudio) this.fail("no audio after 5 seconds"); }, 5000);
+    }
+  }
+  end() { this.ended = true; this.send({ event: "stop" }); if (!this.sent) this.finish(); }
+  busy() { return !this.failed && (!this.finished || this.sources.length > 0); }
+  audio(buf) {
+    if (this.gen !== speechGen || this.failed) return;
+    let b = new Uint8Array(buf);
+    if (this.carry) { const j = new Uint8Array(this.carry.length + b.length); j.set(this.carry); j.set(b, this.carry.length); b = j; this.carry = null; }
+    if (b.length % 2) { this.carry = b.slice(-1); b = b.slice(0, -1); }
+    if (!b.length) return;
+    const n = b.length >> 1, dv = new DataView(b.buffer, b.byteOffset, b.length);
+    const ab = ctx.createBuffer(1, n, 44100), ch = ab.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
+    const src = ctx.createBufferSource(); src.buffer = ab; src.connect(this.out);
+    const at = Math.max(ctx.currentTime + 0.08, this.nextAt, clipEndsAt);
+    src.start(at); this.nextAt = at + ab.duration;
+    this.sources.push(src);
+    src.onended = () => { this.sources = this.sources.filter((x) => x !== src); this.settle(); };
+    if (!this.gotAudio) {
+      this.gotAudio = true; clearTimeout(this.watch);
+      setTimeout(() => { if (this.gen === speechGen && !this.failed) setMode("speaking", ""); }, Math.max(0, (at - ctx.currentTime) * 1000));
+    }
+  }
+  finish() { this.finished = true; clearTimeout(this.watch); try { this.ws && this.ws.close(); } catch {} this.settle(); }
+  settle() {
+    if (!this.finished || this.sources.length) return;
+    if (live === this) live = null;
+    if (!playing && !queue.length && (mode === "speaking" || mode === "thinking")) setMode(chatAbort ? "thinking" : "standby");
+  }
+  fail(reason) {
+    if (this.failed || this.finished) return;
+    this.failed = true; clearTimeout(this.watch);
+    try { this.ws && this.ws.close(); } catch {}
+    reportProblem("live-voice", reason + (this.gotAudio ? " (mid-reply)" : ""));
+    if (live === this) live = null;
+    if (!this.gotAudio && this.onFail) this.onFail(this.sent, this.ended);
+    else this.settle();
+  }
+  abort() { this.failed = true; clearTimeout(this.watch); try { this.ws && this.ws.close(); } catch {} for (const s of this.sources) { try { s.onended = null; s.stop(); } catch {} } this.sources = []; }
+}
+// Speak a whole block of text (briefings): one live take if possible, otherwise clips.
+function speakLong(text) {
+  if (!text) return;
+  if (liveReady()) {
+    if (live) live.abort();
+    const t = new LiveTake((sent) => speakClips(sent));
+    live = t;
+    for (const sentence of text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text]) t.text(sentence.trim());
+    t.end();
+  } else speakClips(text);
+}
+function speakClips(text) {
+  const parts = text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [text];
+  let batch = "";
+  parts.forEach((p, i) => { if (i === 0) speak(p.trim()); else { batch += p; if (batch.length >= 200) { speak(batch.trim()); batch = ""; } } });
+  if (batch.trim()) speak(batch.trim());
+}
 
 /* ---------------- display ---------------- */
 function setMode(m, sub) {
@@ -933,6 +1083,30 @@ function tryLocalCommand(text) {
 const SAVANNAH = { lat: 32.0809, lon: -81.0912, name: "Savannah, Georgia" };
 const weatherCache = { at: 0, text: "" };
 const calCache = { at: 0, text: "", linked: null };
+let calRefs = {};        // e1, e2… → event (with Google id) from the latest calendar read
+const memCache = { items: store.get("memory", []) };
+async function refreshMemory() {
+  if (!feat.memory || !uplinkReady()) return;
+  try { const r = await api("/memory"); const j = await r.json(); if (r.ok) { memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList(); } } catch {}
+}
+async function memoryPost(body) {
+  const r = await api("/memory", { method: "POST", body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList();
+  return j;
+}
+async function memoryTag(kind, text) {
+  if (!text) return;
+  if (!feat.memory) { logSys("Memory isn't available on this uplink yet."); return; }
+  try {
+    if (kind === "remember") { await memoryPost({ action: "add", text }); logSys("Saved to memory: " + text); }
+    else {
+      const j = await memoryPost({ action: "forget", text });
+      logSys(j.removed === 0 ? "Nothing in memory matched \"" + text + "\"." : "Removed from memory: " + text);
+    }
+  } catch (e) { logSys("Memory error: " + e.message); reportProblem("memory", e.message); }
+}
 const WMO = {
   0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "foggy", 48: "freezing fog",
   51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
@@ -988,12 +1162,15 @@ async function refreshCalendar() {
     const today = new Date(); const iso = (d) => d.toLocaleDateString("en-CA");
     const tIso = iso(today), tmIso = iso(new Date(today.getTime() + 86400000));
     const byDay = new Map();
+    calRefs = {}; let n = 0;
     for (const e of j.events) {
+      let ref = "";
+      if (e.id && j.withIds) { ref = "e" + (++n); calRefs[ref] = e; }
       const day = e.start.slice(0, 10);
       if (!byDay.has(day)) byDay.set(day, []);
       const when = e.allDay ? (e.end && e.end !== e.start ? `All day through ${dayName(e.end)}` : "All day")
         : `${clock(e.start)} to ${clock(e.end)}`;
-      byDay.get(day).push(`- ${when}: ${e.title}${e.location ? " (at " + e.location + ")" : ""}${e.calendar ? " [" + e.calendar + "]" : ""}`);
+      byDay.get(day).push(`- ${ref ? "[" + ref + "] " : ""}${when}: ${e.title}${e.location ? " (at " + e.location + ")" : ""}${e.calendar ? " [" + e.calendar + "]" : ""}${e.recurring ? " (repeats)" : ""}`);
     }
     let t = "Mat's Google Calendar, next two weeks. Events tagged [Family] (or another name) come from that shared calendar; untagged ones are Mat's own. Days not listed have nothing scheduled.";
     if (!byDay.size) t += "\nNothing scheduled.";
@@ -1040,6 +1217,10 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Live data: the status blocks give you the weather and Mat's calendar. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
 ${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
+${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat asked you to keep. Use them whenever they're relevant, without announcing that you're remembering. Only save something when Mat explicitly asks you to ("remember that…", "don't forget…", "make a note…"): start your reply with <remember>the note as one short third-person sentence, like Mat's dentist is Dr. Patel</remember> and confirm briefly. When he asks you to forget something, start with <forget>a few key words from that note</forget>. If he asks what you remember, sum up the notes briefly. Never claim to remember anything that isn't in MEMORY.` : ""}
+- Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
+${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
+${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
 - You can't control devices yet.`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
@@ -1051,6 +1232,8 @@ function liveContext() {
   const items = {
     settings: `SETTINGS: humor ${settings.humor}%, honesty ${settings.honesty}%, discretion ${settings.discretion}%.`,
     weather: weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding.",
+    memory: !feat.memory ? "MEMORY\nNot available on this uplink yet. If Mat asks you to remember something, say your long-term memory isn't connected."
+      : memCache.items.length ? "MEMORY (notes Mat asked you to keep, oldest first)\n" + memCache.items.map((m) => "- " + m.text).join("\n") : "MEMORY\nNothing saved yet.",
     calendar: calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false
       ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet."
       : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment.",
@@ -1065,7 +1248,9 @@ function liveContext() {
 
 /* ---------------- calendar actions (confirm card) ---------------- */
 function hideTags(t) {
-  return t.replace(/<(set|event|reminder)\b[^>]*>/gi, "").replace(/<(s|se|set|e|ev|eve|even|event|r|re|rem|remi|remin|remind|reminde|reminder)\b[^>]*$/i, "").replace(/<$/, "");
+  return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget)\b[^>]*>/gi, "")
+    .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 function parseAttrs(str) {
   const out = {}; const re = /([a-z]+)\s*=\s*"([^"]*)"/gi; let m;
@@ -1097,10 +1282,12 @@ function actionCard(kind, a, anchor) {
     ev = { title: a.title || "(untitled)", start: a.start || "", end: a.end || undefined, allDay,
            alertMinutes: a.alert !== undefined && a.alert !== "" ? Number(a.alert) : 10, location: a.location || "" };
   }
+  const calInfo = feat.calendars.find((c) => c.key === String(a.calendar || "mine").toLowerCase());
+  if (calInfo && calInfo.key !== "mine") ev.calendar = calInfo.key;
   const card = document.createElement("div"); card.className = "action-card";
   const valid = ev.start && /^\d{4}-\d{2}-\d{2}/.test(ev.start) && (ev.allDay || /T\d{2}:\d{2}/.test(ev.start));
   const alertTxt = ev.allDay ? "" : ev.alertMinutes === 0 ? "Alert at the time" : "Alert " + ev.alertMinutes + " min before";
-  card.innerHTML = `<div class="kind">${kind === "reminder" ? "ADD REMINDER" : "ADD TO CALENDAR"}</div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
+  card.innerHTML = `<div class="kind">${kind === "reminder" ? "ADD REMINDER" : ev.calendar ? "ADD TO " + calInfo.label.toUpperCase() + " CALENDAR" : "ADD TO CALENDAR"}</div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
     <div class="row"><button class="btn primary add">ADD</button> <button class="btn cancel">CANCEL</button> <span class="status"></span></div>`;
   card.querySelector(".ttl").textContent = ev.title;
   card.querySelector(".when").textContent = valid ? niceWhen(ev.start, kind === "reminder" ? "" : ev.end, ev.allDay) : "Couldn't read the date/time. Cancel and try again.";
@@ -1114,11 +1301,12 @@ function actionCard(kind, a, anchor) {
       const r = await api("/calendar/add", { method: "POST", body: JSON.stringify(ev) });
       const j = await r.json();
       if (!r.ok) throw new Error((j.error || "HTTP " + r.status) + (j.detail ? " (" + j.detail + ")" : ""));
-      st.textContent = "✓ Added to Google Calendar"; st.className = "status done";
+      st.textContent = "✓ Added to " + (j.calendar && j.calendar !== "Mine" ? j.calendar + " calendar" : "Google Calendar"); st.className = "status done";
       calCache.at = 0;
       initAudio(); speak(LINES.added, { cache: true });
     } catch (e) {
       st.textContent = "Failed: " + e.message; st.className = "status err"; addB.disabled = canB.disabled = false;
+      reportProblem("calendar-add", e.message);
     }
   };
   canB.onclick = () => {
@@ -1128,6 +1316,100 @@ function actionCard(kind, a, anchor) {
   (anchor || $("log")).appendChild(card);
   openLog();   // confirm cards need the full-size log
   $("log").scrollTop = $("log").scrollHeight;
+}
+
+// Confirm card for moving/editing (<change ref="e3" …/>) or deleting (<cancel ref="e3"/>) an event.
+function changeCard(kind, a, anchor) {
+  const ev = calRefs[a.ref];
+  const card = document.createElement("div"); card.className = "action-card";
+  card.innerHTML = `<div class="kind">${kind === "cancel" ? "DELETE EVENT" : "CHANGE EVENT"}</div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
+    <div class="row"><button class="btn primary go">${kind === "cancel" ? "DELETE" : "SAVE"}</button> <button class="btn cancel">KEEP AS IS</button> <span class="status"></span></div>`;
+  const goB = card.querySelector(".go"), keepB = card.querySelector(".cancel"), st = card.querySelector(".status");
+  let patch = null;
+  if (!ev) {
+    card.querySelector(".ttl").textContent = "Couldn't find that event.";
+    card.querySelector(".when").textContent = "The calendar may have changed. Ask again.";
+    goB.disabled = true;
+  } else {
+    card.querySelector(".ttl").textContent = ev.title + (ev.calendar ? "  [" + ev.calendar + "]" : "");
+    const was = niceWhen(ev.start, ev.end, ev.allDay);
+    if (kind === "cancel") {
+      card.querySelector(".when").textContent = was;
+      card.querySelector(".alrt").textContent = ev.recurring ? "Only this occurrence will be deleted." : "This can't be undone from TARS.";
+    } else {
+      patch = { calendar: ev.cal, id: ev.id };
+      if (a.title) patch.title = a.title;
+      if (a.location !== undefined) patch.location = a.location;
+      if (a.start) {
+        patch.start = a.start;
+        patch.allDay = /^(true|yes|1)$/i.test(a.allday || "") || /^\d{4}-\d{2}-\d{2}$/.test(a.start);
+        if (a.end) patch.end = a.end;
+      } else if (a.end) { patch.start = ev.start; patch.end = a.end; patch.allDay = ev.allDay; }
+      const now = patch.start ? niceWhen(patch.start, patch.end || "", patch.allDay) : was;
+      card.querySelector(".when").textContent = patch.start ? "Was: " + was + "  →  Now: " + now : was;
+      card.querySelector(".loc").textContent = a.title ? "New title: " + a.title : a.location !== undefined ? "Location: " + (a.location || "(none)") : "";
+      if (ev.recurring) card.querySelector(".alrt").textContent = "Only this occurrence changes.";
+      if (Object.keys(patch).length <= 2) { goB.disabled = true; card.querySelector(".loc").textContent = "No change was given."; }
+    }
+  }
+  goB.onclick = async () => {
+    goB.disabled = keepB.disabled = true; st.textContent = kind === "cancel" ? "Deleting…" : "Saving…"; st.className = "status";
+    try {
+      const r = await api(kind === "cancel" ? "/calendar/delete" : "/calendar/update", { method: "POST", body: JSON.stringify(kind === "cancel" ? { calendar: ev.cal, id: ev.id } : patch) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      st.textContent = kind === "cancel" ? "✓ Deleted" : "✓ Updated"; st.className = "status done";
+      calCache.at = 0;
+      initAudio(); speak(kind === "cancel" ? LINES.deleted : LINES.changed, { cache: true });
+    } catch (e) {
+      st.textContent = "Failed: " + e.message; st.className = "status err"; goB.disabled = keepB.disabled = false;
+      reportProblem("calendar-" + kind, e.message);
+    }
+  };
+  keepB.onclick = () => { goB.disabled = keepB.disabled = true; st.textContent = "Left as is"; initAudio(); speak(LINES.cancelled, { cache: true }); };
+  (anchor || $("log")).appendChild(card);
+  openLog();
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+/* ---------------- briefing ---------------- */
+function briefingCard(b) {
+  const card = document.createElement("div"); card.className = "action-card";
+  const when = new Date(b.at || Date.now()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  card.innerHTML = `<div class="kind">${b.kind === "evening" ? "TOMORROW" : "MORNING BRIEFING"} · ${when}</div><div class="brief-text"></div>
+    <div class="row"><button class="btn primary play">▶ PLAY</button></div>`;
+  card.querySelector(".brief-text").textContent = b.text;
+  card.querySelector(".play").onclick = () => { initAudio(); stopSpeaking(); speakLong(b.text); };
+  $("log").appendChild(card);
+  openLog();
+  $("log").scrollTop = $("log").scrollHeight;
+}
+async function showLatestBriefing() {
+  if (!uplinkReady()) return;
+  try {
+    const r = await api("/briefing"); const j = await r.json();
+    if (r.ok && j.text) briefingCard(j); else logSys("No briefing yet today.");
+  } catch (e) { logSys("Couldn't load the briefing: " + e.message); }
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data && e.data.type === "notification" && e.data.tag === "briefing") showLatestBriefing();
+    if (e.data && e.data.type === "notification" && e.data.tag === "credit") checkCredits(true);
+  });
+}
+
+/* ---------------- credits ---------------- */
+async function checkCredits(force) {
+  if (!uplinkReady() || !feat.logs) return;
+  try {
+    const r = await api("/usage"); const j = await r.json(); if (!r.ok) return;
+    const key = new Date().toDateString() + "|" + j.warnings.join("|");
+    if (j.warnings.length && (force || store.get("creditWarned", "") !== key)) {
+      for (const w of j.warnings) logSys("⚠ " + w);
+      store.set("creditWarned", key);
+    }
+    return j;
+  } catch {}
 }
 
 /* ---------------- chat with streaming + sentence-by-sentence speech ---------------- */
@@ -1161,12 +1443,33 @@ async function ask(userText) {
       actionCard(kind.toLowerCase(), a, bodyEl.parentElement);
       return "";
     });
+    pending = pending.replace(/<(change|cancel)\b([^>]*)\/?>/gi, (_, kind, attrs) => {
+      changeCard(kind.toLowerCase(), parseAttrs(attrs), bodyEl.parentElement);
+      return "";
+    });
+    pending = pending.replace(/<(remember|forget)>([\s\S]*?)<\/\1>/gi, (_, kind, t) => {
+      memoryTag(kind.toLowerCase(), t.trim());
+      return "";
+    });
   };
   // The first sentence is spoken right away (fast response). After that, sentences are grouped
   // into longer clips: every separate clip is a fresh take from the voice model, and fewer
   // takes means fewer changes in tone between sentences.
   let batch = "";
+  // Streaming voice: the whole reply goes to one live take. If it fails before any audio,
+  // everything said so far (and the rest) falls back to clips.
+  let take = null;
+  if (liveReady()) {
+    if (live) live.abort();
+    take = live = new LiveTake((sentSoFar, ended) => {
+      take = null;
+      if (myGen !== speechGen) return;
+      if (sentSoFar) speakClips(sentSoFar);
+      if (ended && batch) { speak(batch); batch = ""; }
+    });
+  }
   const say = (t) => {
+    if (take) { take.text(t); spokeAny = true; return; }
     if (!spokeAny) { speak(t); spokeAny = true; return; }
     batch += (batch ? " " : "") + t;
     if (batch.length >= 200) { speak(batch); batch = ""; }
@@ -1176,6 +1479,8 @@ async function ask(userText) {
     let safe = pending;
     const lt = pending.lastIndexOf("<");
     if (!final && lt !== -1 && pending.indexOf(">", lt) === -1) safe = pending.slice(0, lt); // partial tag: wait
+    const openPair = safe.search(/<(remember|forget)>(?![\s\S]*<\/(remember|forget)>)/i);
+    if (!final && openPair !== -1) safe = safe.slice(0, openPair);                       // unfinished <remember>…: wait
     const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
     let m, cut = 0;
     while ((m = re.exec(safe)) !== null) {
@@ -1188,7 +1493,11 @@ async function ask(userText) {
       cut = end;
     }
     pending = pending.slice(cut);
-    if (final) { applyTags(); if (pending.trim()) say(pending.trim()); pending = ""; if (batch) { speak(batch); batch = ""; } }
+    if (final) {
+      applyTags(); if (pending.trim()) say(pending.trim()); pending = "";
+      if (batch) { speak(batch); batch = ""; }
+      if (take) take.end();
+    }
   };
 
   let stallTimer = null; let stalled = false;
@@ -1244,19 +1553,22 @@ async function ask(userText) {
     const shown = hideTags(full).trim();
     bodyEl.textContent = (shown || "…") + (searches ? `  [searched the web${searches > 1 ? " ×" + searches : ""}]` : "");
     history.push({ role: "assistant", content: full.trim() || "…" });
+    if (take && !spokeAny) take.end();
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
-    if (e.name === "AbortError" && stalled) e = new Error("No reply from the uplink in 45 seconds. Try again.");
+    if (e.name === "AbortError" && stalled) { e = new Error("No reply from the uplink in 45 seconds. Try again."); reportProblem("stall", "45 s without data from /chat"); }
+    if (take) { take.abort(); if (live === take) live = null; }
     if (e.name === "AbortError") { bodyEl.textContent = (hideTags(full).trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
     history.pop(); lastSent = {};   // that status never reached TARS, so resend it next time
     bodyEl.parentElement.remove();
     logSys("Uplink error: " + e.message);
+    reportProblem("chat", e.message);
     setUplink("bad", "ERROR");
     if (await cacheGet(LINES.noUplink)) speak(LINES.noUplink); else setMode("standby");
   } finally {
     clearTimeout(fillerTimer); clearTimeout(stallTimer);
     chatAbort = null;
-    if (mode === "thinking" && !playing) setMode("standby");
+    if (mode === "thinking" && !playing && !(live && live.busy())) setMode("standby");
   }
 }
 
@@ -1355,13 +1667,15 @@ function openSettings() {
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
+  $("cfgLive").checked = cfg.liveVoice;
   if (!$("settings").open) $("settings").showModal();
+  loadServerPanels();
 }
 function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
-  cfg.search = $("cfgSearch").checked;
+  cfg.search = $("cfgSearch").checked; cfg.liveVoice = $("cfgLive").checked;
   if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
   if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
   cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
@@ -1377,7 +1691,7 @@ $("settings").addEventListener("close", async () => {
     buildCache(true);
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
@@ -1390,11 +1704,129 @@ $("clearCache").onclick = async () => {
   store.set("cacheVoice", ""); $("cacheOut").textContent = "Cleared.";
 };
 
+/* ---------------- settings: notifications, memory, credits, problem log ---------------- */
+const b64uBytes = (s) => { const t = s.replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(t + "===".slice((t.length + 3) % 4)), (c) => c.charCodeAt(0)); };
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && location.protocol === "https:";
+async function pushSub() { if (!pushSupported()) return null; const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+async function renderPush() {
+  const btn = $("pushBtn"), test = $("pushTest"), note = $("pushNote");
+  if (!feat.push) { btn.disabled = test.disabled = true; note.textContent = "Notifications aren't set up on the uplink yet."; return; }
+  if (!pushSupported()) { btn.disabled = test.disabled = true; note.textContent = "This browser can't receive notifications from TARS. On Android, use the installed TARS app."; return; }
+  const sub = await pushSub();
+  btn.disabled = false; test.disabled = !sub;
+  btn.textContent = sub ? "TURN OFF" : "TURN ON";
+  note.textContent = sub ? "On for this device: morning briefing and credit warnings."
+    : Notification.permission === "denied" ? "Blocked for this site. Allow notifications in the browser's site settings, then tap TURN ON." : "Off for this device.";
+}
+$("pushBtn").onclick = async () => {
+  $("pushOut").textContent = "…";
+  try {
+    const sub = await pushSub();
+    if (sub) {
+      await api("/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }) });
+      await sub.unsubscribe(); $("pushOut").textContent = "Turned off.";
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("permission wasn't granted");
+      const reg = await navigator.serviceWorker.ready;
+      const s2 = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(feat.vapidPublicKey) });
+      const dev = (navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|CrOS|Linux/) || ["device"])[0];
+      const r = await api("/push/subscribe", { method: "POST", body: JSON.stringify({ subscription: s2.toJSON(), device: dev }) });
+      if (!r.ok) throw new Error("uplink refused (" + r.status + ")");
+      $("pushOut").textContent = "On. Tap SEND TEST to check.";
+    }
+  } catch (e) { $("pushOut").textContent = "Couldn't change notifications: " + e.message; reportProblem("push", e.message); }
+  renderPush();
+};
+$("pushTest").onclick = async () => {
+  $("pushOut").textContent = "Sending…";
+  try { const r = await api("/push/test", { method: "POST", body: "{}" }); const j = await r.json(); $("pushOut").textContent = j.sent ? "Sent. It should appear in a few seconds." : "Not delivered: " + (j.error || "no devices"); }
+  catch (e) { $("pushOut").textContent = "Failed: " + e.message; }
+};
+let schedTimer = null;
+function saveSchedule() {
+  clearTimeout(schedTimer);
+  schedTimer = setTimeout(async () => {
+    const days = $("briefDays").value;
+    const body = {
+      briefing: { enabled: days !== "off", time: $("briefTime").value || "06:15", days: days === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5] },
+      evening: { enabled: $("eveOn").checked, time: $("eveTime").value || "20:00" },
+    };
+    try { const r = await api("/settings", { method: "POST", body: JSON.stringify(body) }); $("briefOut").textContent = r.ok ? "Schedule saved." : "Couldn't save (" + r.status + ")"; }
+    catch (e) { $("briefOut").textContent = "Couldn't save: " + e.message; }
+  }, 500);
+}
+["briefTime", "briefDays", "eveOn", "eveTime"].forEach((id) => $(id).addEventListener("change", saveSchedule));
+$("briefNow").onclick = async () => {
+  initAudio(); $("briefOut").textContent = "Writing a briefing…";
+  try {
+    const r = await api("/briefing", { method: "POST", body: JSON.stringify({ kind: new Date().getHours() >= 17 ? "evening" : "morning", settings }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    $("briefOut").textContent = ""; $("settings").close(); briefingCard(j); stopSpeaking(); speakLong(j.text);
+  } catch (e) { $("briefOut").textContent = "Failed: " + e.message; reportProblem("briefing", e.message); }
+};
+function renderMemList() {
+  const ul = $("memList"); if (!ul) return;
+  ul.innerHTML = "";
+  if (!memCache.items.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = feat.memory ? "Nothing saved yet." : "Memory isn't set up on the uplink yet."; ul.appendChild(li); return; }
+  for (const m of memCache.items) {
+    const li = document.createElement("li"); const span = document.createElement("span"); span.textContent = m.text;
+    const b = document.createElement("button"); b.textContent = "✕"; b.setAttribute("aria-label", "Forget: " + m.text);
+    b.onclick = async () => { b.disabled = true; try { await memoryPost({ action: "delete", id: m.id }); } catch (e) { b.disabled = false; alertSys(e); } };
+    li.append(span, b); ul.appendChild(li);
+  }
+}
+function alertSys(e) { $("usageOut").textContent = "Error: " + (e.message || e); }
+let clearArmed = false;
+$("memClear").onclick = async () => {
+  if (!clearArmed) { clearArmed = true; $("memClear").textContent = "TAP AGAIN TO FORGET EVERYTHING"; setTimeout(() => { clearArmed = false; $("memClear").textContent = "FORGET EVERYTHING"; }, 4000); return; }
+  clearArmed = false; $("memClear").textContent = "FORGET EVERYTHING";
+  try { await memoryPost({ action: "clear" }); } catch (e) { alertSys(e); }
+};
+const money = (n) => "$" + Number(n || 0).toFixed(2);
+async function loadServerPanels() {
+  renderMemList(); renderPush();
+  if (!uplinkReady() || !feat.logs) return;
+  refreshMemory();
+  try {
+    const [sr, ur] = await Promise.all([api("/settings"), api("/usage")]);
+    const s = await sr.json(), u = await ur.json();
+    if (sr.ok) {
+      $("briefTime").value = s.briefing.time; $("briefDays").value = !s.briefing.enabled ? "off" : s.briefing.days.length === 7 ? "daily" : "weekdays";
+      $("eveOn").checked = !!s.evening.enabled; $("eveTime").value = s.evening.time;
+      if (s.anthropic) { $("anExp").value = s.anthropic.expires || ""; }
+    }
+    if (ur.ok) {
+      const parts = [`This month: ${money(u.spend.usd)} of Anthropic usage across ${u.spend.calls} replies (${u.spend.searches} web searches).`];
+      if (u.fish && Number.isFinite(u.fish.credit)) parts.push(`Fish Audio credit: ${money(u.fish.credit)}.`);
+      parts.push(u.anthropic ? `Anthropic credit: about ${money(u.anthropic.remaining)} left${u.anthropic.expires ? ", expires " + u.anthropic.expires : ""}.` : "Anthropic credit: enter your balance below so TARS can warn you.");
+      if (u.warnings.length) parts.push("⚠ " + u.warnings.join(" ⚠ "));
+      $("usageOut").textContent = parts.join(" ");
+    }
+  } catch (e) { $("usageOut").textContent = "Couldn't load usage: " + e.message; }
+}
+$("anSave").onclick = async () => {
+  const amount = parseFloat($("anBal").value);
+  if (!Number.isFinite(amount)) { $("usageOut").textContent = "Enter the balance in dollars first."; return; }
+  try { await api("/settings", { method: "POST", body: JSON.stringify({ anthropic: { amount, expires: $("anExp").value } }) }); $("anBal").value = ""; loadServerPanels(); }
+  catch (e) { alertSys(e); }
+};
+$("logsBtn").onclick = async () => {
+  const pre = $("logsOut");
+  if (!pre.hidden) { pre.hidden = true; return; }
+  pre.hidden = false; pre.textContent = "Loading…";
+  try {
+    const r = await api("/logs?n=40"); const j = await r.json();
+    pre.textContent = (j.items || []).map((x) => new Date(x.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + "  " + x.kind + "  " + x.detail).join("\n") || "No problems logged in the last 14 days.";
+  } catch (e) { pre.textContent = "Couldn't load: " + e.message; }
+};
+
 /* ---------------- installable app ---------------- */
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
+function history_replace() { try { window.history.replaceState(null, "", location.pathname); } catch {} }
 /* ---------------- power on ---------------- */
 $("boot").addEventListener("click", async () => {
   $("boot").classList.add("hidden");
@@ -1406,9 +1838,13 @@ $("boot").addEventListener("click", async () => {
     return;
   }
   if (!res.ok) { logSys("Uplink problem: " + res.msg); return; }
-  refreshWeather(); refreshCalendar();
+  refreshWeather(); refreshCalendar(); refreshMemory();
+  const fromBriefing = new URLSearchParams(location.search).get("briefing");
+  if (fromBriefing) history_replace();
   addMsg("tars", "TARS", LINES.boot);
   speak(LINES.boot, { cache: true });
+  if (fromBriefing) showLatestBriefing();
+  checkCredits();
   if (store.get("cacheVoice", "") !== voiceSig()) {
     logSys("Re-recording TARS's saved lines so they match his live voice (one time, about forty short lines).");
     buildCache(true).then(() => {});

@@ -1,7 +1,7 @@
 // TARS service worker: makes the app installable and opens it offline.
 // Network-first for everything, so updates show up right away; falls back to cache when offline.
 // It never touches the Worker uplink (other origin) or the voice clip cache.
-const SHELL = "tars-shell-v1";
+const SHELL = "tars-shell-v2";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -20,4 +20,28 @@ self.addEventListener("fetch", (e) => {
       .then((r) => { const copy = r.clone(); caches.open(SHELL).then((c) => c.put(e.request, copy)); return r; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match("./index.html")))
   );
+});
+
+// Phone notifications from the uplink (morning briefing, credit warnings).
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(m.title || "TARS", {
+    body: m.body || "", tag: m.tag || "tars", renotify: true,
+    icon: "icons/icon-192.png", badge: "icons/icon-192.png",
+    data: { url: m.url || "./", tag: m.tag || "" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+    for (const w of wins) {
+      if (w.url.startsWith(self.registration.scope)) {
+        w.postMessage({ type: "notification", tag: e.notification.data && e.notification.data.tag });
+        return w.focus();
+      }
+    }
+    return self.clients.openWindow(target);
+  }));
 });

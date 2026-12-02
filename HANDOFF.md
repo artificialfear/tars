@@ -62,16 +62,26 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Phones (≤560px): `.robot` aspect 1:1.7, width `max(250px, min(92vw, (100dvh - 170px)/1.7))`; `.dock` (talk + type form, hint hidden) is one sticky row at the bottom.
 - Font: `fonts/vt323.woff2` (VT323, SIL OFL), from @fontsource/vt323.
 
+## v2.0 (2026-12-02): deploy pipeline, memory, briefings, notifications, calendar changes, streaming voice, credits
+- **Deploys:** the worker is now multi-file (`worker/worker.js` + `worker/lib/{ics,google,calendar,msgpack,push}.js`) and is deployed by **Cloudflare Workers Builds** from `wrangler.toml` on every push to main. Don't edit it in the dashboard anymore (it'd be overwritten). `keep_vars = true` keeps dashboard variables (FISH_MODEL, GCAL_EXTRA, GOOGLE_CLIENT_SECRET). Secrets are untouched by deploys.
+- **KV namespace** `tars-kv` (id 4a8c61e8adde434798ec7d11894f6e7c, binding `KV`) holds: `memory`, `log:*` (14-day TTL, newest first), `spend:YYYY-MM`, `spend:total`, `fish:credit`, `settings`, `push:subs`, `vapid` (notification key pair, generated on first use), `briefing:latest`, `sent:*` flags.
+- **Problem log:** worker logs Claude/Fish/calendar/push failures and cut-off replies (stop_reason max_tokens); the page reports voice/chat/stream/card failures via `POST /log` (`reportProblem`). Read with `GET /logs` or Settings → SHOW PROBLEM LOG.
+- **Memory:** only on explicit request. Claude emits `<remember>note</remember>` / `<forget>key words</forget>`; the page holds speech until the closing tag, posts to `/memory`, logs "Saved to memory". MEMORY section rides in the status block (re-sent only when it changes). Settings lists notes with ✕ and FORGET EVERYTHING (two taps).
+- **Calendar:** with Google sign-in, all calendars are read through the Google API (`lib/calendar.js`) with event ids; the iCal feed is only a fallback. The page numbers events `[e1]…` (`calRefs`); Claude emits `<change ref="e3" start=…/>` / `<cancel ref="e3"/>` → confirm cards → `/calendar/update` (keeps duration when only start moves) / `/calendar/delete`. `<event … calendar="family"/>` adds to the Family calendar. Recurring instances are marked "(repeats)" and only that occurrence changes.
+- **Briefings + notifications:** cron every 15 min (`runSchedule`): morning briefing (default 06:15 weekdays, per Mat), optional evening preview (default off), daily credit check after 9 AM. `makeBriefing()` = Open-Meteo Savannah + 7 days of calendars + memory → Claude (no thinking) → KV + Web Push (`lib/push.js`, aes128gcm + VAPID, no libraries). Tapping the notification opens `?briefing=1` → briefing card with ▶ PLAY. "Brief me" also works in conversation (prompt rule).
+- **Streaming voice:** `GET /tts/live?code=…` WebSocket. Worker relays to Fish `wss://api.fish.audio/v1/tts/live` (MessagePack, `lib/msgpack.js`), PCM 16-bit 44.1 kHz back to the page. `LiveTake` schedules chunks seamlessly (gain 1.27 to match clip level), flushes after the first sentence, falls back to clips if the socket fails or no audio in 5 s (reported to the log). Fillers/fixed lines still use clips; live audio waits for `clipEndsAt`. Toggle: Settings → Streaming voice (`cfg.liveVoice`, default on).
+- **Credits:** worker meters every reply (tee of the SSE stream) at Haiku 5.5 list prices ($0.10/$0.50 per MTok, cache write $0.125, cache read $0.01, $0.01 per search) into `spend:*`. Fish balance from `GET /wallet/self/api-credit` (cached 1 h). Anthropic remaining = balance Mat enters in Settings − spend since then. Warnings: Fish < $1, Anthropic < $5, expiry within 7 days → shown at power-on (once a day) and pushed daily.
+
 ## Testing
-`python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
+`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
 ## Decisions (Mat)
 - Option B (custom web app) over ElevenLabs Agents. Version 1 = conversation + settings dials, push-to-talk.
 - Repo: `artificialfear/tars`.
 - Voice: a Fish Audio community voice Mat found.
 
-## Open items / ideas for v2
-- Smart-home actions (tie into the smart-home / Google Home replacement project) via Claude tool use in the Worker.
+## Open items
+- Smart-home actions via Home Assistant (waiting on the Green hub; start a chat with "TARS smart home").
 - "Hey TARS" wake word, which would likely need a local/PC version.
-- Persistent memory across sessions (Cloudflare KV).
-- Editing or deleting calendar events by voice.
+- Briefing uses default humor (75%) for scheduled runs; the page's humor setting isn't stored on the worker.
+- GOOGLE_CLIENT_SECRET is a plain dashboard variable; should become a Secret.
