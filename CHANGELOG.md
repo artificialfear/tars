@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.12.1 — 2026-12-02
+- TARS now looks two weeks ahead on the calendar (was eight days), so "next weekend" questions work. Family calendar is live (GCAL_EXTRA set on the worker).
+
 ## v1.12.0 — 2026-12-02 (worker v1.8)
 - TARS reads the Family Google calendar alongside Mat's own. Family events are tagged [Family] so TARS can say whose they are.
 - Worker: new optional text variable GCAL_EXTRA ("Family=<calendar id>", comma-separated for more), read through the existing Google sign-in.
