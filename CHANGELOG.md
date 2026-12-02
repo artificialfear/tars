@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0 — 2026-12-01
+- TARS knows the weather: current conditions, the next 12 hours, and a 4-day forecast. Savannah by default, or your phone's location (Settings).
+- TARS can read your Google Calendar for the next 8 days (after you link it; see SETUP.md).
+- The uplink test now shows whether the calendar is linked.
+
 ## v1.1.0 — 2026-12-01
 - TARS can be installed as an app (Android: Chrome menu > Install app / Add to Home screen). Has its own icon and opens full screen.
 

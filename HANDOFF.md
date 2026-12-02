@@ -13,6 +13,12 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
   - localStorage keys: `tars.cfg`, `tars.settings`, `tars.theme`, `tars.cacheVoice`. These are per device.
 - `worker/worker.js`: routes `/ping`, `/chat`, `/tts`. Requires the `X-Access-Code` header. Uses a CORS allowlist. Model is set by `CLAUDE_MODEL` (default `claude-haiku-5-5`); Fish model by `FISH_MODEL` (default `s2.1-pro`). Caps max_tokens at 800, the last 30 messages, and 1500 characters per TTS request.
 
+## Live context (v1.2)
+- **Weather:** Open-Meteo (free, no key), fetched from the page and cached for 30 minutes. Defaults to Savannah (32.0809, -81.0912). The settings checkbox "Use this device's location" (`cfg.deviceLoc`) switches to GPS and falls back to Savannah if location is unavailable. Includes current conditions, the next 12 hours, and 4 days.
+- **Calendar:** Worker `GET /calendar` fetches the Google Calendar secret iCal feed (`GCAL_ICS_URL` secret) and returns the next 8 days as wall-clock times in America/New_York. It handles RRULE (daily/weekly/monthly/yearly, BYDAY with ordinals, BYMONTHDAY, COUNT, UNTIL), EXDATE, RECURRENCE-ID overrides, cancelled events, all-day events, and UTC times. Limitation: TZIDs other than Eastern are treated as Eastern. The page caches the result for 10 minutes.
+- Both are added to the system prompt every turn. `freshContext()` waits up to 3.5 seconds for stale data before each reply.
+- Worker is deployed by pasting into the Cloudflare editor (no wrangler token). Keep worker.js free of block comments and of quote characters inside regexes, because the editor's auto-closing mangles them when the code is typed in.
+
 ## Testing
 `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
@@ -25,4 +31,5 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Smart-home actions (tie into the smart-home / Google Home replacement project) via Claude tool use in the Worker.
 - "Hey TARS" wake word, which would likely need a local/PC version.
 - Persistent memory across sessions (Cloudflare KV).
-- Live info (weather, calendar) through Worker tools.
+- Web search (Anthropic web_search tool) for news and scores. Mat asked: it's billed to API credit, not his Max plan.
+- Adding or changing calendar events by voice (needs Google OAuth).
