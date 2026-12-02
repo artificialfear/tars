@@ -471,7 +471,9 @@ async function usageReport(env, freshFish) {
   const total = await kvGet(env, "spend:total", { usd: 0 });
   const fish = await fishCredit(env, freshFish === "force");
   const warnings = [];
-  if (fish && Number.isFinite(fish.credit) && fish.credit < s.fishLow) warnings.push(`Fish Audio credit is down to $${fish.credit.toFixed(2)}. TARS's voice stops when it runs out.`);
+  // The "-free" Fish models don't use credit, so a zero balance only matters on a paid model.
+  const fishFree = /-free$/.test(fishModel(env));
+  if (!fishFree && fish && Number.isFinite(fish.credit) && fish.credit < s.fishLow) warnings.push(`Fish Audio credit is down to $${Math.max(0, fish.credit).toFixed(2)}. TARS's voice stops when it runs out.`);
   let anthropic = null;
   if (s.anthropic) {
     const remaining = s.anthropic.amount - (total.usd - (s.anthropic.baseline || 0));
@@ -483,7 +485,7 @@ async function usageReport(env, freshFish) {
       if (daysLeft < 0) warnings.push(`Your Anthropic credit expired on ${s.anthropic.expires}. Update the balance in TARS settings.`);
     }
   }
-  return { month, spend, fish, anthropic, warnings, thresholds: { fishLow: s.fishLow, anthropicLow: s.anthropicLow } };
+  return { month, spend, fish: fish ? { ...fish, model: fishModel(env), free: fishFree } : null, anthropic, warnings, thresholds: { fishLow: s.fishLow, anthropicLow: s.anthropicLow } };
 }
 
 /* ------------------------------------------------------------------ push + briefing */

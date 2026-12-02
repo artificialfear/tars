@@ -462,7 +462,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.0.0";
+const VERSION = "2.0.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1798,7 +1798,8 @@ async function loadServerPanels() {
     }
     if (ur.ok) {
       const parts = [`This month: ${money(u.spend.usd)} of Anthropic usage across ${u.spend.calls} replies (${u.spend.searches} web searches).`];
-      if (u.fish && Number.isFinite(u.fish.credit)) parts.push(`Fish Audio credit: ${money(u.fish.credit)}.`);
+      if (u.fish && u.fish.free) parts.push(`Fish Audio: free voice model (${u.fish.model}), no credit used.`);
+      else if (u.fish && Number.isFinite(u.fish.credit)) parts.push(`Fish Audio credit: ${money(Math.max(0, u.fish.credit))}.`);
       parts.push(u.anthropic ? `Anthropic credit: about ${money(u.anthropic.remaining)} left${u.anthropic.expires ? ", expires " + u.anthropic.expires : ""}.` : "Anthropic credit: enter your balance below so TARS can warn you.");
       if (u.warnings.length) parts.push("⚠ " + u.warnings.join(" ⚠ "));
       $("usageOut").textContent = parts.join(" ");

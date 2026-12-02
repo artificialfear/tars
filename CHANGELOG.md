@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.0.1 — 2026-12-02
+- No Fish Audio low-credit warning while the worker uses a "-free" Fish model (it doesn't use credit); Settings → Credits says so instead.
+
 ## v2.0.0 — 2026-12-02 (worker v2.0)
 - **Memory:** say "remember that…" and TARS keeps it across conversations and devices; "forget…" removes it. See and delete notes in Settings → Memory.
 - **Morning briefing:** a phone notification at 6:15 on weekdays with the weather, your day, and anything coming up; tap it to hear it. "Brief me" works any time. Optional evening preview of tomorrow. Turn notifications on in Settings → Notifications.
