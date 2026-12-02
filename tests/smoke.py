@@ -35,7 +35,11 @@ try:
             if req.headers.get("x-access-code") != "secret":
                 return route.fulfill(status=401, body='{"error":"Access code rejected."}', content_type="application/json")
             if path == "/ping":
-                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"calendar":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+            if path.startswith("/calendar"):
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"configured": True, "events": [
+                    {"title": "Jazz rehearsal", "start": "2026-12-01T16:00", "end": "2026-12-01T17:30", "allDay": False, "location": "Band room"},
+                    {"title": "Winter concert", "start": "2026-12-05", "end": "2026-12-05", "allDay": True, "location": ""}]}))
             if path == "/tts":
                 tts_texts.append(json.loads(req.post_data)["text"])
                 return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
@@ -44,6 +48,18 @@ try:
                 return route.fulfill(status=200, body=sse(replies[len(chat_bodies) - 1]), content_type="text/event-stream")
             route.fulfill(status=404, body="{}")
         page.route(WORKER + "/**", handle)
+        weather_calls = []
+        def meteo(route):
+            weather_calls.append(route.request.url)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                "current": {"time": "2026-12-01T20:30", "temperature_2m": 58.4, "apparent_temperature": 55.1, "relative_humidity_2m": 70, "weather_code": 2, "wind_speed_10m": 7, "wind_gusts_10m": 12, "precipitation": 0},
+                "hourly": {"time": [f"2026-12-01T{h:02d}:00" for h in range(20, 24)] + [f"2026-12-02T{h:02d}:00" for h in range(0, 9)],
+                           "temperature_2m": [57]*13, "precipitation_probability": [10]*13, "weather_code": [2]*13},
+                "daily": {"time": ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"], "weather_code": [2, 61, 3, 0],
+                          "temperature_2m_max": [68, 64, 66, 70], "temperature_2m_min": [50, 52, 49, 51],
+                          "precipitation_probability_max": [10, 80, 20, 0], "precipitation_sum": [0, 0.6, 0, 0],
+                          "sunrise": ["2026-12-01T07:09"]*4, "sunset": ["2026-12-01T17:24"]*4, "uv_index_max": [4, 2, 3, 4]}}))
+        page.route("https://api.open-meteo.com/**", meteo)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("http://localhost:8000/index.html")
@@ -80,6 +96,10 @@ try:
         check("Dr. Brand would approve." in log, "full reply shown")
         sys_prompt = chat_bodies[0]["system"]
         check("Honesty: 60%" in sys_prompt, "system prompt carries live settings")
+        check("Savannah, Georgia" in sys_prompt and "58 degrees" in sys_prompt and "80 percent chance of rain" in sys_prompt, "weather in prompt (Savannah default)")
+        check("latitude=32.08" in weather_calls[0], "weather fetched for Savannah coordinates")
+        check("Jazz rehearsal" in sys_prompt and "4:00 PM to 5:30 PM" in sys_prompt and "All day: Winter concert" in sys_prompt, "calendar in prompt")
+        print("   --- prompt context ---\n" + sys_prompt.split("WEATHER",1)[1][:1400])
         spoken = [t for t in tts_texts[n_before:]]
         print("   spoken chunks:", spoken)
         check(any(t.startswith("Copy that.") for t in spoken) and not any("<set" in t for t in spoken), "reply spoken in sentence chunks without tag")
