@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.13.0 — 2026-12-02 (worker v1.9)
+- Steadier voice: the worker asks Fish Audio for a less varied delivery (temperature 0.45, top_p 0.6) and loudness-normalized clips.
+- Every clip is levelled to the same loudness on the phone before it plays.
+- Fewer voice "takes" per answer: the first sentence still plays right away, then the rest is grouped into longer clips (about 200 characters each).
+- TARS's saved lines (boot line, fillers, confirmations) are re-recorded automatically whenever the voice, voice model or voice settings change, so they match his live voice.
+
 ## v1.12.1 — 2026-12-02
 - TARS now looks two weeks ahead on the calendar (was eight days), so "next weekend" questions work. Family calendar is live (GCAL_EXTRA set on the worker).
 
