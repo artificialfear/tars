@@ -126,6 +126,7 @@ try:
         check(page.inner_text("#out-humor") == "40%", "- button lowers humor back")
         page.keyboard.press("Escape"); page.wait_for_timeout(100)
         check(not page.is_visible("#setView"), "Escape closes full settings")
+        page.evaluate("stopSpeaking(); chatAbort = new AbortController(); setMode('thinking'); recEndedAt = performance.now()")
         page.evaluate("document.getElementById('talk').click()"); page.wait_for_timeout(100)
         check(page.evaluate("mode") == "thinking", "late 'stop' tap right after the mic ends does not cancel the answer")
         page.evaluate("recEndedAt = 0")
