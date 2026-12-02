@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8.0 — 2026-12-01
+- TARS is taller (four slab body) and the two LCDs now sit inside his two center panels: Mission Log on the left, Settings on the right.
+- The left panel shows the latest lines; tap it to open the full Mission Log (it also opens automatically when there's an Add/Cancel card to confirm). Escape or CLOSE to dismiss.
+- Status (STANDBY/LISTEN/THINK/SPEAK) sits in the log panel header; the voice waveform sits under the settings bars.
+- Fixed a double space that could appear when web-search answers were joined.
+
 ## v1.7.0 — 2026-12-01
 - TARS's face now has two green LCD panels: Mission Log on the left, Settings on the right (drag the LED bars to adjust). The status screen with the voice waveform sits below them.
 - New pixel-terminal font (VT323, bundled). On phones the panels stack vertically.
