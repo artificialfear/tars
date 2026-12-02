@@ -55,6 +55,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Talk safety: `recEndedAt` + `lateStopTap()` ignore taps/Space within 6 s after recognition ends while thinking or a filler plays (Android auto-ends recognition, so Mat's 'stop' tap used to abort the reply). `playNext()` returns to THINK, not STANDBY, while `chatAbort` is pending.
 - Voice failures: `fetchTTS` has a 20 s timeout; `voiceErrorText()` maps Fish 402/401/429 to plain messages, logged once (`voiceErrShown`). `playNext()` falls back to `backupSpeak()` (speechSynthesis, pitch .6) for non-filler items with no audio. `/chat` has a 45 s no-data stall timer (`armStall`).
 - Name fix: `fixName()` rewrites tires/tars/stars/tours… to TARS at the start, after greetings, or as a trailing vocative; system prompt also tells Claude about the mishearing.
+- Reply length: Haiku 5.5 adaptive thinking ate the old 400-token limit (search answers stopped at max_tokens after "Checking."). Client sends max_tokens 1024; worker v1.7 sends thinking disabled + output_config.effort low, max 1500, and retries without them on a 400 that mentions thinking/effort.
 - Full log lives in the `#logView` overlay (`.bigscreen`, CLR `#clearLog`, CLOSE `#closeLog`); `openLog()/closeLog()`; `actionCard()` opens it.
 - Phones (≤560px): `.robot` aspect 1:1.7, width `max(250px, min(92vw, (100dvh - 170px)/1.7))`; `.dock` (talk + type form, hint hidden) is one sticky row at the bottom.
 - Font: `fonts/vt323.woff2` (VT323, SIL OFL), from @fontsource/vt323.

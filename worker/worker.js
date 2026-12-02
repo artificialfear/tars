@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v1.6)
+// TARS uplink — Cloudflare Worker (v1.7)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
@@ -79,7 +79,11 @@ export default {
         if (!messages.length) return json({ error: "No messages." }, 400);
         const payload = {
           model: env.CLAUDE_MODEL || "claude-haiku-5-5",
-          max_tokens: Math.min(Number(body.max_tokens) || 400, 800),
+          // Room for search results plus a short spoken answer. Thinking is switched off below,
+          // so these tokens go to the reply instead of hidden reasoning.
+          max_tokens: Math.min(Math.max(Number(body.max_tokens) || 1024, 1024), 1500),
+          thinking: { type: "disabled" },
+          output_config: { effort: "low" },
           system: cleanSystem(body.system),
           messages,
           stream: true,
@@ -105,6 +109,13 @@ export default {
           body: JSON.stringify(payload),
         });
         let upstream = await callClaude();
+        if (!upstream.ok && upstream.status === 400) {
+          const detail = await upstream.clone().text();
+          if (/thinking|effort|output_config/i.test(detail)) {   // model doesn't take these: fall back to its defaults
+            delete payload.thinking; delete payload.output_config;
+            upstream = await callClaude();
+          }
+        }
         let searchState = wantSearch ? "on" : "off";
         if (!upstream.ok && wantSearch && upstream.status === 400) {
           const detail = await upstream.text();

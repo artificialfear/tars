@@ -426,7 +426,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.11.0";
+const VERSION = "1.11.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1171,7 +1171,7 @@ async function ask(userText) {
   try {
     const r = await api("/chat", {
       method: "POST", signal: chatAbort.signal,
-      body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: history, max_tokens: 400, search: cfg.search }),
+      body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: history, max_tokens: 1024, search: cfg.search }),
     });
     if (r.headers.get("X-Search") === "unavailable" && !searchWarned) {
       searchWarned = true;
