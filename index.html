@@ -426,7 +426,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.12.1";
+const VERSION = "1.13.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -620,6 +620,7 @@ async function pingUplink() {
     if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
     setUplink("ok", "OK");
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
+    fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
@@ -691,6 +692,11 @@ async function fetchTTS(text, { cache = false } = {}) {
   if (cache) await cachePut(text, buf.slice(0));
   return buf;
 }
+// Saved lines must come from the same voice, model and settings as live speech, or they sound
+// like a different TARS. Bump VOICE_STYLE when the worker's voice settings change.
+const VOICE_STYLE = "steady-1";
+let fishModel = "";
+const voiceSig = () => [cfg.voice, fishModel, VOICE_STYLE].join("|");
 async function buildCache(force = false) {
   if (!uplinkReady()) { $("cacheOut").textContent = "Set up the uplink first."; return; }
   const lines = allFixedLines(); let done = 0, made = 0, failed = 0;
@@ -703,7 +709,7 @@ async function buildCache(force = false) {
   }
   $("buildCache").disabled = false;
   $("cacheOut").textContent = failed ? `Done with ${failed} failures. Check the uplink and try again.` : `Ready: ${lines.length} lines (${made} new).`;
-  if (!failed) store.set("cacheVoice", cfg.voice);
+  if (!failed) store.set("cacheVoice", voiceSig());
 }
 
 /* ---------------- speech queue ---------------- */
@@ -743,10 +749,21 @@ async function playNext() {
   try { audio = await ctx.decodeAudioData(buf.slice(0)); } catch { return playNext(); }
   if (item.gen !== speechGen) return playNext();
   setMode("speaking", item.text);
-  const src = ctx.createBufferSource(); src.buffer = audio; src.connect(fxIn);
+  const src = ctx.createBufferSource(); src.buffer = audio;
+  const lvl = ctx.createGain(); lvl.gain.value = levelFor(audio);   // every clip at the same loudness
+  src.connect(lvl); lvl.connect(fxIn);
   currentSrc = src;
   src.onended = () => { if (currentSrc === src) currentSrc = null; playNext(); };
   src.start();
+}
+// Fish returns each clip at its own volume. Measure the speech part of the clip (ignoring
+// silence) and scale it to one target level, so sentences don't jump louder and softer.
+function levelFor(audio) {
+  const d = audio.getChannelData(0); let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { const v = d[i]; if (v > 0.02 || v < -0.02) { sum += v * v; n++; } }
+  if (n < 200) return 1;
+  const rms = Math.sqrt(sum / n);
+  return Math.min(3, Math.max(0.35, 0.14 / rms));
 }
 let fillerPlaying = false;
 function backupSpeak(text, gen) {
@@ -1145,6 +1162,15 @@ async function ask(userText) {
       return "";
     });
   };
+  // The first sentence is spoken right away (fast response). After that, sentences are grouped
+  // into longer clips: every separate clip is a fresh take from the voice model, and fewer
+  // takes means fewer changes in tone between sentences.
+  let batch = "";
+  const say = (t) => {
+    if (!spokeAny) { speak(t); spokeAny = true; return; }
+    batch += (batch ? " " : "") + t;
+    if (batch.length >= 200) { speak(batch); batch = ""; }
+  };
   const flushSentences = (final) => {
     applyTags();
     let safe = pending;
@@ -1158,11 +1184,11 @@ async function ask(userText) {
       if (!final && end === safe.length && !/\s$/.test(m[0])) break; // sentence may continue
       const chunk = safe.slice(cut, end);
       if (!final && ABBREV.test(chunk.trim())) continue;
-      if (chunk.trim()) { speak(chunk.trim()); spokeAny = true; }
+      if (chunk.trim()) say(chunk.trim());
       cut = end;
     }
     pending = pending.slice(cut);
-    if (final) { applyTags(); if (pending.trim()) { speak(pending.trim()); spokeAny = true; } pending = ""; }
+    if (final) { applyTags(); if (pending.trim()) say(pending.trim()); pending = ""; if (batch) { speak(batch); batch = ""; } }
   };
 
   let stallTimer = null; let stalled = false;
@@ -1346,9 +1372,9 @@ $("closeSettings").onclick = () => $("settings").close();
 $("settings").addEventListener("close", async () => {
   saveCfg();
   const res = await pingUplink();
-  if (res.ok && store.get("cacheVoice", "") !== cfg.voice) {
+  if (res.ok && store.get("cacheVoice", "") !== voiceSig()) {
     logSys("Building the voice library in the background (one time, about forty short lines).");
-    buildCache();
+    buildCache(true);
   }
 });
 ["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg"].forEach((id) =>
@@ -1383,9 +1409,9 @@ $("boot").addEventListener("click", async () => {
   refreshWeather(); refreshCalendar();
   addMsg("tars", "TARS", LINES.boot);
   speak(LINES.boot, { cache: true });
-  if (store.get("cacheVoice", "") !== cfg.voice) {
-    logSys("Building the voice library in the background (one time, about forty short lines).");
-    buildCache().then(() => {});
+  if (store.get("cacheVoice", "") !== voiceSig()) {
+    logSys("Re-recording TARS's saved lines so they match his live voice (one time, about forty short lines).");
+    buildCache(true).then(() => {});
   }
 });
 </script>

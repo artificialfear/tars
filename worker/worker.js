@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v1.8)
+// TARS uplink — Cloudflare Worker (v1.9)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
@@ -70,6 +70,8 @@ export default {
           calendar: !!env.GCAL_ICS_URL,
           calendarWrite: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN),
           caching: true,
+          fishModel: env.FISH_MODEL || "s2.1-pro",
+          voiceStyle: "steady-1",
           model: env.CLAUDE_MODEL || "claude-haiku-5-5",
         });
       }
@@ -138,20 +140,31 @@ export default {
         const body = await request.json();
         const text = String(body.text || "").slice(0, 1500);
         if (!text.trim()) return json({ error: "No text." }, 400);
-        const upstream = await fetch("https://api.fish.audio/v1/tts", {
+        // Lower temperature/top_p = steadier, more consistent delivery from take to take;
+        // normalize_loudness keeps each clip at the same volume.
+        const fishBody = {
+          text,
+          reference_id: String(body.voice || ""),
+          format: "mp3",
+          latency: "balanced",
+          temperature: 0.45,
+          top_p: 0.6,
+          prosody: { speed: 1, volume: 0, normalize_loudness: true },
+        };
+        const callFish = () => fetch("https://api.fish.audio/v1/tts", {
           method: "POST",
           headers: {
             "Authorization": "Bearer " + env.FISH_API_KEY,
             "Content-Type": "application/json",
             "model": env.FISH_MODEL || "s2.1-pro",
           },
-          body: JSON.stringify({
-            text,
-            reference_id: String(body.voice || ""),
-            format: "mp3",
-            latency: "balanced",
-          }),
+          body: JSON.stringify(fishBody),
         });
+        let upstream = await callFish();
+        if (upstream.status === 400 || upstream.status === 422) {   // model doesn't take the extras: plain request
+          delete fishBody.prosody; delete fishBody.temperature; delete fishBody.top_p;
+          upstream = await callFish();
+        }
         if (!upstream.ok) {
           const detail = await upstream.text();
           return json({ error: "Fish Audio error " + upstream.status, detail }, 502);

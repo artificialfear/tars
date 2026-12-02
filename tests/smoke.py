@@ -181,7 +181,7 @@ try:
         check("[searched the web]" in log3, "log marks searched answer")
         check("isn't turned on for your Anthropic organization" in log3, "shows hint when search unavailable")
         print("   spoken chunks:", tts_texts[n3:])
-        check(tts_texts[n3:][:3] == ["Checking.", "The Falcons won twenty-four to seventeen.", "Try to contain your excitement."], "search answer spoken in order")
+        check(tts_texts[n3:][:2] == ["Checking.", "The Falcons won twenty-four to seventeen. Try to contain your excitement."], "first sentence alone, the rest grouped into one clip")
 
         # Calendar writing: event card
         page.fill("#typeInput", "add dentist thursday at 3"); page.press("#typeInput", "Enter")
