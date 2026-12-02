@@ -45,6 +45,16 @@
     --shadow: 0 10px 24px rgba(0,0,0,.15);
   }
   * { box-sizing: border-box; }
+  #space { position: absolute; top: 0; left: 0; width: 100%; z-index: 0; pointer-events: none; display: block; }
+  body { position: relative; }
+  .wrap, header { position: relative; z-index: 1; }
+  body.has-space { background: #020305; }
+  body.has-space .card, body.has-space .type-row input {
+    background: rgba(18, 20, 24, 0.72);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  body.has-space .hint { color: #a3a9b2; text-shadow: 0 1px 3px #000; }
+  body.has-space .icon-btn, body.has-space .pill { background: rgba(18, 20, 24, 0.7); }
   html, body { margin: 0; height: 100%; }
   body {
     background: radial-gradient(ellipse at top, var(--bg2), var(--bg) 70%);
@@ -212,6 +222,7 @@
 </head>
 <body>
 
+<canvas id="space" aria-hidden="true"></canvas>
 <div class="boot" id="boot">
   <div>
     <div class="big">TARS</div>
@@ -303,6 +314,7 @@
     <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
     <div class="dial"><label for="cfgFilterAmt">Filter amount</label><input type="range" id="cfgFilterAmt" min="0" max="100" step="5"><output id="out-filter"></output></div>
     <label class="check"><input type="checkbox" id="cfgFillers"> "Stand by" lines when a reply is slow</label>
+    <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
     <label class="check"><input type="checkbox" id="cfgSearch"> Allow web search for news, scores, and other live info (about a penny per search)</label>
     <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
     <hr>
@@ -320,7 +332,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -332,7 +344,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true,
+  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true,
 }, store.get("cfg", {}));
 const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
 let history = [];          // [{role, content}]
@@ -344,9 +356,106 @@ const $ = (id) => document.getElementById(id);
 $("ver").textContent = "v" + VERSION;
 
 /* ---------------- theme ---------------- */
-function applyTheme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); }
+function applyTheme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); if (window.tarsSpace) window.tarsSpace.update(); }
 applyTheme(store.get("theme", "dark"));
 $("themeBtn").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+/* ---------------- animated black hole background ---------------- */
+const space = (() => {
+  const cv = document.getElementById("space"), g = cv.getContext("2d");
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let W = 0, H = 0, DPR = 1, cx = 0, cy = 0, R = 60, stars = [], parts = [], running = false, last = 0, raf = 0;
+  const TILT = 0.17, ROT = -0.05;               // how edge-on the disk is, and a slight roll
+  const cosR = Math.cos(ROT), sinR = Math.sin(ROT);
+  function enabled() { return cfg.bg && document.documentElement.dataset.theme !== "light"; }
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    const rb = document.getElementById("robot").getBoundingClientRect();
+    W = document.documentElement.clientWidth;
+    cx = rb.left + rb.width / 2; cy = rb.top + window.scrollY + rb.height / 2;
+    R = Math.max(110, Math.min(rb.height * 0.6, 200));          // shadow peeks out above and below TARS
+    H = Math.max(window.innerHeight, cy + R * 4);
+    cv.style.height = H + "px";
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    stars = Array.from({ length: Math.round(W * H / 2600) }, () => ({
+      x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.1 + 0.2,
+      a: Math.random() * 0.6 + 0.15, tw: Math.random() * 6.28, s: Math.random() * 0.8 + 0.2,
+    }));
+    const n = W < 700 ? 3200 : 6000;
+    parts = Array.from({ length: n }, () => {
+      const t = Math.pow(Math.random(), 1.7);                 // denser toward the inner edge
+      const rr = R * (1.5 + t * 4.2);
+      return { r: rr, th: Math.random() * Math.PI * 2, w: 0.55 * Math.pow(R / rr, 1.5),
+               b: (0.45 + Math.random() * 0.55) * (1.2 - t * 0.8), t, sz: Math.random() < 0.1 ? 2.6 : 1.6 };
+    });
+  }
+  function color(t, a) {              // hot white inside, amber to rust outside
+    const gch = Math.round(240 - t * 120), b = Math.round(225 - t * 190);
+    return `rgba(255,${gch},${b},${a})`;
+  }
+  function place(x, y) { return [cx + x * cosR - y * sinR, cy + x * sinR + y * cosR]; }
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+    g.clearRect(0, 0, W, H);
+    for (const st of stars) {
+      st.tw += dt * st.s;
+      g.globalAlpha = st.a * (0.75 + 0.25 * Math.sin(st.tw));
+      g.fillStyle = "#cfd8ff"; g.fillRect(st.x, st.y, st.r, st.r);
+    }
+    g.globalAlpha = 1;
+    const glow = g.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 5);
+    glow.addColorStop(0, "rgba(255,190,120,0.30)"); glow.addColorStop(0.3, "rgba(255,140,60,0.10)"); glow.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = "lighter";
+    const front = [];
+    for (const p of parts) {
+      p.th += p.w * dt * 0.9;
+      const c = Math.cos(p.th), sn = Math.sin(p.th);
+      const beam = 1 + 0.55 * -c;                    // the side moving toward us glows brighter
+      const a = Math.min(1, p.b * beam * 0.55);
+      if (sn < 0) {
+        const [x, y] = place(p.r * c, p.r * sn * TILT);          // far side of the disk
+        g.fillStyle = color(p.t, a * 0.8); g.fillRect(x, y, p.sz * 2.6, p.sz * 0.7);
+        const rho = R * (1.1 + p.t * 0.9);                     // its light bent up over the top
+        const [lx, ly] = place(rho * c * 1.02, -rho * (0.16 + 0.84 * -sn));
+        g.fillStyle = color(p.t, a * 0.75); g.fillRect(lx, ly, p.sz, p.sz);
+        const [ux, uy] = place(rho * c * 0.98, rho * (0.16 + 0.84 * -sn) * 0.92);   // faint image underneath
+        g.fillStyle = color(p.t, a * 0.22); g.fillRect(ux, uy, p.sz * 0.8, p.sz * 0.8);
+      } else front.push([p, c, sn, a]);
+    }
+    g.globalCompositeOperation = "source-over";
+    const sh = g.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.08);
+    sh.addColorStop(0, "#000"); sh.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = sh; g.beginPath(); g.arc(cx, cy, R * 1.08, 0, Math.PI * 2); g.fill();
+    g.globalCompositeOperation = "lighter";
+    g.strokeStyle = "rgba(255,236,215,0.75)"; g.lineWidth = 2;
+    g.beginPath(); g.arc(cx, cy, R * 1.04, 0, Math.PI * 2); g.stroke();
+    for (const [p, c, sn, a] of front) {                          // near side, in front of the shadow
+      const [x, y] = place(p.r * c, p.r * sn * TILT);
+      g.fillStyle = color(p.t, a); g.fillRect(x, y, p.sz * 2.6, p.sz * 0.7);   // streaks read as motion
+    }
+    g.globalCompositeOperation = "source-over";
+    if (reduce) { running = false; return; }
+    raf = requestAnimationFrame(frame);
+  }
+  function start() { if (running) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); }
+  function stop() { running = false; cancelAnimationFrame(raf); }
+  function update() {
+    const on = enabled();
+    cv.style.display = on ? "block" : "none";
+    document.body.classList.toggle("has-space", on);
+    if (on && !document.hidden) start(); else stop();
+  }
+  window.addEventListener("resize", () => { resize(); if (enabled()) { stop(); start(); } });
+  window.addEventListener("load", resize);
+  document.addEventListener("visibilitychange", update);
+  resize();
+  return { update };
+})();
+window.tarsSpace = space;
+space.update();
 
 /* ---------------- numbers to words (for clean speech) ---------------- */
 const ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
@@ -905,7 +1014,7 @@ $("typeForm").addEventListener("submit", (e) => {
 function openSettings() {
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
-  $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search;
+  $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
   if (!$("settings").open) $("settings").showModal();
 }
@@ -914,6 +1023,7 @@ function saveCfg() {
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
   cfg.search = $("cfgSearch").checked;
+  if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
   if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
   cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
   store.set("cfg", cfg); applyFilter();
@@ -928,7 +1038,7 @@ $("settings").addEventListener("close", async () => {
     buildCache();
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
