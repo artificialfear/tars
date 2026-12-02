@@ -145,7 +145,10 @@
 
   #logPanel { cursor: pointer; }
   #logPanel:hover { box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px var(--lcd-dim); }
-  .mini { flex: 1; min-height: 0; overflow: hidden; padding: 3px 5px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%); display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+  /* Small print on purpose: fits roughly twice as much; tap the panel for the full-size log. */
+  .mini { flex: 1; min-height: 0; overflow: hidden; padding: 2px 4px; font-size: clamp(7px, 2vw, 9.5px); line-height: 1.08;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12%); mask-image: linear-gradient(to bottom, transparent 0, #000 12%);
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; }
   .mini div { word-wrap: break-word; }
   .mini .me { color: #b5ffc4; }
   .mini .sys { color: var(--lcd-dim); }
@@ -462,7 +465,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.0.2";
+const VERSION = "2.0.3";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -999,7 +1002,7 @@ function logSys(t) { addMsg("sys", "", t); }
 /* Mini log on the left LCD: the last few lines, newest at the bottom. Tap it to open the full log. */
 function renderMini() {
   const box = $("miniLog"); box.innerHTML = "";
-  const msgs = [...$("log").querySelectorAll(":scope > .msg")].slice(-6);
+  const msgs = [...$("log").querySelectorAll(":scope > .msg")].slice(-12);
   for (const m of msgs) {
     const d = document.createElement("div");
     const body = (m.querySelector(".body") || m).textContent.trim();
