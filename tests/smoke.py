@@ -54,7 +54,7 @@ try:
             if req.headers.get("x-access-code") != "secret":
                 return route.fulfill(status=401, body='{"error":"Access code rejected."}', content_type="application/json")
             if path == "/ping":
-                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"calendar":true,"calendarWrite":true,"model":"claude-haiku-5-5"}', content_type="application/json")
+                return route.fulfill(status=200, body='{"ok":true,"claude":true,"fish":true,"calendar":true,"calendarWrite":true,"caching":true,"model":"claude-haiku-5-5"}', content_type="application/json")
             if path == "/calendar/add":
                 added.append(json.loads(req.post_data))
                 return route.fulfill(status=200, content_type="application/json", body='{"ok":true,"id":"x","link":"https://calendar.google.com/x"}')

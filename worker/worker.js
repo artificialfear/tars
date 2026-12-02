@@ -68,6 +68,7 @@ export default {
           fish: !!env.FISH_API_KEY,
           calendar: !!env.GCAL_ICS_URL,
           calendarWrite: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN),
+          caching: true,
           model: env.CLAUDE_MODEL || "claude-haiku-5-5",
         });
       }

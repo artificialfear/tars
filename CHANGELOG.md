@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.6.1 — 2026-12-01
+- Works with both the old and the new uplink, so TARS keeps talking until the new uplink is deployed. Caching turns on automatically once it is.
+
 ## v1.6.0 — 2026-12-01
 - Cheaper conversations: TARS's fixed instructions and earlier messages are now reused (prompt caching), and weather/calendar are only re-sent when they change.
 
