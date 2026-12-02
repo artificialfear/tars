@@ -124,7 +124,7 @@ export default {
             if (body.action === "add" && String(body.text || "").trim()) {
               const text = String(body.text).trim().slice(0, 300);
               if (!items.some((m) => m.text.toLowerCase() === text.toLowerCase())) items.push({ id: crypto.randomUUID().slice(0, 8), text, at: new Date().toISOString() });
-              items = items.slice(-100);
+              items = items.slice(-150);   // oldest notes drop off past 150
             } else if (body.action === "delete") {
               items = items.filter((m) => m.id !== body.id);
             } else if (body.action === "forget") {
