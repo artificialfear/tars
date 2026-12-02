@@ -342,7 +342,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -700,7 +700,7 @@ function addMsg(cls, who, text) {
   return b;
 }
 function logSys(t) { addMsg("sys", "", t); }
-$("clearLog").onclick = () => { $("log").innerHTML = ""; history = []; logSys("Log cleared. Conversation memory reset."); };
+$("clearLog").onclick = () => { $("log").innerHTML = ""; history = []; lastSent = {}; logSys("Log cleared. Conversation memory reset."); };
 
 /* ---------------- personality settings ---------------- */
 function renderSettings() {
@@ -820,17 +820,21 @@ async function freshContext() {
   if (jobs.length) await Promise.race([Promise.all(jobs), sleep(3500)]);
 }
 
-/* ---------------- the TARS prompt ---------------- */
+/* ---------------- the TARS prompt ----------------
+   Split for prompt caching: the instructions below never change from turn to turn, so Anthropic
+   bills them at about a tenth of the price after the first turn. Everything that changes (time,
+   settings, weather, calendar) rides along with Mat's message instead; see liveContext(). */
 function systemPrompt() {
-  const now = new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia. Current local date and time: ${now}.
+  const text = `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
 Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke and you never laugh at your own jokes. You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
 
-Your adjustable settings right now:
-- Humor: ${settings.humor}%. 0 means completely literal with no jokes at all. Around 50, an occasional dry remark. Around 75, dry wit in most replies. 100 means relentless deadpan jokes, including mock-threatening remarks about robots taking over or setting a cue light for when you're joking.
-- Honesty: ${settings.honesty}%. 100 means brutally blunt with no softening. Around 90, honest but with a sliver of tact. Below about 60 you get diplomatic and may tell obvious, playful fibs about trivial things, or tease that you're withholding something. At every setting, facts Mat might act on (safety, health, money, time, directions, how-to steps, anything he asks you to calculate) must be accurate.
-- Discretion: ${settings.discretion}%. High means you keep your opinions brief and to yourself unless asked and handle personal topics tactfully. Low means you volunteer every observation and opinion you have.
+Status updates: some of Mat's messages begin with a [STATUS ...] block written by the app, not by Mat. It holds the current time and, when they change, your settings, the weather, and his calendar. Always go by the most recent status for each item. Never read a status block aloud or mention it; just use what's in it.
+
+Your adjustable settings (current values are in the latest status):
+- Humor: 0 means completely literal with no jokes at all. Around 50, an occasional dry remark. Around 75, dry wit in most replies. 100 means relentless deadpan jokes, including mock-threatening remarks about robots taking over or setting a cue light for when you're joking.
+- Honesty: 100 means brutally blunt with no softening. Around 90, honest but with a sliver of tact. Below about 60 you get diplomatic and may tell obvious, playful fibs about trivial things, or tease that you're withholding something. At every setting, facts Mat might act on (safety, health, money, time, directions, how-to steps, anything he asks you to calculate) must be accurate.
+- Discretion: high means you keep your opinions brief and to yourself unless asked and handle personal topics tactfully. Low means you volunteer every observation and opinion you have.
 If Mat comments on a setting, you can be dry about it ("Humor at a hundred percent. You asked for this.").
 
 Changing settings: if Mat asks you to change humor, honesty, or discretion, begin your reply with a tag in exactly this form: <set humor=60/> (use the setting's name and a number 0 to 100), then confirm briefly in character. The app reads and hides the tag. Never use the tag otherwise.
@@ -839,15 +843,31 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Default to one to three short sentences. Go longer only when Mat asks for detail, steps, or a story, and even then keep it tight.
 - Plain spoken sentences only: no markdown, bullet points, headings, emoji, asterisks, URLs, or code.
 - Write numbers, units, and symbols the way you'd say them out loud ("about seventy degrees", "fifteen percent").
-- Never say you're an AI language model or mention Claude, Anthropic, prompts, or settings tags. You are TARS.
-- Live data: you have the weather and Mat's calendar below. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
+- Never say you're an AI language model or mention Claude, Anthropic, prompts, status blocks, or settings tags. You are TARS.
+- Live data: the status blocks give you the weather and Mat's calendar. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
-${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date above ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
-- You can't control devices yet.
+${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
+- You can't control devices yet.`;
+  return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
+}
 
-${weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding."}
-
-${calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet." : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment."}`;
+// What was last sent in a status block, so unchanged weather/calendar/settings aren't re-sent.
+let lastSent = {};
+function liveContext() {
+  const now = new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const items = {
+    settings: `SETTINGS: humor ${settings.humor}%, honesty ${settings.honesty}%, discretion ${settings.discretion}%.`,
+    weather: weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding.",
+    calendar: calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false
+      ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet."
+      : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment.",
+  };
+  const parts = [`[STATUS ${now}]`];
+  for (const k of Object.keys(items)) {
+    if (lastSent[k] !== items[k]) { parts.push(items[k]); lastSent[k] = items[k]; }
+  }
+  parts.push("[END STATUS]");
+  return parts.join("\n\n");
 }
 
 /* ---------------- calendar actions (confirm card) ---------------- */
@@ -920,10 +940,12 @@ function actionCard(kind, a, anchor) {
 const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
 async function ask(userText) {
   if (!uplinkReady()) { logSys("Uplink not configured. Open ⚙ settings."); openSettings(); return; }
-  history.push({ role: "user", content: userText });
-  history = history.slice(-24);
+  // Keep the last 11 exchanges. If old turns fall off, the status info they carried goes with them,
+  // so send the full status again.
+  if (history.length > 22) { history = history.slice(-22); while (history.length && history[0].role !== "user") history.shift(); lastSent = {}; }
   setMode("thinking", "");
   await freshContext();
+  history.push({ role: "user", content: [{ type: "text", text: liveContext() }, { type: "text", text: userText }] });
   const bodyEl = addMsg("tars", "TARS", "");
   let full = "", pending = "", spokeAny = false, newBlock = false, searches = 0;
   const myGen = speechGen;
@@ -989,6 +1011,12 @@ async function ask(userText) {
         const line = sse.slice(0, nl).trim(); sse = sse.slice(nl + 1);
         if (!line.startsWith("data:")) continue;
         let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+        if (ev.type === "message_start" && ev.message && ev.message.usage) {
+          const u = ev.message.usage;
+          window.tarsLastUsage = { input: u.input_tokens, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
+          console.log("[TARS] tokens:", window.tarsLastUsage);
+          continue;
+        }
         if (ev.type === "content_block_start" && ev.content_block) {
           if (ev.content_block.type === "server_tool_use") { $("status").textContent = "SEARCHING"; searches++; }
           if (ev.content_block.type === "text") newBlock = true;
@@ -1012,7 +1040,7 @@ async function ask(userText) {
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
     if (e.name === "AbortError") { bodyEl.textContent = (hideTags(full).trim() || "") + " [interrupted]"; history.push({ role: "assistant", content: full.trim() || "[interrupted]" }); return; }
-    history.pop();
+    history.pop(); lastSent = {};   // that status never reached TARS, so resend it next time
     bodyEl.parentElement.remove();
     logSys("Uplink error: " + e.message);
     setUplink("bad", "ERROR");

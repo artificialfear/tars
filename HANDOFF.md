@@ -37,6 +37,13 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Google Cloud project `tars-516502` (named "TARS"): Calendar API enabled; Auth Platform set to External, **In production**; home page plus privacy.html; authorized domains artificialfear.github.io and mathew-t-graham.workers.dev; Web client "TARS uplink" with redirect `https://tars-uplink.mathew-t-graham.workers.dev/google/callback`. Set up 2026-12-01.
 - Not supported yet: editing or deleting events.
 
+## Prompt caching (v1.6)
+- The system prompt is one fixed text block with `cache_control` (persona, rules, tag formats). It must not contain anything that changes per turn, or the cache breaks. Toggling search or calendar-write changes it, which is fine because that's rare.
+- Per-turn data goes in a `[STATUS <time>] … [END STATUS]` text block at the front of each user message (`liveContext()`). Settings, weather, and calendar are included only when they differ from what was last sent (`lastSent`). User messages are stored in `history` exactly as sent, so the prefix stays identical turn to turn.
+- History is trimmed to 22 messages; trimming or a failed request resets `lastSent`, so the next status is complete.
+- Worker adds top-level `cache_control` (automatic caching up to the latest message) and passes array system blocks through `cleanSystem()`. Haiku 5.5 and Sonnet 5.5 cache at 512+ tokens.
+- The page logs `[TARS] tokens: {input, cacheRead, cacheWrite}` to the console and keeps it in `window.tarsLastUsage`.
+
 ## Testing
 `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 

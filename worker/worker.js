@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v1.5)
+// TARS uplink — Cloudflare Worker (v1.6)
 // Holds the API keys so they never appear in the public GitHub repo.
 // Routes:
 //   GET  /ping      health check (also verifies the access code)
@@ -73,53 +73,55 @@ export default {
       }
 
       if (url.pathname === "/chat" && request.method === "POST") {
-const body = await request.json();
-const messages = Array.isArray(body.messages) ? body.messages.slice(-30) : [];
-if (!messages.length) return json({ error: "No messages." }, 400);
-const payload = {
-model: env.CLAUDE_MODEL || "claude-haiku-5-5",
-max_tokens: Math.min(Number(body.max_tokens) || 400, 800),
-system: String(body.system || "").slice(0, 20000),
-messages,
-stream: true,
-};
-const wantSearch = !!body.search;
-if (wantSearch) {
-payload.tools = [{
-type: "web_search_20250305",
-name: "web_search",
-max_uses: 2,
-user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: "America/New_York" },
-}];
-}
-const callClaude = () => fetch("https://api.anthropic.com/v1/messages", {
-method: "POST",
-headers: {
-"x-api-key": env.ANTHROPIC_API_KEY,
-"anthropic-version": "2023-06-01",
-"content-type": "application/json",
-},
-body: JSON.stringify(payload),
-});
-let upstream = await callClaude();
-let searchState = wantSearch ? "on" : "off";
-if (!upstream.ok && wantSearch && upstream.status === 400) {
-const detail = await upstream.text();
-if (!/search/i.test(detail)) return json({ error: "Claude error 400", detail }, 502);
-delete payload.tools; // web search not enabled for this org: answer without it
-searchState = "unavailable";
-upstream = await callClaude();
-}
-if (!upstream.ok) {
-const detail = await upstream.text();
-return json({ error: "Claude error " + upstream.status, detail }, 502);
-}
-return new Response(upstream.body, {
-headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState },
-});
-}
+        const body = await request.json();
+        const messages = Array.isArray(body.messages) ? body.messages.slice(-30) : [];
+        if (!messages.length) return json({ error: "No messages." }, 400);
+        const payload = {
+          model: env.CLAUDE_MODEL || "claude-haiku-5-5",
+          max_tokens: Math.min(Number(body.max_tokens) || 400, 800),
+          system: cleanSystem(body.system),
+          messages,
+          stream: true,
+          // Prompt caching: everything up to the latest message is reused next turn at about 1/10 the price.
+          cache_control: { type: "ephemeral" },
+        };
+        const wantSearch = !!body.search;
+        if (wantSearch) {
+          payload.tools = [{
+            type: "web_search_20250305",
+            name: "web_search",
+            max_uses: 2,
+            user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: "America/New_York" },
+          }];
+        }
+        const callClaude = () => fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": env.ANTHROPIC_API_KEY,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        });
+        let upstream = await callClaude();
+        let searchState = wantSearch ? "on" : "off";
+        if (!upstream.ok && wantSearch && upstream.status === 400) {
+          const detail = await upstream.text();
+          if (!/search/i.test(detail)) return json({ error: "Claude error 400", detail }, 502);
+          delete payload.tools; // web search not enabled for this org: answer without it
+          searchState = "unavailable";
+          upstream = await callClaude();
+        }
+        if (!upstream.ok) {
+          const detail = await upstream.text();
+          return json({ error: "Claude error " + upstream.status, detail }, 502);
+        }
+        return new Response(upstream.body, {
+          headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState },
+        });
+      }
 
-if (url.pathname === "/tts" && request.method === "POST") {
+      if (url.pathname === "/tts" && request.method === "POST") {
         const body = await request.json();
         const text = String(body.text || "").slice(0, 1500);
         if (!text.trim()) return json({ error: "No text." }, 400);
@@ -520,4 +522,17 @@ function addDays(isoDate, n) {
 function addMinutes(isoLocal, n) {
   const d = new Date(isoLocal + ":00Z"); d.setUTCMinutes(d.getUTCMinutes() + n);
   return d.toISOString().slice(0, 16);
+}
+
+// The system prompt can be plain text or a list of text blocks (the page sends blocks so the
+// fixed instructions can be cached). Keep only text blocks and cap the size.
+function cleanSystem(sys) {
+  if (Array.isArray(sys)) {
+    return sys.filter((b) => b && b.type === "text").slice(0, 4).map((b) => {
+      const out = { type: "text", text: String(b.text || "").slice(0, 20000) };
+      if (b.cache_control) out.cache_control = { type: "ephemeral" };
+      return out;
+    });
+  }
+  return String(sys || "").slice(0, 20000);
 }

@@ -119,8 +119,14 @@ try:
         log = page.inner_text("#log")
         check("<set" not in log, "settings tag hidden from log")
         check("Dr. Brand would approve." in log, "full reply shown")
-        sys_prompt = chat_bodies[0]["system"]
-        check("Honesty: 60%" in sys_prompt, "system prompt carries live settings")
+        sys_blocks = chat_bodies[0]["system"]
+        check(isinstance(sys_blocks, list) and sys_blocks[0].get("cache_control") == {"type": "ephemeral"}, "fixed instructions marked for caching")
+        static0 = sys_blocks[0]["text"]
+        check("(as of" not in static0 and "SETTINGS:" not in static0 and "CALENDAR\\n" not in static0 and "2026" not in static0.split("<event")[0], "fixed instructions contain no time/weather/settings")
+        first_user = chat_bodies[0]["messages"][-1]["content"]
+        sys_prompt = first_user[0]["text"]
+        check(sys_prompt.startswith("[STATUS") and first_user[1]["text"] == "tell me a joke about honesty", "status block rides with the message")
+        check("honesty 60%" in sys_prompt, "status carries live settings")
         check("Savannah, Georgia" in sys_prompt and "58 degrees" in sys_prompt and "80 percent chance of rain" in sys_prompt, "weather in prompt (Savannah default)")
         check("latitude=32.08" in weather_calls[0], "weather fetched for Savannah coordinates")
         check("Jazz rehearsal" in sys_prompt and "4:00 PM to 5:30 PM" in sys_prompt and "All day: Winter concert" in sys_prompt, "calendar in prompt")
@@ -139,13 +145,18 @@ try:
         print("   spoken chunks:", spoken2)
         check(any("3.5 miles" in t for t in spoken2), "decimal not split across chunks")
         check(len(chat_bodies[1]["messages"]) == 3, "conversation history sent (3 messages; local commands stay local)")
+        second_status = chat_bodies[1]["messages"][-1]["content"][0]["text"]
+        check("WEATHER" not in second_status and "CALENDAR" not in second_status, "unchanged weather/calendar not re-sent")
+        check("humor 40%" in second_status, "changed settings re-sent")
+        check(chat_bodies[1]["system"][0]["text"] == static0, "fixed instructions identical across turns (cache hits)")
+        check(chat_bodies[1]["messages"][0] == chat_bodies[0]["messages"][0], "earlier messages sent identically (cache hits)")
 
         # Web search reply
         n3 = len(tts_texts)
         page.fill("#typeInput", "did the falcons win"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1500)
         check(chat_bodies[2].get("search") is True, "search flag sent to worker")
-        check("Web search for current info" in chat_bodies[2]["system"] or "web_search tool" in chat_bodies[2]["system"], "prompt has search rules")
+        check("web_search tool" in chat_bodies[2]["system"][0]["text"], "prompt has search rules")
         log3 = page.inner_text("#log")
         check("Checking. The Falcons won twenty-four to seventeen. Try to contain your excitement." in log3, "text blocks joined with spaces")
         check("[searched the web]" in log3, "log marks searched answer")
@@ -156,7 +167,7 @@ try:
         # Calendar writing: event card
         page.fill("#typeInput", "add dentist thursday at 3"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1200)
-        check("Adding to Mat's calendar" in chat_bodies[3]["system"], "prompt has calendar-write rules")
+        check("Adding to Mat's calendar" in chat_bodies[3]["system"][0]["text"], "prompt has calendar-write rules")
         cards = page.locator(".action-card")
         check(cards.count() == 1, "event tag shows a confirm card")
         ctext = cards.nth(0).inner_text()

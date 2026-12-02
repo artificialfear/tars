@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.6.0 — 2026-12-01
+- Cheaper conversations: TARS's fixed instructions and earlier messages are now reused (prompt caching), and weather/calendar are only re-sent when they change.
+
 ## v1.5.0 — 2026-12-01
 - TARS can add events and reminders to your Google Calendar. He shows an Add/Cancel card first, so nothing lands without your OK. Reminders buzz your phone at the time.
 - One-time Google sign-in setup: see SETUP.md.
