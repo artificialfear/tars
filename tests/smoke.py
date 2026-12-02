@@ -95,6 +95,13 @@ try:
         check(any("3.5 miles" in t for t in spoken2), "decimal not split across chunks")
         check(len(chat_bodies[1]["messages"]) == 3, "conversation history sent (3 messages; local commands stay local)")
 
+        # Holding Space must not scroll the page
+        page.evaluate("window.scrollTo(0,0)"); page.click("h2")
+        page.keyboard.down("Space")
+        for _ in range(15): page.keyboard.down("Space")  # auto-repeat presses
+        page.wait_for_timeout(300); page.keyboard.up("Space"); page.wait_for_timeout(200)
+        check(page.evaluate("window.scrollY") == 0, "holding Space doesn't scroll")
+
         # Light theme + mobile
         page.click("#themeBtn"); page.wait_for_timeout(200)
         page.screenshot(path=str(SHOTS / "04-light.png"))

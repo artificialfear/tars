@@ -314,7 +314,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.0.1";
+const VERSION = "1.0.2";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -768,13 +768,21 @@ $("talk").addEventListener("click", () => {
 });
 $("talk").addEventListener("keydown", (e) => { if (e.key === "Enter") $("talk").click(); });
 let spaceHeld = false;
+function spaceIsForTyping() {
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || $("settings").open;
+}
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || e.repeat || spaceHeld) return;
-  if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName) || $("settings").open) return;
-  e.preventDefault(); spaceHeld = true; startListening();
+  if (e.code !== "Space" || spaceIsForTyping()) return;
+  e.preventDefault();                      // every Space press, including auto-repeats: no page scroll
+  if (e.repeat || spaceHeld) return;
+  spaceHeld = true;
+  if (mode === "speaking" || mode === "thinking") stopSpeaking();
+  startListening();
 });
 document.addEventListener("keyup", (e) => {
-  if (e.code !== "Space" || !spaceHeld) return;
+  if (e.code !== "Space" || spaceIsForTyping()) return;
+  e.preventDefault();                      // stops a focused button from also being "clicked"
+  if (!spaceHeld) return;
   spaceHeld = false; stopListening(false);
 });
 

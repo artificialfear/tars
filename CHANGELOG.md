@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.0.2 — 2026-12-01
+- Holding Space to talk no longer scrolls the page.
+
 ## v1.0.1 — 2026-12-01
 - Removed the echo from the robot speaker filter. It now only shapes the tone (thinner, boxier) with no delay or ring.
 
