@@ -50,6 +50,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - `.s2` holds `section.lcd#logPanel` (role=button): header "LOG" + `#status`, then `#miniLog` (last 6 messages, rendered by `renderMini()` from MutationObservers on `#log`/`#sub`; top fades out with a mask).
 - `.s3` holds the Settings LCD: `input.bar` ranges (fill = CSS var `--v`), `#out-*` outputs, and `canvas#wave`.
 - Full log lives in the `#logView` overlay (`.bigscreen`, CLR `#clearLog`, CLOSE `#closeLog`); `openLog()/closeLog()`; `actionCard()` opens it.
+- Phones (≤560px): `.robot` aspect 1:1.7, width `max(250px, min(92vw, (100dvh - 170px)/1.7))`; `.dock` (talk + type form, hint hidden) is one sticky row at the bottom.
 - Font: `fonts/vt323.woff2` (VT323, SIL OFL), from @fontsource/vt323.
 
 ## Testing

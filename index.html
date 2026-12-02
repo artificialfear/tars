@@ -251,7 +251,20 @@
   .boot.hidden { display: none; }
 
   @media (max-width: 560px) {
-    .robot { gap: 4px; }
+    /* Phones: TARS is a bit stockier and sized to the screen height so the
+       talk button and type box (one row, pinned to the bottom) are always visible. */
+    .wrap { padding-bottom: 12px; }
+    .robot { gap: 4px; margin: 14px auto 12px; aspect-ratio: 1 / 1.7;
+      width: max(250px, min(92vw, calc((100dvh - 170px) / 1.7))); }
+    .dock { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
+      margin: 0 -16px; padding: 12px 16px calc(10px + env(safe-area-inset-bottom));
+      background: linear-gradient(to bottom, transparent, rgba(0,0,0,.55) 40%); }
+    .dock .talk-row { margin: 0; }
+    .dock .talk { width: 64px; height: 64px; font-size: 9px; letter-spacing: .1em; }
+    .dock .talk svg { width: 24px; height: 24px; margin-bottom: 1px; }
+    .dock .hint { display: none; }
+    .dock .type-row { flex: 1; margin: 0; min-width: 0; }
+    .dock .type-row input { min-width: 0; }
     .lcd { left: 4%; right: 4%; }
     .bigscreen { font-size: 18px; }
   }
@@ -309,6 +322,7 @@
   </div>
   <span id="sub" hidden></span>
 
+  <div class="dock">
   <div class="talk-row">
     <div class="talk" id="talk" role="button" tabindex="0" aria-label="Talk to TARS">
       <div>
@@ -325,6 +339,7 @@
     <input id="typeInput" type="text" placeholder="Or type to TARS…" aria-label="Message TARS">
     <button class="btn primary" type="submit">SEND</button>
   </form>
+  </div>
 
 </div>
 
@@ -369,7 +384,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
