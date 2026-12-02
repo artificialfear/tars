@@ -81,105 +81,105 @@
     background: var(--panel); cursor: pointer; display: grid; place-items: center; font-size: 17px;
   }
 
-  /* --- TARS body: four slabs --- */
+  /* --- TARS body: four tall slabs, two LCDs on the center slabs --- */
   @font-face { font-family: "VT323"; src: url("fonts/vt323.woff2") format("woff2"); font-display: swap; }
   :root { --lcd-ink: #57ff7b; --lcd-dim: rgba(87, 255, 123, .55); --lcd-faint: rgba(87, 255, 123, .16); --lcd-bg: #020b05; }
   .robot {
-    margin: 22px auto 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
-    height: 480px; max-width: 760px; position: relative;
+    margin: 22px auto 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+    width: min(440px, 92vw); aspect-ratio: 1 / 2.05; position: relative;
   }
   .slab {
-    border-radius: 3px;
-    background: linear-gradient(90deg, var(--slab-b), var(--slab-a) 45%, var(--slab-b));
+    border-radius: 2px;
+    background:
+      linear-gradient(90deg, transparent 49.5%, rgba(0,0,0,.28) 49.5%, rgba(0,0,0,.28) 50.5%, transparent 50.5%),
+      linear-gradient(90deg, var(--slab-b), var(--slab-a) 45%, var(--slab-b));
     border: 1px solid var(--slab-edge);
     box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.04);
     position: relative; overflow: hidden;
     transition: transform .35s ease;
   }
-  .slab::after { /* panel seams */
-    content: ""; position: absolute; left: 0; right: 0; top: 7%; height: 1px;
-    background: rgba(0,0,0,.35); box-shadow: 0 1px 0 rgba(255,255,255,.05);
+  .slab::before, .slab::after { /* horizontal seams above and below the screen band */
+    content: ""; position: absolute; left: 0; right: 0; height: 1px;
+    background: rgba(0,0,0,.4); box-shadow: 0 1px 0 rgba(255,255,255,.05);
   }
-  .slab::before { /* lower seam */
-    content: ""; position: absolute; left: 0; right: 0; bottom: 6%; height: 1px;
-    background: rgba(0,0,0,.35); box-shadow: 0 1px 0 rgba(255,255,255,.05);
-  }
-  .face {
-    position: absolute; top: 44px; bottom: 40px; left: 7%; right: 7%;
-    display: grid; grid-template-rows: 1fr 118px; gap: 10px;
-  }
+  .slab::before { top: 18.5%; }
+  .slab::after { top: 39.5%; }
   .robot.speaking .s1 { transform: translateY(-3px); }
   .robot.speaking .s4 { transform: translateY(3px); }
   .robot.thinking .s1, .robot.thinking .s4 { animation: nod 1.2s ease-in-out infinite; }
   .robot.thinking .s4 { animation-delay: .6s; }
   @keyframes nod { 50% { transform: translateY(-4px); } }
 
-  /* --- the two LCD panels --- */
-  .lcds { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; min-height: 0; }
+  /* --- LCD panels (one per center slab) --- */
   .lcd {
-    position: relative; min-height: 0; display: flex; flex-direction: column;
+    position: absolute; left: 6%; right: 6%; top: 20%; height: 18%; z-index: 1;
+    display: flex; flex-direction: column;
     background: radial-gradient(ellipse at 50% 40%, #04170a, var(--lcd-bg) 75%);
-    border: 2px solid #000; border-radius: 2px;
-    box-shadow: inset 0 0 22px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.05);
-    color: var(--lcd-ink); font-family: "VT323", "Cascadia Mono", Consolas, monospace; font-size: 18px; line-height: 1.08;
-    text-shadow: 0 0 5px rgba(87, 255, 123, .55);
+    border: 2px solid #000; border-radius: 1px;
+    box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.05);
+    color: var(--lcd-ink); font-family: "VT323", "Cascadia Mono", Consolas, monospace;
+    font-size: clamp(11px, 3vw, 14px); line-height: 1.05;
+    text-shadow: 0 0 4px rgba(87, 255, 123, .55);
     overflow: hidden;
   }
-  .lcd::after { /* scanlines */
+  .lcd::after, .bigscreen::after { /* scanlines */
     content: ""; position: absolute; inset: 0; pointer-events: none;
     background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px);
   }
   .lcd-head {
-    display: flex; align-items: center; padding: 6px 9px 3px; color: var(--lcd-dim); letter-spacing: .12em; font-size: 15px;
-    border-bottom: 1px dashed var(--lcd-faint);
+    display: flex; align-items: center; gap: 4px; padding: 3px 5px 2px; color: var(--lcd-dim);
+    border-bottom: 1px dashed var(--lcd-faint); white-space: nowrap; overflow: hidden;
   }
-  .lcd-head .t { flex: 1; }
+  .lcd-head .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .lcd-head .status { color: var(--lcd-ink); }
+
+  #logPanel { cursor: pointer; }
+  #logPanel:hover { box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px var(--lcd-dim); }
+  .mini { flex: 1; min-height: 0; overflow: hidden; padding: 3px 5px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%); display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+  .mini div { word-wrap: break-word; }
+  .mini .me { color: #b5ffc4; }
+  .mini .sys { color: var(--lcd-dim); }
+  .mini .sub { color: var(--lcd-dim); }
+
+  .dials { flex: 1; min-height: 0; padding: 2px 5px 0; display: flex; flex-direction: column; justify-content: space-evenly; position: relative; z-index: 1; }
+  .dial label { display: flex; justify-content: space-between; gap: 3px; }
+  .dial output { color: var(--lcd-ink); }
+  input[type=range].bar {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 9px; margin: 1px 0 0; cursor: pointer; display: block;
+    background: linear-gradient(90deg, var(--lcd-ink) var(--v, 50%), var(--lcd-faint) var(--v, 50%));
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+    mask-image: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+    filter: drop-shadow(0 0 2px rgba(87, 255, 123, .6));
+  }
+  input[type=range].bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 9px; background: transparent; border: 0; }
+  input[type=range].bar::-moz-range-thumb { width: 4px; height: 9px; background: transparent; border: 0; }
+  input[type=range].bar:focus-visible { outline: 1px dashed var(--lcd-ink); outline-offset: 2px; }
+  #wave { width: 100%; height: 16%; min-height: 12px; display: block; border-top: 1px dashed var(--lcd-faint); }
+
+  /* --- full mission log (opens when the left panel is tapped) --- */
+  .logview { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.72); display: none; place-items: center; padding: 16px; }
+  .logview.open { display: grid; }
+  .bigscreen {
+    position: relative; width: min(720px, 100%); height: min(78vh, 680px); display: flex; flex-direction: column;
+    background: radial-gradient(ellipse at 50% 40%, #04170a, var(--lcd-bg) 75%);
+    border: 3px solid #000; outline: 6px solid var(--slab-a); box-shadow: var(--shadow);
+    color: var(--lcd-ink); font-family: "VT323", "Cascadia Mono", Consolas, monospace; font-size: 20px; line-height: 1.1;
+    text-shadow: 0 0 5px rgba(87, 255, 123, .55);
+  }
+  .bigscreen .lcd-head { padding: 8px 12px 6px; font-size: 17px; letter-spacing: .12em; }
   .lcd-btn {
-    background: none; border: 1px solid var(--lcd-dim); color: var(--lcd-ink); font: inherit; font-size: 14px;
-    padding: 0 6px; cursor: pointer; text-shadow: inherit; letter-spacing: .08em; position: relative; z-index: 2;
+    background: none; border: 1px solid var(--lcd-dim); color: var(--lcd-ink); font: inherit; font-size: 16px;
+    padding: 0 8px; cursor: pointer; text-shadow: inherit; letter-spacing: .08em; position: relative; z-index: 2;
   }
   .lcd-btn:hover { background: var(--lcd-faint); }
-  .lcd-btn:disabled { opacity: .4; cursor: default; }
-
-  .log { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 9px 10px; display: flex; flex-direction: column; gap: 7px;
+  .log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px;
     scrollbar-width: thin; scrollbar-color: var(--lcd-dim) transparent; position: relative; z-index: 1; }
   .msg { word-wrap: break-word; }
-  .msg .who { color: var(--lcd-dim); margin-right: 6px; }
+  .msg .who { color: var(--lcd-dim); margin-right: 8px; }
   .msg.me { color: #b5ffc4; }
   .msg.me .who::before { content: "> "; }
   .msg.sys { color: var(--lcd-dim); }
   .msg.sys .body::before { content: "* "; }
-
-  .dials { flex: 1; padding: 6px 10px 8px; display: flex; flex-direction: column; justify-content: space-around; position: relative; z-index: 1; }
-  .dial label { display: flex; justify-content: space-between; letter-spacing: .1em; }
-  .dial output { color: var(--lcd-ink); }
-  input[type=range].bar {
-    -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 3px 0 0; cursor: pointer;
-    background: linear-gradient(90deg, var(--lcd-ink) var(--v, 50%), var(--lcd-faint) var(--v, 50%));
-    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px);
-    mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 10px);
-    filter: drop-shadow(0 0 3px rgba(87, 255, 123, .6));
-  }
-  input[type=range].bar::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 16px; background: transparent; border: 0; }
-  input[type=range].bar::-moz-range-thumb { width: 7px; height: 16px; background: transparent; border: 0; }
-  input[type=range].bar:focus-visible { outline: 1px dashed var(--lcd-ink); outline-offset: 2px; }
-
-  /* --- status screen (lower panel) --- */
-  .screen {
-    position: relative; min-height: 0;
-    background: var(--screen); border: 2px solid #000; border-radius: 2px;
-    box-shadow: inset 0 0 18px rgba(0,0,0,.9);
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  .screen canvas { width: 100%; flex: 1; min-height: 0; display: block; }
-  .screen .status {
-    color: var(--lcd-ink); font-family: "VT323", monospace; font-size: 18px; letter-spacing: .3em; text-align: center;
-    padding: 5px 8px 0; text-transform: uppercase; text-shadow: 0 0 5px rgba(87, 255, 123, .55);
-  }
-  .screen .sub {
-    color: var(--lcd-dim); font-family: "VT323", monospace; font-size: 16px; text-align: center; padding: 0 8px 6px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
 
   /* --- controls --- */
   .talk-row { display: flex; justify-content: center; margin: 16px 0 6px; }
@@ -250,14 +250,10 @@
   .boot .small { color: var(--muted); font-size: 12px; letter-spacing: .3em; margin-top: 16px; }
   .boot.hidden { display: none; }
 
-  @media (max-width: 720px) {
-    .robot { height: 560px; }
-    .face { top: 30px; bottom: 26px; left: 5%; right: 5%; grid-template-rows: 1fr 92px; gap: 8px; }
-    .lcds { grid-template-columns: 1fr; grid-template-rows: 1fr auto; gap: 8px; }
-    .dials { flex-direction: row; gap: 10px; padding: 4px 8px 8px; }
-    .dial { flex: 1; min-width: 0; }
-    .dial label { flex-direction: column; letter-spacing: .04em; }
-    .lcd { font-size: 17px; }
+  @media (max-width: 560px) {
+    .robot { gap: 4px; }
+    .lcd { left: 4%; right: 4%; }
+    .bigscreen { font-size: 18px; }
   }
 </style>
 </head>
@@ -285,31 +281,33 @@
 
   <div class="robot" id="robot">
     <div class="slab s1"></div>
-    <div class="slab s2"></div>
-    <div class="slab s3"></div>
+    <div class="slab s2">
+      <section class="lcd" id="logPanel" role="button" tabindex="0" aria-label="Mission log (tap to expand)">
+        <div class="lcd-head"><span class="t">LOG</span><span class="status" id="status">STANDBY</span></div>
+        <div class="mini" id="miniLog"></div>
+      </section>
+    </div>
+    <div class="slab s3">
+      <section class="lcd" aria-label="Personality settings">
+        <div class="lcd-head"><span class="t">SETTINGS</span></div>
+        <div class="dials">
+          <div class="dial"><label for="humor"><span>HUMOR</span><output id="out-humor"></output></label><input type="range" class="bar" id="humor" min="0" max="100" step="5"></div>
+          <div class="dial"><label for="honesty"><span>HONESTY</span><output id="out-honesty"></output></label><input type="range" class="bar" id="honesty" min="0" max="100" step="5"></div>
+          <div class="dial"><label for="discretion"><span>DISCRET.</span><output id="out-discretion"></output></label><input type="range" class="bar" id="discretion" min="0" max="100" step="5"></div>
+        </div>
+        <canvas id="wave" width="240" height="40"></canvas>
+      </section>
+    </div>
     <div class="slab s4"></div>
-    <div class="face">
-      <div class="lcds">
-        <section class="lcd" aria-label="Mission log">
-          <div class="lcd-head"><span class="t">MISSION LOG</span><button class="lcd-btn" id="clearLog">CLR</button></div>
-          <div class="log" id="log" aria-live="polite"></div>
-        </section>
-        <section class="lcd" aria-label="Personality settings">
-          <div class="lcd-head"><span class="t">SETTINGS</span></div>
-          <div class="dials">
-            <div class="dial"><label for="humor"><span>HUMOR</span><output id="out-humor"></output></label><input type="range" class="bar" id="humor" min="0" max="100" step="5"></div>
-            <div class="dial"><label for="honesty"><span>HONESTY</span><output id="out-honesty"></output></label><input type="range" class="bar" id="honesty" min="0" max="100" step="5"></div>
-            <div class="dial"><label for="discretion"><span>DISCRETION</span><output id="out-discretion"></output></label><input type="range" class="bar" id="discretion" min="0" max="100" step="5"></div>
-          </div>
-        </section>
-      </div>
-      <div class="screen">
-        <div class="status" id="status">STANDBY</div>
-        <canvas id="wave" width="600" height="120"></canvas>
-        <div class="sub" id="sub">&nbsp;</div>
-      </div>
+  </div>
+
+  <div class="logview" id="logView" role="dialog" aria-label="Mission log">
+    <div class="bigscreen">
+      <div class="lcd-head"><span class="t">MISSION LOG</span><button class="lcd-btn" id="clearLog">CLR</button> <button class="lcd-btn" id="closeLog" aria-label="Close log">CLOSE</button></div>
+      <div class="log" id="log" aria-live="polite"></div>
     </div>
   </div>
+  <span id="sub" hidden></span>
 
   <div class="talk-row">
     <div class="talk" id="talk" role="button" tabindex="0" aria-label="Talk to TARS">
@@ -371,7 +369,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -675,7 +673,7 @@ function isBusy() { return playing || mode === "thinking"; }
 /* ---------------- display ---------------- */
 function setMode(m, sub) {
   mode = m;
-  const labels = { standby: "STANDBY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" };
+  const labels = { standby: "STANDBY", listening: "LISTEN", thinking: "THINK", speaking: "SPEAK" };
   $("status").textContent = labels[m] || m;
   if (sub !== undefined) $("sub").textContent = sub || " ";
   else if (m === "standby") $("sub").textContent = " ";
@@ -703,13 +701,13 @@ function draw() {
     scan += 0.08; g.fillStyle = acc;
     for (let i = 0; i < 24; i++) {
       const h = (Math.sin(scan + i * 0.55) * 0.5 + 0.5) * H * 0.55 + 6;
-      g.fillRect(i * (W / 24) + 6, H / 2 - h / 2, W / 24 - 12, h);
+      const bw = Math.max(2, W / 24 - 4); g.fillRect(i * (W / 24) + 2, H / 2 - h / 2, bw, h);
     }
   } else if (mode === "thinking") {
     scan += 0.05; g.fillStyle = ink;
     for (let i = 0; i < 3; i++) {
       const a = (Math.sin(scan * 3 - i) * 0.5 + 0.5);
-      g.globalAlpha = 0.25 + a * 0.75; g.fillRect(W / 2 - 60 + i * 50, H / 2 - 8, 20, 16);
+      g.globalAlpha = 0.25 + a * 0.75; g.fillRect(W / 2 - W * 0.25 + i * W * 0.2, H / 2 - H * 0.2, W * 0.1, H * 0.4);
     }
     g.globalAlpha = 1;
   } else {
@@ -731,6 +729,30 @@ function addMsg(cls, who, text) {
   return b;
 }
 function logSys(t) { addMsg("sys", "", t); }
+/* Mini log on the left LCD: the last few lines, newest at the bottom. Tap it to open the full log. */
+function renderMini() {
+  const box = $("miniLog"); box.innerHTML = "";
+  const msgs = [...$("log").querySelectorAll(":scope > .msg")].slice(-6);
+  for (const m of msgs) {
+    const d = document.createElement("div");
+    const body = (m.querySelector(".body") || m).textContent.trim();
+    d.className = m.classList.contains("me") ? "me" : m.classList.contains("sys") ? "sys" : "tars";
+    d.textContent = (d.className === "me" ? "> " : d.className === "sys" ? "* " : "") + (body || "…");
+    if (m.querySelector(".action-card")) d.textContent += "  [tap to confirm]";
+    box.appendChild(d);
+  }
+  const sub = $("sub").textContent.trim();
+  if (sub && mode === "listening") { const d = document.createElement("div"); d.className = "sub"; d.textContent = "~ " + sub; box.appendChild(d); }
+}
+new MutationObserver(renderMini).observe($("log"), { childList: true, subtree: true, characterData: true });
+new MutationObserver(renderMini).observe($("sub"), { childList: true, characterData: true, subtree: true });
+function openLog() { $("logView").classList.add("open"); $("log").scrollTop = $("log").scrollHeight; }
+function closeLog() { $("logView").classList.remove("open"); }
+$("logPanel").addEventListener("click", openLog);
+$("logPanel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openLog(); } });
+$("closeLog").onclick = closeLog;
+$("logView").addEventListener("click", (e) => { if (e.target === $("logView")) closeLog(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("logView").classList.contains("open")) closeLog(); });
 $("clearLog").onclick = () => { $("log").innerHTML = ""; history = []; lastSent = {}; logSys("Log cleared. Conversation memory reset."); };
 
 /* ---------------- personality settings ---------------- */
@@ -964,6 +986,7 @@ function actionCard(kind, a, anchor) {
     initAudio(); speak(LINES.cancelled, { cache: true });
   };
   (anchor || $("log")).appendChild(card);
+  openLog();   // confirm cards need the full-size log
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -1055,7 +1078,7 @@ async function ask(userText) {
         }
         if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
           let piece = ev.delta.text;
-          if (newBlock) { newBlock = false; if (/[.!?]$/.test(full.trim()) && piece && !/^\s/.test(piece)) piece = " " + piece; }
+          if (newBlock) { newBlock = false; if (/[.!?]$/.test(full) && piece && !/^\s/.test(piece)) piece = " " + piece; }
           full += piece; pending += piece;
           bodyEl.textContent = hideTags(full).trimStart();
           flushSentences(false);

@@ -116,7 +116,7 @@ try:
         page.wait_for_timeout(1500)
         check(len(chat_bodies) == 1, "joke request goes to Claude, not the setting parser")
         check(page.inner_text("#out-humor") == "40%", "<set> tag from Claude applied (humor 40)")
-        log = page.inner_text("#log")
+        log = page.text_content("#log")
         check("<set" not in log, "settings tag hidden from log")
         check("Dr. Brand would approve." in log, "full reply shown")
         sys_blocks = chat_bodies[0]["system"]
@@ -157,7 +157,7 @@ try:
         page.wait_for_timeout(1500)
         check(chat_bodies[2].get("search") is True, "search flag sent to worker")
         check("web_search tool" in chat_bodies[2]["system"][0]["text"], "prompt has search rules")
-        log3 = page.inner_text("#log")
+        log3 = page.text_content("#log")
         check("Checking. The Falcons won twenty-four to seventeen. Try to contain your excitement." in log3, "text blocks joined with spaces")
         check("[searched the web]" in log3, "log marks searched answer")
         check("isn't turned on for your Anthropic organization" in log3, "shows hint when search unavailable")
@@ -173,7 +173,7 @@ try:
         ctext = cards.nth(0).inner_text()
         print("   card:", ctext.replace("\n", " | "))
         check("Dentist" in ctext and "Thursday, December 3, 3:00 PM to 4:00 PM" not in ctext and "Thursday, December 3, 3:00 PM" in ctext and "Smile Dental" in ctext and "30 min" in ctext, "card shows title, time, place, alert")
-        check("<event" not in page.inner_text("#log"), "event tag hidden from log")
+        check("<event" not in page.text_content("#log"), "event tag hidden from log")
         check(len(added) == 0, "nothing added before confirming")
         cards.nth(0).locator(".add").click(); page.wait_for_timeout(500)
         check(len(added) == 1 and added[0]["start"] == "2026-12-03T15:00" and added[0]["alertMinutes"] == 30 and added[0]["location"] == "Smile Dental", "ADD sends the event")
@@ -196,7 +196,7 @@ try:
         page.screenshot(path=str(SHOTS / "06-calendar-cards.png"), full_page=True)
 
         # Holding Space must not scroll the page
-        page.evaluate("window.scrollTo(0,0)"); page.click(".hint")
+        page.keyboard.press("Escape"); page.evaluate("window.scrollTo(0,0)"); page.click(".hint")
         page.keyboard.down("Space")
         for _ in range(15): page.keyboard.down("Space")  # auto-repeat presses
         page.wait_for_timeout(300); page.keyboard.up("Space"); page.wait_for_timeout(200)
