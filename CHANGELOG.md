@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.8.1 — 2026-12-01
+- Phones: TARS is sized to fit the screen, and the talk button now sits next to the type box in one row pinned to the bottom, so you never have to scroll to talk.
+
 ## v1.8.0 — 2026-12-01
 - TARS is taller (four slab body) and the two LCDs now sit inside his two center panels: Mission Log on the left, Settings on the right.
 - The left panel shows the latest lines; tap it to open the full Mission Log (it also opens automatically when there's an Add/Cancel card to confirm). Escape or CLOSE to dismiss.
