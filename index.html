@@ -342,7 +342,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -362,6 +362,7 @@ let mode = "standby";      // standby | listening | thinking | speaking
 let chatAbort = null;
 let searchWarned = false;
 let calWrite = store.get("calWrite", false);
+let uplinkCaching = store.get("uplinkCaching", false);   // older uplinks only accept the system prompt as plain text
 
 const $ = (id) => document.getElementById(id);
 $("ver").textContent = "v" + VERSION;
@@ -535,6 +536,7 @@ async function pingUplink() {
     if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
     setUplink("ok", "OK");
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
+    uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
   } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
@@ -991,7 +993,7 @@ async function ask(userText) {
   try {
     const r = await api("/chat", {
       method: "POST", signal: chatAbort.signal,
-      body: JSON.stringify({ system: systemPrompt(), messages: history, max_tokens: 400, search: cfg.search }),
+      body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: history, max_tokens: 400, search: cfg.search }),
     });
     if (r.headers.get("X-Search") === "unavailable" && !searchWarned) {
       searchWarned = true;
