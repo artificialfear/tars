@@ -303,6 +303,7 @@
     <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
     <div class="dial"><label for="cfgFilterAmt">Filter amount</label><input type="range" id="cfgFilterAmt" min="0" max="100" step="5"><output id="out-filter"></output></div>
     <label class="check"><input type="checkbox" id="cfgFillers"> "Stand by" lines when a reply is slow</label>
+    <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
     <hr>
     <div class="field">
       <label>VOICE LIBRARY</label>
@@ -318,7 +319,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -330,7 +331,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, filter: true, filterAmt: 45, fillers: true,
+  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false,
 }, store.get("cfg", {}));
 const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
 let history = [];          // [{role, content}]
@@ -408,7 +409,8 @@ async function pingUplink() {
     if (!r.ok) { setUplink("bad", r.status === 401 ? "CODE?" : "ERROR"); return { ok: false, msg: j.error || ("HTTP " + r.status) }; }
     const missing = [!j.claude && "ANTHROPIC_API_KEY", !j.fish && "FISH_API_KEY"].filter(Boolean);
     if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
-    setUplink("ok", "OK"); return { ok: true, msg: "Connected. Model: " + j.model };
+    setUplink("ok", "OK");
+    return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "linked" : "not linked") + "." };
   } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
 }
 
@@ -610,6 +612,88 @@ function tryLocalCommand(text) {
   return false;
 }
 
+/* ---------------- live context: weather + calendar ---------------- */
+const SAVANNAH = { lat: 32.0809, lon: -81.0912, name: "Savannah, Georgia" };
+const weatherCache = { at: 0, text: "" };
+const calCache = { at: 0, text: "", linked: null };
+const WMO = {
+  0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "foggy", 48: "freezing fog",
+  51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
+  61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain",
+  71: "light snow", 73: "snow", 75: "heavy snow", 77: "snow grains", 80: "light showers", 81: "showers",
+  82: "heavy showers", 85: "snow showers", 86: "heavy snow showers", 95: "thunderstorms",
+  96: "thunderstorms with hail", 99: "severe thunderstorms with hail",
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function getPlace() {
+  if (!cfg.deviceLoc || !navigator.geolocation) return Promise.resolve(SAVANNAH);
+  return new Promise((res) => navigator.geolocation.getCurrentPosition(
+    (p) => res({ lat: p.coords.latitude, lon: p.coords.longitude, name: "Mat's current location (from his device)" }),
+    () => res(SAVANNAH), { timeout: 5000, maximumAge: 15 * 60000 }));
+}
+const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const dayName = (iso) => new Date(iso + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+async function refreshWeather() {
+  try {
+    const place = await getPlace();
+    const q = new URLSearchParams({
+      latitude: place.lat, longitude: place.lon, timezone: "auto", forecast_days: "4", forecast_hours: "13",
+      temperature_unit: "fahrenheit", wind_speed_unit: "mph", precipitation_unit: "inch",
+      current: "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_gusts_10m,precipitation",
+      hourly: "temperature_2m,precipitation_probability,weather_code",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,uv_index_max",
+    });
+    const r = await fetch("https://api.open-meteo.com/v1/forecast?" + q);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const w = await r.json(), c = w.current, d = w.daily, h = w.hourly;
+    const R = Math.round;
+    let t = `Weather for ${place.name} (as of ${clock(c.time)}): ${R(c.temperature_2m)} degrees, feels like ${R(c.apparent_temperature)}, ${WMO[c.weather_code] || "conditions unknown"}, humidity ${R(c.relative_humidity_2m)} percent, wind ${R(c.wind_speed_10m)} mph gusting ${R(c.wind_gusts_10m)}.`;
+    const hrs = [];
+    for (let i = 3; i < h.time.length; i += 3) hrs.push(`${clock(h.time[i])} ${R(h.temperature_2m[i])} degrees, ${WMO[h.weather_code[i]] || ""}, ${h.precipitation_probability[i] ?? 0} percent chance of rain`);
+    if (hrs.length) t += "\nNext twelve hours: " + hrs.join("; ") + ".";
+    for (let i = 0; i < d.time.length; i++) {
+      const label = i === 0 ? "Today" : i === 1 ? "Tomorrow (" + dayName(d.time[i]) + ")" : dayName(d.time[i]);
+      t += `\n${label}: ${WMO[d.weather_code[i]] || ""}, high ${R(d.temperature_2m_max[i])}, low ${R(d.temperature_2m_min[i])}, ${d.precipitation_probability_max[i] ?? 0} percent chance of rain` +
+        (d.precipitation_sum[i] > 0.04 ? ` (about ${d.precipitation_sum[i].toFixed(1)} inches)` : "") +
+        (i === 0 ? `, UV index ${R(d.uv_index_max[i])}, sunrise ${clock(d.sunrise[i])}, sunset ${clock(d.sunset[i])}` : "") + ".";
+    }
+    weatherCache.text = t; weatherCache.at = Date.now();
+  } catch (e) { console.warn("Weather failed:", e); }
+}
+async function refreshCalendar() {
+  if (!uplinkReady()) return;
+  try {
+    const r = await api("/calendar");
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    calCache.linked = !!j.configured; calCache.at = Date.now();
+    if (!j.configured) { calCache.text = ""; return; }
+    const today = new Date(); const iso = (d) => d.toLocaleDateString("en-CA");
+    const tIso = iso(today), tmIso = iso(new Date(today.getTime() + 86400000));
+    const byDay = new Map();
+    for (const e of j.events) {
+      const day = e.start.slice(0, 10);
+      if (!byDay.has(day)) byDay.set(day, []);
+      const when = e.allDay ? (e.end && e.end !== e.start ? `All day through ${dayName(e.end)}` : "All day")
+        : `${clock(e.start)} to ${clock(e.end)}`;
+      byDay.get(day).push(`- ${when}: ${e.title}${e.location ? " (at " + e.location + ")" : ""}`);
+    }
+    let t = "Mat's Google Calendar, next eight days. Days not listed have nothing scheduled.";
+    if (!byDay.size) t += "\nNothing scheduled.";
+    for (const [day, items] of byDay) {
+      const label = day === tIso ? "Today, " + dayName(day) : day === tmIso ? "Tomorrow, " + dayName(day) : dayName(day);
+      t += "\n" + label + ":\n" + items.join("\n");
+    }
+    calCache.text = t;
+  } catch (e) { console.warn("Calendar failed:", e); }
+}
+async function freshContext() {
+  const jobs = [];
+  if (Date.now() - weatherCache.at > 30 * 60000) jobs.push(refreshWeather());
+  if (Date.now() - calCache.at > 10 * 60000) jobs.push(refreshCalendar());
+  if (jobs.length) await Promise.race([Promise.all(jobs), sleep(3500)]);
+}
+
 /* ---------------- the TARS prompt ---------------- */
 function systemPrompt() {
   const now = new Date().toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -630,7 +714,12 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Plain spoken sentences only: no markdown, bullet points, headings, emoji, asterisks, URLs, or code.
 - Write numbers, units, and symbols the way you'd say them out loud ("about seventy degrees", "fifteen percent").
 - Never say you're an AI language model or mention Claude, Anthropic, prompts, or settings tags. You are TARS.
-- You can't browse the internet, see a calendar, or control devices yet. If Mat asks for live information like weather, scores, or news, say plainly that you don't have that uplink yet instead of guessing.`;
+- Live data: you have the weather and Mat's calendar below. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
+- You can't browse the internet or control devices yet. For news, scores, or other live information, say plainly that you don't have that uplink yet instead of guessing.
+
+${weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding."}
+
+${calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet." : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment."}`;
 }
 
 /* ---------------- chat with streaming + sentence-by-sentence speech ---------------- */
@@ -640,6 +729,7 @@ async function ask(userText) {
   history.push({ role: "user", content: userText });
   history = history.slice(-24);
   setMode("thinking", "");
+  await freshContext();
   const bodyEl = addMsg("tars", "TARS", "");
   let full = "", pending = "", spokeAny = false;
   const myGen = speechGen;
@@ -801,6 +891,7 @@ $("typeForm").addEventListener("submit", (e) => {
 function openSettings() {
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
+  $("cfgDeviceLoc").checked = cfg.deviceLoc;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
   if (!$("settings").open) $("settings").showModal();
 }
@@ -808,6 +899,7 @@ function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
+  if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
   cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
   store.set("cfg", cfg); applyFilter();
 }
@@ -821,7 +913,7 @@ $("settings").addEventListener("close", async () => {
     buildCache();
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
@@ -850,6 +942,7 @@ $("boot").addEventListener("click", async () => {
     return;
   }
   if (!res.ok) { logSys("Uplink problem: " + res.msg); return; }
+  refreshWeather(); refreshCalendar();
   addMsg("tars", "TARS", LINES.boot);
   speak(LINES.boot, { cache: true });
   if (store.get("cacheVoice", "") !== cfg.voice) {
