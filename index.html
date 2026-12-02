@@ -446,7 +446,8 @@
     <hr>
     <div class="field">
       <label>MEMORY</label>
-      <div class="note">Things you've asked TARS to remember ("remember that…", "forget…"). Shared by all your devices.</div>
+      <div class="note">Things TARS keeps about you, shared by all your devices. Say "remember that…" or "forget…", or remove notes here.</div>
+      <label class="check"><input type="checkbox" id="cfgAutoMem"> Let TARS save useful things he learns about you on his own (shows "Saved to memory" in the log)</label>
       <ul class="memlist" id="memList"></ul>
     </div>
     <div class="row"><button class="btn" id="memClear">FORGET EVERYTHING</button></div>
@@ -465,7 +466,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.0.3";
+const VERSION = "2.1.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -477,7 +478,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true,
+  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
 }, store.get("cfg", {}));
 // What the uplink can do (from /ping), remembered between visits.
 const feat = Object.assign({ memory: false, push: false, live: false, logs: false, calendars: [], vapidPublicKey: "" }, store.get("feat", {}));
@@ -1099,7 +1100,10 @@ async function memoryPost(body) {
   memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList();
   return j;
 }
-async function memoryTag(kind, text) {
+// Tags run one at a time, so "<forget>old</forget><remember>new</remember>" can't remove the new note.
+let memChain = Promise.resolve();
+function memoryTag(kind, text) { memChain = memChain.then(() => memoryTagNow(kind, text)); return memChain; }
+async function memoryTagNow(kind, text) {
   if (!text) return;
   if (!feat.memory) { logSys("Memory isn't available on this uplink yet."); return; }
   try {
@@ -1220,7 +1224,7 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Live data: the status blocks give you the weather and Mat's calendar. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
 ${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
-${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat asked you to keep. Use them whenever they're relevant, without announcing that you're remembering. Only save something when Mat explicitly asks you to ("remember that…", "don't forget…", "make a note…"): start your reply with <remember>the note as one short third-person sentence, like Mat's dentist is Dr. Patel</remember> and confirm briefly. When he asks you to forget something, start with <forget>a few key words from that note</forget>. If he asks what you remember, sum up the notes briefly. Never claim to remember anything that isn't in MEMORY.` : ""}
+${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat asked you to keep. Use them whenever they're relevant, without announcing that you're remembering. Save a note when Mat explicitly asks you to ("remember that…", "don't forget…", "make a note…"): start your reply with <remember>the note as one short third-person sentence, like Mat's dentist is Dr. Patel</remember> and confirm briefly.${cfg.autoMemory ? ` You may also save notes on your own, without announcing it, when Mat mentions something durable about himself that would help you later: people in his life and who they are, preferences and dislikes, routines, recurring commitments, ongoing projects, important upcoming dates. Don't save small talk, one-off moods, things already in MEMORY or on his calendar, anything you looked up, or sensitive details (health, money, passwords, other people's private matters) unless he asks you to. When a saved note is out of date, output <forget>key words of the old note</forget> followed by <remember>the corrected note</remember>. At most one or two notes per reply.` : ` Don't save anything he didn't ask you to.`} When he asks you to forget something, start with <forget>a few key words from that note</forget>. If he asks what you remember, sum up the notes briefly. Never claim to remember anything that isn't in MEMORY.` : ""}
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
@@ -1236,7 +1240,7 @@ function liveContext() {
     settings: `SETTINGS: humor ${settings.humor}%, honesty ${settings.honesty}%, discretion ${settings.discretion}%.`,
     weather: weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding.",
     memory: !feat.memory ? "MEMORY\nNot available on this uplink yet. If Mat asks you to remember something, say your long-term memory isn't connected."
-      : memCache.items.length ? "MEMORY (notes Mat asked you to keep, oldest first)\n" + memCache.items.map((m) => "- " + m.text).join("\n") : "MEMORY\nNothing saved yet.",
+      : memCache.items.length ? `MEMORY (${memCache.items.length} of 150 notes, oldest first)\n` + memCache.items.map((m) => "- " + m.text).join("\n") : "MEMORY\nNothing saved yet.",
     calendar: calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false
       ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet."
       : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment.",
@@ -1670,7 +1674,7 @@ function openSettings() {
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
-  $("cfgLive").checked = cfg.liveVoice;
+  $("cfgLive").checked = cfg.liveVoice; $("cfgAutoMem").checked = cfg.autoMemory;
   if (!$("settings").open) $("settings").showModal();
   loadServerPanels();
 }
@@ -1678,7 +1682,7 @@ function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
-  cfg.search = $("cfgSearch").checked; cfg.liveVoice = $("cfgLive").checked;
+  cfg.search = $("cfgSearch").checked; cfg.liveVoice = $("cfgLive").checked; cfg.autoMemory = $("cfgAutoMem").checked;
   if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
   if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
   cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
@@ -1694,7 +1698,7 @@ $("settings").addEventListener("close", async () => {
     buildCache(true);
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
