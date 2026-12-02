@@ -426,7 +426,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.12.0";
+const VERSION = "1.12.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -963,7 +963,7 @@ async function refreshWeather() {
 async function refreshCalendar() {
   if (!uplinkReady()) return;
   try {
-    const r = await api("/calendar");
+    const r = await api("/calendar?days=14");
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     calCache.linked = !!j.configured; calCache.at = Date.now();
@@ -978,7 +978,7 @@ async function refreshCalendar() {
         : `${clock(e.start)} to ${clock(e.end)}`;
       byDay.get(day).push(`- ${when}: ${e.title}${e.location ? " (at " + e.location + ")" : ""}${e.calendar ? " [" + e.calendar + "]" : ""}`);
     }
-    let t = "Mat's Google Calendar, next eight days. Events tagged [Family] (or another name) come from that shared calendar; untagged ones are Mat's own. Days not listed have nothing scheduled.";
+    let t = "Mat's Google Calendar, next two weeks. Events tagged [Family] (or another name) come from that shared calendar; untagged ones are Mat's own. Days not listed have nothing scheduled.";
     if (!byDay.size) t += "\nNothing scheduled.";
     for (const [day, items] of byDay) {
       const label = day === tIso ? "Today, " + dayName(day) : day === tmIso ? "Tomorrow, " + dayName(day) : dayName(day);
