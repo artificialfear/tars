@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0c0e">
 <title>TARS</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   :root {
     --bg: #0b0c0e;
@@ -314,7 +318,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.0.2";
+const VERSION = "1.1.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -829,6 +833,11 @@ $("clearCache").onclick = async () => {
   if ("caches" in window) await caches.delete(CACHE_NAME);
   store.set("cacheVoice", ""); $("cacheOut").textContent = "Cleared.";
 };
+
+/* ---------------- installable app ---------------- */
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 
 /* ---------------- power on ---------------- */
 $("boot").addEventListener("click", async () => {

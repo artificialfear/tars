@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.1.0 — 2026-12-01
+- TARS can be installed as an app (Android: Chrome menu > Install app / Add to Home screen). Has its own icon and opens full screen.
+
 ## v1.0.2 — 2026-12-01
 - Holding Space to talk no longer scrolls the page.
 
