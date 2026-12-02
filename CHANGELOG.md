@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.0 — 2026-12-01
+- TARS can search the web for news, scores, hours, prices, and anything happening today (up to 2 searches per question). The screen shows SEARCHING while he looks, and the log marks answers that used search.
+- Search can be switched off in Settings.
+
 ## v1.2.0 — 2026-12-01
 - TARS knows the weather: current conditions, the next 12 hours, and a 4-day forecast. Savannah by default, or your phone's location (Settings).
 - TARS can read your Google Calendar for the next 8 days (after you link it; see SETUP.md).

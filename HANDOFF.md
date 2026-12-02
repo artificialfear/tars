@@ -19,6 +19,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Both are added to the system prompt every turn. `freshContext()` waits up to 3.5 seconds for stale data before each reply.
 - Worker is deployed by pasting into the Cloudflare editor (no wrangler token). Keep worker.js free of block comments and of quote characters inside regexes, because the editor's auto-closing mangles them when the code is typed in.
 
+## Web search (v1.3)
+- `/chat` with `search: true` adds `web_search_20250305` (max_uses 2, user_location Savannah). If the org hasn't enabled web search (a 400 mentioning search), the worker retries without tools and sets the header `X-Search: unavailable`, and the page logs a one-time hint.
+- Billed to Mat's Individual Org API credit ($100/month from his Max plan; no auto-reload). About 1 cent per searched question.
+- The page inserts a space between text blocks (search answers arrive as several cited blocks), shows SEARCHING on `server_tool_use`, and tags the log entry.
+
 ## Testing
 `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
@@ -31,5 +36,4 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Smart-home actions (tie into the smart-home / Google Home replacement project) via Claude tool use in the Worker.
 - "Hey TARS" wake word, which would likely need a local/PC version.
 - Persistent memory across sessions (Cloudflare KV).
-- Web search (Anthropic web_search tool) for news and scores. Mat asked: it's billed to API credit, not his Max plan.
 - Adding or changing calendar events by voice (needs Google OAuth).
