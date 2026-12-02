@@ -314,7 +314,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -434,8 +434,8 @@ function applyFilter() {
   hp.frequency.value = 20 + a * 260;          // thin out the low end
   lp.frequency.value = 20000 - a * 14000;     // roll off the highs
   peak.gain.value = a * 6;                    // boxy midrange
-  combFb.gain.value = a * 0.38;               // metallic ring
-  wet.gain.value = a * 0.35;
+  combFb.gain.value = 0;                      // no feedback: avoids echo/reverb
+  wet.gain.value = 0;                         // comb disabled (v1.0.1); EQ only
   dry.gain.value = 1;
 }
 
