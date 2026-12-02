@@ -154,6 +154,20 @@
   input[type=range].bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 9px; background: transparent; border: 0; }
   input[type=range].bar::-moz-range-thumb { width: 4px; height: 9px; background: transparent; border: 0; }
   input[type=range].bar:focus-visible { outline: 1px dashed var(--lcd-ink); outline-offset: 2px; }
+  #setPanel { cursor: pointer; }
+  #setPanel:hover { box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px var(--lcd-dim); }
+  #setPanel input[type=range].bar { pointer-events: none; }   /* small bars are gauges; tap opens the big view */
+  .bigscreen.setscreen { height: auto; max-height: 90vh; overflow: auto; }
+  .bigdials { padding: 10px 18px 4px; display: flex; flex-direction: column; gap: 26px; position: relative; z-index: 1; }
+  .bigdial label { display: flex; justify-content: space-between; font-size: 30px; letter-spacing: .08em; margin-bottom: 8px; }
+  .bigrow { display: flex; align-items: center; gap: 12px; }
+  .bigrow .step { font-size: 30px; width: 48px; height: 48px; padding: 0; flex: none; line-height: 1; }
+  input[type=range].bar.big { height: 34px; flex: 1; min-width: 0;
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 14px);
+    mask-image: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 14px); }
+  input[type=range].bar.big::-webkit-slider-thumb { width: 10px; height: 34px; }
+  input[type=range].bar.big::-moz-range-thumb { width: 10px; height: 34px; }
+  .sethint { padding: 18px 18px 16px; color: var(--lcd-dim); font-size: 18px; position: relative; z-index: 1; }
   #wave { width: 100%; height: 16%; min-height: 12px; display: block; border-top: 1px dashed var(--lcd-faint); }
 
   /* --- full mission log (opens when the left panel is tapped) --- */
@@ -301,12 +315,12 @@
       </section>
     </div>
     <div class="slab s3">
-      <section class="lcd" aria-label="Personality settings">
+      <section class="lcd" id="setPanel" role="button" tabindex="0" aria-label="Settings (tap to expand)">
         <div class="lcd-head"><span class="t">SETTINGS</span></div>
         <div class="dials">
-          <div class="dial"><label for="humor"><span>HUMOR</span><output id="out-humor"></output></label><input type="range" class="bar" id="humor" min="0" max="100" step="5"></div>
-          <div class="dial"><label for="honesty"><span>HONESTY</span><output id="out-honesty"></output></label><input type="range" class="bar" id="honesty" min="0" max="100" step="5"></div>
-          <div class="dial"><label for="discretion"><span>DISCRET.</span><output id="out-discretion"></output></label><input type="range" class="bar" id="discretion" min="0" max="100" step="5"></div>
+          <div class="dial"><label for="humor"><span>HUMOR</span><output id="out-humor"></output></label><input type="range" class="bar" id="humor" min="0" max="100" step="5" tabindex="-1" aria-hidden="true"></div>
+          <div class="dial"><label for="honesty"><span>HONESTY</span><output id="out-honesty"></output></label><input type="range" class="bar" id="honesty" min="0" max="100" step="5" tabindex="-1" aria-hidden="true"></div>
+          <div class="dial"><label for="discretion"><span>DISCRET.</span><output id="out-discretion"></output></label><input type="range" class="bar" id="discretion" min="0" max="100" step="5" tabindex="-1" aria-hidden="true"></div>
         </div>
         <canvas id="wave" width="240" height="40"></canvas>
       </section>
@@ -318,6 +332,20 @@
     <div class="bigscreen">
       <div class="lcd-head"><span class="t">MISSION LOG</span><button class="lcd-btn" id="clearLog">CLR</button> <button class="lcd-btn" id="closeLog" aria-label="Close log">CLOSE</button></div>
       <div class="log" id="log" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="logview" id="setView" role="dialog" aria-label="Settings">
+    <div class="bigscreen setscreen">
+      <div class="lcd-head"><span class="t">SETTINGS</span><button class="lcd-btn" id="closeSet" aria-label="Close settings">CLOSE</button></div>
+      <div class="bigdials">
+        <div class="bigdial"><label for="big-humor"><span>HUMOR</span><output id="bigout-humor"></output></label>
+          <div class="bigrow"><button class="lcd-btn step" data-k="humor" data-d="-5" aria-label="Lower humor">−</button><input type="range" class="bar big" id="big-humor" data-k="humor" min="0" max="100" step="5"><button class="lcd-btn step" data-k="humor" data-d="5" aria-label="Raise humor">+</button></div></div>
+        <div class="bigdial"><label for="big-honesty"><span>HONESTY</span><output id="bigout-honesty"></output></label>
+          <div class="bigrow"><button class="lcd-btn step" data-k="honesty" data-d="-5" aria-label="Lower honesty">−</button><input type="range" class="bar big" id="big-honesty" data-k="honesty" min="0" max="100" step="5"><button class="lcd-btn step" data-k="honesty" data-d="5" aria-label="Raise honesty">+</button></div></div>
+        <div class="bigdial"><label for="big-discretion"><span>DISCRETION</span><output id="bigout-discretion"></output></label>
+          <div class="bigrow"><button class="lcd-btn step" data-k="discretion" data-d="-5" aria-label="Lower discretion">−</button><input type="range" class="bar big" id="big-discretion" data-k="discretion" min="0" max="100" step="5"><button class="lcd-btn step" data-k="discretion" data-d="5" aria-label="Raise discretion">+</button></div></div>
+      </div>
+      <div class="sethint">Drag a bar or tap − / +. TARS confirms the change out loud.</div>
     </div>
   </div>
   <span id="sub" hidden></span>
@@ -384,7 +412,7 @@
 
 <script>
 "use strict";
-const VERSION = "1.8.1";
+const VERSION = "1.9.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -772,7 +800,11 @@ $("clearLog").onclick = () => { $("log").innerHTML = ""; history = []; lastSent 
 
 /* ---------------- personality settings ---------------- */
 function renderSettings() {
-  for (const k of SETTING_KEYS) { $(k).value = settings[k]; $("out-" + k).textContent = settings[k] + "%"; $(k).style.setProperty("--v", settings[k] + "%"); }
+  for (const k of SETTING_KEYS) {
+    for (const [inp, out] of [[$(k), $("out-" + k)], [$("big-" + k), $("bigout-" + k)]]) {
+      inp.value = settings[k]; out.textContent = settings[k] + "%"; inp.style.setProperty("--v", settings[k] + "%");
+    }
+  }
 }
 function setSetting(k, n, { announce = false } = {}) {
   n = Math.max(0, Math.min(100, Math.round(n)));
@@ -784,9 +816,26 @@ function setSetting(k, n, { announce = false } = {}) {
   }
 }
 for (const k of SETTING_KEYS) {
-  $(k).addEventListener("input", () => setSetting(k, +$(k).value));
-  $(k).addEventListener("change", () => { initAudio(); setSetting(k, +$(k).value, { announce: true }); });
+  for (const inp of [$(k), $("big-" + k)]) {
+    inp.addEventListener("input", () => setSetting(k, +inp.value));
+    inp.addEventListener("change", () => { initAudio(); setSetting(k, +inp.value, { announce: true }); });
+  }
 }
+// +/- buttons: announce once the taps settle, so rapid taps don't stack up voice lines
+const stepTimers = {};
+document.querySelectorAll("#setView .step").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.k; initAudio();
+  setSetting(k, settings[k] + +b.dataset.d);
+  clearTimeout(stepTimers[k]);
+  stepTimers[k] = setTimeout(() => setSetting(k, settings[k], { announce: true }), 700);
+}));
+function openSet() { $("setView").classList.add("open"); }
+function closeSet() { $("setView").classList.remove("open"); }
+$("setPanel").addEventListener("click", openSet);
+$("setPanel").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSet(); } });
+$("closeSet").onclick = closeSet;
+$("setView").addEventListener("click", (e) => { if (e.target === $("setView")) closeSet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("setView").classList.contains("open")) closeSet(); });
 renderSettings();
 
 /* Quick local commands: "set humor to 60", "lower honesty", "what's your discretion setting" */
@@ -1170,7 +1219,7 @@ $("talk").addEventListener("click", () => {
 $("talk").addEventListener("keydown", (e) => { if (e.key === "Enter") $("talk").click(); });
 let spaceHeld = false;
 function spaceIsForTyping() {
-  return ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || $("settings").open;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || $("settings").open || $("setView").classList.contains("open");
 }
 document.addEventListener("keydown", (e) => {
   if (e.code !== "Space" || spaceIsForTyping()) return;
