@@ -105,6 +105,12 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.12 (2026-12-03): hands-free listening
+- `convo` (cfg.convo, default on): startListening() without {convo:true} calls convo.start(); setMode() going speaking/thinking → standby calls convo.next(), which re-listens after 450 ms with {convo:true}. A re-listen that hears nothing ends the conversation quietly (no LINES.noHear). isSignOff() phrases ("that's all", "thanks", "never mind", "goodnight"…, ≤6 words) end it after TARS answers. HUSH during a reply, typing and a hidden page end it. Tapping STOP while listening still just sends.
+- `wake` (cfg.wake, default off): a continuous SpeechRecognition while standby, booted, visible, not in a conversation. WAKE_RE = (hey|hay|hi|ok|okay) + NAME_RE; acts on the final result: words after the wake word go straight to handleUtterance, otherwise it opens the mic. Restarts on end (250 ms, backoff on errors); a blocked mic turns it off. setMode() pauses it whenever not standby. `.talk.wake` ring and "SAY HEY TARS" in #micMode.
+- Android limit: each recognizer restart may beep, and the wake listener restarts every several seconds of silence. If that's too annoying, the upgrade is a real wake-word engine (Picovoice Porcupine, needs a free access key).
+- Test: tests/voice_test.py (fake SpeechRecognition).
+
 ## v2.11 (2026-12-03): humor cue light
 - `.cue` lens (with `.cue-label` "CUE") at 48% on `.s3`, and `.cue-dot` in #micStat for panel mode; both light while `body.joking`.
 - TARS writes `<cue/>` right before a joke (prompt section "Cue light"; persona line now says the light does the signaling). applyTags() turns it into `cueLight.on()`; setMode("standby"|"listening") calls `cueLight.off()`, which keeps it lit at least 2.5 s. hideTags() hides `cue`. The light covers the rest of that reply, not just the joke sentence.
@@ -141,7 +147,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
 
 ## Testing
-`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
+`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), `python3 tests/voice_test.py` (conversation mode and wake word), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
 ## Decisions (Mat)
 - Option B (custom web app) over ElevenLabs Agents. Version 1 = conversation + settings dials, push-to-talk.

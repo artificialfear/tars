@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.12.0 — 2026-12-03
+- **Conversation mode** (on by default): tap once and keep talking. After TARS answers, he listens again on his own. The conversation ends when you stay quiet, say something like "that's all" or "thanks", tap HUSH while he's talking, or type.
+- **Wake word** (off by default; turn it on in Settings): say "Hey TARS" and he starts listening, or say it all in one breath ("Hey TARS, turn on the deck lights"). It only works while his page is open and the screen is on, and it pauses while he's listening or talking. The mic button glows softly while he's waiting for it.
+
 ## v2.11.0 — 2026-12-03
 - **Humor cue light:** a round amber lamp on TARS's right center slab, stamped "CUE", like the one he offers Cooper in the film. It lights up when he's joking and goes out about a second after he finishes talking. In panel mode a small dot next to "TARS" under the mic lights up instead.
 - TARS decides when he's joking. He marks only actual jokes, and at humor 0 the light never comes on.
