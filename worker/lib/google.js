@@ -3,9 +3,10 @@
 // Google sign-in and tokens
 // ---------------------------------------------------------------------------
 
-let cachedToken = null, cachedTokenExpires = 0;
+let cachedToken = null, cachedTokenExpires = 0, cachedScope = "", cachedFor = "";
 async function googleAccessToken(env) {
-  if (cachedToken && Date.now() < cachedTokenExpires - 60000) return cachedToken;
+  // A new sign-in (new refresh token, e.g. after adding Gmail) starts fresh instead of reusing the old access.
+  if (cachedToken && cachedFor === env.GOOGLE_REFRESH_TOKEN && Date.now() < cachedTokenExpires - 60000) return cachedToken;
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -18,10 +19,13 @@ async function googleAccessToken(env) {
   });
   const j = await r.json();
   if (!r.ok) throw new Error("Google sign-in expired or was revoked (" + (j.error || r.status) + "). Run /google/connect again.");
-  cachedToken = j.access_token;
+  cachedToken = j.access_token; cachedScope = j.scope || ""; cachedFor = env.GOOGLE_REFRESH_TOKEN;
   cachedTokenExpires = Date.now() + (j.expires_in || 3600) * 1000;
   return cachedToken;
 }
+
+// The permissions the current sign-in actually has (space-separated), e.g. to tell whether Gmail was allowed.
+async function googleScopes(env) { await googleAccessToken(env); return cachedScope; }
 
 async function hmac(key, msg) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -51,7 +55,8 @@ async function googleSignIn(url, env) {
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.search = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: "code",
-      scope: "https://www.googleapis.com/auth/calendar.events",
+      scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly",
+      include_granted_scopes: "true",
       access_type: "offline", prompt: "consent", state,
     }).toString();
     return Response.redirect(auth.toString(), 302);
@@ -76,7 +81,7 @@ async function googleSignIn(url, env) {
   if (!r.ok || !j.refresh_token) {
     return page("TARS", "<h2>Google didn't return a refresh token</h2><p>" + String(j.error_description || j.error || "Try /google/connect again.").replace(/[<>&]/g, "") + "</p>");
   }
-  return page("TARS: Google connected", `<h2>Google Calendar connected</h2>
+  return page("TARS: Google connected", `<h2>Google connected (Calendar, and Gmail read-only)</h2>
 <p>Last step: copy this token into your Cloudflare worker as a <b>Secret</b> named <code>GOOGLE_REFRESH_TOKEN</code>, then deploy.</p>
 <textarea id="t" readonly>${j.refresh_token}</textarea>
 <button onclick="navigator.clipboard.writeText(document.getElementById('t').value).then(()=>this.textContent='Copied')">Copy token</button>
@@ -92,4 +97,4 @@ function addMinutes(isoLocal, n) {
   return d.toISOString().slice(0, 16);
 }
 
-export { googleAccessToken, googleSignIn, addDays, addMinutes, hmac };
+export { googleAccessToken, googleScopes, googleSignIn, addDays, addMinutes, hmac };

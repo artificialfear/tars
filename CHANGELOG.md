@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.13.0 — 2026-12-03 (worker v2.7)
+- **Gmail, read-only:** TARS can search your personal Gmail and read a message when you ask ("Did my Amazon order ship?", "What did the dentist's office email me?"). He answers in a sentence or two and doesn't read codes, passwords or links aloud.
+- He can't send, delete or change anything in your email.
+- **Email can't make him act:** while he's answering from email, the app ignores anything that would change lights, the calendar, memory or settings, so a sketchy email can't steer him.
+- Needs a one-time reconnect of Google with Gmail allowed (see SETUP.md). Until then, nothing changes.
+
 ## v2.12.1 — 2026-12-03 (worker v2.6)
 - **Memory saves no longer get lost.** Cloudflare's storage only takes about one write per second to TARS's memory, so when he saved several things from one reply, the extras could fail. Saves now wait their turn (a little over a second apart), a refused save is retried twice, and the uplink itself waits and retries if it's told it's going too fast.
 

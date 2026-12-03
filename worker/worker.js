@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v2.6)
+// TARS uplink — Cloudflare Worker (v2.7)
 // Holds the API keys so they never appear in the public GitHub repo. Deployed automatically from
 // GitHub by Cloudflare Workers Builds (see wrangler.toml); don't edit it in the Cloudflare dashboard.
 //
@@ -37,8 +37,9 @@ import { readCalendars, addEvent, updateEvent, deleteEvent, calendarList } from 
 import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights } from "./lib/home.js";
+import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.6";
+const VERSION = "2.7";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -112,11 +113,19 @@ export default {
             caching: true, model: model(env), fishModel: fishModel(env), voiceStyle: VOICE_STYLE,
             memory: !!env.KV, logs: !!env.KV, live: true,
             home: homeReady(env),
+            gmail: await gmailReady(env),
             push: !!env.KV, vapidPublicKey: env.KV ? (await vapidKeys(env)).publicKey : "",
           });
 
         case "/chat": return await chat(body, env, ctx, cors, json, log);
         case "/tts": return await tts(body, env, cors, json, log);
+
+        case "/gmail/search":
+          try { return json(await searchMail(env, body.q, body.n)); }
+          catch (e) { log("gmail", e.message); return json({ error: e.message }, 502); }
+        case "/gmail/read":
+          try { return json(await readMail(env, body.id)); }
+          catch (e) { log("gmail", e.message); return json({ error: e.message }, 502); }
 
         case "/calendar": {
           const days = Math.min(Number(url.searchParams.get("days")) || 8, 31);
