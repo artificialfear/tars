@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.2.0 — 2026-12-02 (worker v2.2)
+- **Lights:** TARS can switch your lights through Home Assistant: one light, a whole room, or everything; brightness, colors, and warm or cool white where a light supports it. "What's on?" works too. Light changes happen right away, no confirm card. New lights added in Home Assistant show up automatically.
+
 ## v2.0.3 — 2026-12-02
 - Smaller print in the left (log) panel so about twice as many lines fit; it shows the last 12 messages. Tap the panel for the full-size log.
 

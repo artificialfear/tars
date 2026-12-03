@@ -466,7 +466,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -481,7 +481,7 @@ const cfg = Object.assign({
   voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
 }, store.get("cfg", {}));
 // What the uplink can do (from /ping), remembered between visits.
-const feat = Object.assign({ memory: false, push: false, live: false, logs: false, calendars: [], vapidPublicKey: "" }, store.get("feat", {}));
+const feat = Object.assign({ memory: false, push: false, live: false, logs: false, home: false, calendars: [], vapidPublicKey: "" }, store.get("feat", {}));
 const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
 let history = [];          // [{role, content}]
 let mode = "standby";      // standby | listening | thinking | speaking
@@ -674,7 +674,7 @@ async function pingUplink() {
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
     fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
-    Object.assign(feat, { memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
+    Object.assign(feat, { memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
     store.set("feat", feat);
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
@@ -1188,8 +1188,63 @@ async function refreshCalendar() {
     calCache.text = t;
   } catch (e) { console.warn("Calendar failed:", e); }
 }
+/* ---------------- home: lights through Home Assistant ---------------- */
+const homeCache = { at: 0, lights: [], text: "" };
+let homeRefs = {};       // l1, l2… → Home Assistant entity id from the latest status
+function homeText() {
+  if (!homeCache.lights.length) return "";
+  homeRefs = {}; let n = 0; const byArea = new Map();
+  for (const l of homeCache.lights) {
+    const ref = "l" + (++n); homeRefs[ref] = l.id;
+    const area = l.area || "No room";
+    if (!byArea.has(area)) byArea.set(area, []);
+    const st = l.offline ? "offline" : l.on ? "on" + (l.brightness != null ? " " + l.brightness + "%" : "") : "off";
+    const can = [l.dims && "dims", l.color && "color", l.temp && "white temp"].filter(Boolean).join(", ");
+    byArea.get(area).push(`- [${ref}] ${l.name}: ${st}${can ? " (" + can + ")" : ""}`);
+  }
+  let t = "Mat's lights (through Home Assistant), by room:";
+  for (const [area, items] of byArea) t += "\n" + area + ":\n" + items.join("\n");
+  return t;
+}
+function setHomeLights(lights) { homeCache.lights = lights || []; homeCache.at = Date.now(); homeCache.text = homeText(); }
+async function refreshHome() {
+  if (!feat.home || !uplinkReady()) return;
+  try {
+    const r = await api("/home"); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    setHomeLights(j.lights);
+  } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); }
+}
+let homeChain = Promise.resolve();
+function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
+async function homeTagNow(a) {
+  if (!feat.home) { logSys("Light control isn't connected on the uplink yet."); return; }
+  const ids = String(a.ref || "").split(/[\s,]+/).map((r) => homeRefs[r.toLowerCase()]).filter(Boolean);
+  if (!ids.length) { logSys("Couldn't tell which lights to switch (" + (a.ref || "none named") + ")."); return; }
+  const on = !/^(off|false|0)$/i.test(a.power || "on");
+  const body = { ids, on };
+  if (a.brightness) body.brightness = Number(a.brightness);
+  if (a.color) body.color = a.color;
+  if (a.kelvin) body.kelvin = Number(a.kelvin);
+  const names = ids.map((id) => (homeCache.lights.find((l) => l.id === id) || {}).name || id).join(", ");
+  try {
+    const r = await api("/home", { method: "POST", body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    // Home Assistant may report the old state for a moment; show what was asked for.
+    for (const l of j.lights || []) if (ids.includes(l.id) && !l.offline) { l.on = on; if (on && body.brightness) l.brightness = body.brightness; }
+    setHomeLights(j.lights);
+    logSys((on ? "Lights on: " : "Lights off: ") + names + (on && body.brightness ? " at " + body.brightness + "%" : "") + (on && body.color ? ", " + body.color : ""));
+  } catch (e) {
+    logSys("Lights didn't respond (" + names + "): " + e.message);
+    reportProblem("home", e.message);
+    homeCache.at = 0;
+  }
+}
+
 async function freshContext() {
   const jobs = [];
+  if (feat.home && Date.now() - homeCache.at > 20000) jobs.push(refreshHome());
   if (Date.now() - weatherCache.at > 30 * 60000) jobs.push(refreshWeather());
   if (Date.now() - calCache.at > 10 * 60000) jobs.push(refreshCalendar());
   if (jobs.length) await Promise.race([Promise.all(jobs), sleep(3500)]);
@@ -1228,7 +1283,7 @@ ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat aske
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
-- You can't control devices yet.`;
+${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline, say so. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
@@ -1241,13 +1296,14 @@ function liveContext() {
     weather: weatherCache.text ? "WEATHER\n" + weatherCache.text : "WEATHER\nUnavailable right now. If asked, say your weather sensors aren't responding.",
     memory: !feat.memory ? "MEMORY\nNot available on this uplink yet. If Mat asks you to remember something, say your long-term memory isn't connected."
       : memCache.items.length ? `MEMORY (${memCache.items.length} of 150 notes, oldest first)\n` + memCache.items.map((m) => "- " + m.text).join("\n") : "MEMORY\nNothing saved yet.",
+    lights: !feat.home ? "" : homeCache.text ? "LIGHTS\n" + homeCache.text : "LIGHTS\nNo answer from the house right now. If Mat asks for the lights, say the link to the house is down.",
     calendar: calCache.text ? "CALENDAR\n" + calCache.text : calCache.linked === false
       ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet."
       : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment.",
   };
   const parts = [`[STATUS ${now}]`];
   for (const k of Object.keys(items)) {
-    if (lastSent[k] !== items[k]) { parts.push(items[k]); lastSent[k] = items[k]; }
+    if (items[k] && lastSent[k] !== items[k]) { parts.push(items[k]); lastSent[k] = items[k]; }
   }
   parts.push("[END STATUS]");
   return parts.join("\n\n");
@@ -1256,7 +1312,7 @@ function liveContext() {
 /* ---------------- calendar actions (confirm card) ---------------- */
 function hideTags(t) {
   return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 function parseAttrs(str) {
@@ -1454,6 +1510,7 @@ async function ask(userText) {
       changeCard(kind.toLowerCase(), parseAttrs(attrs), bodyEl.parentElement);
       return "";
     });
+    pending = pending.replace(/<lights\b([^>]*)\/?>/gi, (_, attrs) => { homeTag(parseAttrs(attrs)); return ""; });
     pending = pending.replace(/<(remember|forget)>([\s\S]*?)<\/\1>/gi, (_, kind, t) => {
       memoryTag(kind.toLowerCase(), t.trim());
       return "";

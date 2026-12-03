@@ -19,3 +19,10 @@ crons = ["*/15 * * * *"]
 
 [observability]
 enabled = true
+
+# Home Assistant on Mat's home network, reached only through the "tars-home" Cloudflare Tunnel
+# (Workers VPC). Nothing on the home network is exposed to the internet.
+[[vpc_services]]
+binding = "HA"
+service_id = "01a239bb-00a6-74a2-8db3-564dd69c85b1"
+remote = true
