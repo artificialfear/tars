@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.15.1 — 2026-12-03
+- Wake word troubleshooting: under the "Wake word" setting, a status line now shows whether it's listening, waiting (and why), how many times it has started, the last thing it heard, and any error. Errors (never what it heard) also go to the problem log.
+- If the phone refuses to open the mic without a tap, the setting no longer turns itself off; the status line says so instead.
+
 ## v2.15.0 — 2026-12-03 (worker v2.8)
 - **Active scene highlighted:** the scene or routine that ran last gets a bright outline and "· ON" until someone changes a light by hand through TARS, the panel or undo (or after 12 hours). Changes made from Google Home or the wall aren't seen, so the highlight can stay on after those.
 - **COMPACT button:** folds every room except your featured one down to a single line (name, how many are on, power button). Tap a room's name to open it. EXPAND opens them all again. Each device remembers its choice.

@@ -100,7 +100,9 @@ try:
         # --- wake word ---
         page.evaluate("cfg.wake = true; wake.resume(0)"); page.wait_for_timeout(300)
         check(page.evaluate("!!wake.r") and page.evaluate(f"{last}.continuous") and page.evaluate("document.getElementById('talk').classList.contains('wake')"), "wake word: background listener running, mic button shows it")
+        check("Wake word: listening" in page.text_content("#wakeStat") and "started 1" in page.text_content("#wakeStat"), "status line shows the wake word listening: " + page.text_content("#wakeStat"))
         page.evaluate(f"{last}.say('so anyway the stars were out', true)"); page.wait_for_timeout(300)
+        check("last heard: \"so anyway the stars were out\"" in page.text_content("#wakeStat"), "status line shows what it last heard")
         check(page.evaluate("mode") == "standby" and page.evaluate("!!wake.r"), "other talk is ignored")
         page.evaluate(f"{last}.say('hey tires', true)"); page.wait_for_timeout(300)
         check(page.evaluate("mode") == "listening" and not page.evaluate("!!wake.r") and page.evaluate(f"!{last}.continuous"), "'Hey TARS' (heard as 'hey tires') opens the mic")
@@ -120,6 +122,8 @@ try:
         check(not page.evaluate("!!wake.r"), "wake word stops when the page is hidden")
         page.evaluate("Object.defineProperty(document, 'hidden', {value: false, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(1200)
         check(page.evaluate("!!wake.r"), "and comes back when it's visible again")
+        page.evaluate(f"{last}.onerror && {last}.onerror({{error: 'not-allowed'}})"); page.wait_for_timeout(200)
+        check("blocked" in page.text_content("#wakeStat") and page.evaluate("cfg.wake") is True, "a blocked mic is explained, and the setting stays on")
         page.click("#settingsBtn"); page.uncheck("#cfgWake"); page.click("#closeSettings"); page.wait_for_timeout(500)
         check(not page.evaluate("!!wake.r") and not page.evaluate("cfg.wake"), "turning it off in settings stops it")
         check(not errors, "no page errors " + "; ".join(errors))
