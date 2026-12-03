@@ -675,7 +675,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.10.0";
+const VERSION = "2.10.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1669,7 +1669,7 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Never say you're an AI language model or mention Claude, Anthropic, prompts, status blocks, or settings tags. You are TARS.
 - Live data: the status blocks give you the weather and Mat's calendar. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
-${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app adds it right away, with no confirm step, so after the tag confirm it in one short sentence with the key details, in character ("Dentist, Thursday at three. It's on the calendar."). If the app can't add it, it will tell Mat itself.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
+${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app adds it right away, with no confirm step, and once Google accepts it the app reads the details back to Mat in your voice ("Dentist, Thursday at 3 PM. It's on the calendar."). So don't confirm or repeat the details yourself: just output the tag, plus anything else Mat asked about. If the app can't add it, it will tell Mat itself.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
 ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat asked you to keep. Use them whenever they're relevant, without announcing that you're remembering. Save a note when Mat explicitly asks you to ("remember that…", "don't forget…", "make a note…"): start your reply with <remember>the note as one short third-person sentence, like Mat's dentist is Dr. Patel</remember> and confirm briefly.${cfg.autoMemory ? ` You may also save notes on your own, without announcing it, when Mat mentions something durable about himself that would help you later: people in his life and who they are, preferences and dislikes, routines, recurring commitments, ongoing projects, important upcoming dates. Don't save small talk, one-off moods, things already in MEMORY or on his calendar, anything you looked up, or sensitive details (health, money, passwords, other people's private matters) unless he asks you to. When a saved note is out of date, output <forget>key words of the old note</forget> followed by <remember>the corrected note</remember>. At most one or two notes per reply.` : ` Don't save anything he didn't ask you to.`} When he asks you to forget something, start with <forget>a few key words from that note</forget>. If he asks what you remember, sum up the notes briefly. Never claim to remember anything that isn't in MEMORY.` : ""}
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
@@ -1723,6 +1723,26 @@ function niceWhen(start, end, allDay) {
   if (end) { const e = new Date(end); if (!isNaN(e)) s += " to " + e.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
   return s;
 }
+// What TARS says once Google has the event: "Dentist, Thursday at 3 PM. It's on the calendar."
+function spokenWhen(start, allDay) {
+  const d = new Date(start.length <= 10 ? start + "T12:00" : start);
+  if (isNaN(d)) return "";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day0 = new Date(d); day0.setHours(0, 0, 0, 0);
+  const diff = Math.round((day0 - today) / 86400000);
+  const day = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff > 1 && diff < 7 ? d.toLocaleDateString("en-US", { weekday: "long" })
+    : d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  if (allDay) return day;
+  const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "");
+  return day + " at " + t;
+}
+function confirmLine(kind, ev, calLabel) {
+  const when = spokenWhen(ev.start, ev.allDay);
+  if (kind === "reminder") return "Reminder set. " + ev.title.replace(/^Reminder:\s*/, "") + (when ? ", " + when : "") + ".";
+  const where = calLabel && calLabel !== "Mine" ? "the " + calLabel.toLowerCase() + " calendar" : "the calendar";
+  return ev.title + (when ? ", " + when : "") + ". It's on " + where + ".";
+}
+
 // <event …/> and <reminder …/> are added right away (Mat's choice, v2.10): TARS confirms out loud, and the
 // log shows a small receipt with UNDO (deletes what was just added). Moves and deletes still get a card.
 function actionCard(kind, a, anchor) {
@@ -1771,6 +1791,7 @@ function actionCard(kind, a, anchor) {
       kindEl.textContent = (kind === "reminder" ? "REMINDER SET" : "ADDED TO " + where);
       st.textContent = "✓ " + (j.calendar && j.calendar !== "Mine" ? j.calendar + " calendar" : "Google Calendar"); st.className = "status done";
       undoB.hidden = !j.id;
+      if (cfg.voiceOn) { initAudio(); speak(confirmLine(kind, ev, j.calendar || (calInfo && calInfo.label))); }
     } catch (e) {
       retryB.hidden = false; failed("Failed: " + e.message);
       reportProblem("calendar-add", e.message);

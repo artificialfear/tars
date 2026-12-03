@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.10.1 — 2026-12-03
+- TARS now always says the event or reminder out loud once Google has it ("Dentist, Thursday at 3 PM. It's on the calendar." / "Reminder set. Call Mom, tomorrow at 6:30 PM."). Before, he only confirmed if his reply happened to include a sentence, and he said it before the add had actually gone through.
+
 ## v2.10.0 — 2026-12-03
 - **Calendar adds happen right away:** when you ask TARS to add an event or set a reminder, he adds it straight away and confirms out loud. No more ADD/CANCEL card to tap.
 - The log keeps a small receipt for each one, with an **UNDO** button that takes it back off the calendar. Open the log by tapping TARS's left screen.
