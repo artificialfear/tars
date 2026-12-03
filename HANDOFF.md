@@ -95,6 +95,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 ## v2.5 (2026-12-02): undo
 - Every POST /home light change first runs scene.create scene_id `tars_undo` with the affected entities; POST /home {undo:true} turns that scene on (error "Nothing to undo." if it doesn't exist). Tag `<undo/>`; panel ↶ UNDO button. Caveat: restores what HA *reported*; the Tuya light bar (Batman Bookshelf, light.light_bar) has reported "white" when it was blue.
 
+## Scenes built for Mat (HA config API, editable in HA → Scenes)
+- `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
+
 ## Testing
 `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
