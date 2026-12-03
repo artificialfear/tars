@@ -105,6 +105,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.14 (2026-12-03): House Lights voice commands
+- `#lightsMic` (shown in lights-only mode when the browser has SpeechRecognition) → lightsMic.start() → runLightCommand(text) → parseLightCommand(): undo; a scene by name (nameHit: whole name = 3, all significant words = 2/1); otherwise targets = named lights (name or shortName), else rooms, else "all" (non-outlets), then off / percent / brighter-dimmer / color word / white word / on. Risky outlets and offline bulbs are refused with a message. Feedback goes to #homeStat and speechSynthesis. Uses panel.send, runRoutine, undoLights. Tests in panel_test (House Lights section, fake SpeechRecognition).
+- iPhone: Safari has webkitSpeechRecognition, but it may not work from a Home Screen app. If the SPEAK button is missing or silent on Emily's iPhone, that's why.
+- Google Cloud project "TARS" (tars-516502): Gmail API enabled 2026-12-03; OAuth app is External and "In production" (1/100 users), no scopes listed on the consent screen (not needed for Mat's own unverified app).
+
 ## v2.13.1 (2026-12-03): more name mishearings
 - NAME_RE adds taurus/torus/tarus/cars/car's/charles/chars (Mat's phone hears these). At the start of an utterance, RISKY_NAME (cars, charles) only becomes TARS after a greeting, a comma, or when the next word is a request word (ASKS); after a greeting or at the end after a comma it always does. Test cases in smoke.py.
 
