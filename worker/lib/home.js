@@ -8,10 +8,10 @@
 // have a room, so settings toggles like "child lock" stay out.
 const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- for s in states.light -%}
-{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.brightness, "modes": s.attributes.supported_color_modes or []}] -%}
+{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.get("brightness"), "modes": s.attributes.get("supported_color_modes") or []}] -%}
 {%- endfor -%}
 {%- for s in states.switch -%}
-{%- if (s.attributes.device_class | default("outlet", true)) in ["outlet", "switch"] and area_name(s.entity_id) and not s.entity_id.startswith("switch.cloudflared") -%}
+{%- if (s.attributes.get("device_class") or "outlet") in ["outlet", "switch"] and area_name(s.entity_id) and not s.entity_id.startswith("switch.cloudflared") -%}
 {%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": none, "modes": []}] -%}
 {%- endif -%}
 {%- endfor -%}
