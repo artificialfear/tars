@@ -154,7 +154,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Panel drag and arrow-key dims send transition 0.4.
 
 ## Home Assistant automations (built 2026-12-03, in HA, not in this repo)
-- script.goodnight: light.turn_off (transition 10) for areas basement, studio, living_room, kitchen, back_deck, garage, bedroom; switch.turn_off for back deck lights, garage motion light and door-into-garage light switches (not outlets, LEDs or motion-sensor switches); movie_room only if media_player.4k_streamer is off (NOTE: the real entity is media_player.movie_room_tv; fix the script in HA)/unavailable/unknown/standby.
+- script.goodnight: light.turn_off (transition 10) for areas basement, studio, living_room, kitchen, back_deck, garage, bedroom; switch.turn_off for back deck lights, garage motion light and door-into-garage light switches (not outlets, LEDs or motion-sensor switches); movie_room only if media_player.movie_room_tv (the 4K Streamer) is off/unavailable/unknown/standby.
 - automation.goodnight_sweep: 01:00 every night → script.goodnight.
 - scene.intermission: screen lights blue 40%, ceiling 2700K ~35%, poster/corner/floor lamps warm 25%. For Auto Showtime/Intermission, which waits on the ADB integration (Stremio on the 4K Streamer doesn't report play/pause over Cast).
 
@@ -196,3 +196,12 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - A cast song's end is timed from its duration (the app reads it from the cached file); a sleeping tablet or phone may miss that timer, so Stand Down may need a tap.
 - House Lights still hides Rip and Tear (songs hidden in lights-only mode), so the tablet can't start it.
 - Home Assistant can't see the receiver; if it's off, the song plays on whatever the streamer's HDMI output is feeding, or nowhere.
+
+## Light effects (Home Assistant, 2026-12-03)
+- Home Assistant UI on Mat's Mac: http://192.168.18.3/ (homeassistant.local:8123 does not load from the Mac).
+- Govee strips are `govee_light_local` (LAN, no cloud rate limit): light.h618f Movie Room Ceiling, light.h612f Godzilla, light.h619z Basement Couch Lights. Effects: none, sunset, rainbow, candlelight, romantic, movie, energetic, twinkle, breathe (+ snow_flake, dating, crossing on the ceiling).
+- script.rip_and_tear_chaos: red flicker loop on the ceiling (random rgb [255, 0–34, 0], 20–100%, every 150–500 ms) while scene.rip_and_tear_restore exists; cap 4000 steps (~20–30 min).
+- script.rip_and_tear: after the red, Godzilla effect energetic and starts the chaos script.
+- script.stand_down: turns off the chaos script and sets Godzilla effect none before restoring.
+- scene.late_night_vinyl: couch lights = candlelight at 26 brightness. scene.intermission: ceiling = breathe at 90.
+- Stremio playback is invisible to Cast (Movie Room TV stays "idle"); Auto Intermission needs the Android Debug Bridge integration test first.
