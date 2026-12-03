@@ -657,7 +657,8 @@
     <div class="row"><button class="btn primary" id="panelOpen">OPEN LIGHT PANEL</button></div>
     <div class="field" style="margin-top:12px">
       <label>ROUTINE SOUNDS</label>
-      <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). It plays on whichever device starts the routine; when it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
+      <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). When the 4K Streamer in the movie room is on, it plays there, through the surround system (the receiver needs to be on); otherwise it plays on whichever device starts the routine. When it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
+      <label class="check"><input type="checkbox" id="cfgCastSongs"> Play routine songs on the movie room speakers when the 4K Streamer is on</label>
       <ul class="memlist" id="soundList"></ul>
       <input type="file" id="soundFile" accept="audio/*" hidden>
     </div>
@@ -709,7 +710,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.15.2";
+const VERSION = "2.16.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -721,7 +722,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, mediaRoute: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true, convo: true, wake: false,
+  voiceOn: true, mediaRoute: true, castSongs: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true, convo: true, wake: false,
   panel: false, panelRoom: "Movie Room", panelDim: 5,
 }, store.get("cfg", {}));
 // ?panel=1 in the address turns panel mode on for this device (handy for a home-screen shortcut).
@@ -1581,7 +1582,7 @@ function homeText() {
     t += "\nScenes and routines (saved setups Mat built in Home Assistant):";
     homeCache.scenes.forEach((sc, i) => {
       homeRefs["s" + (i + 1)] = sc.id;
-      t += `\n- [s${i + 1}] ${sc.name}${hasSound(sc.id) ? " (plays a song on this device)" : ""}${/stand ?down/i.test(sc.name) ? " (puts the lights back after a routine)" : ""}`;
+      t += `\n- [s${i + 1}] ${sc.name}${hasSound(sc.id) ? " (plays a song: on the movie room speakers if the 4K Streamer is on, otherwise on this device)" : ""}${/stand ?down/i.test(sc.name) ? " (puts the lights back after a routine)" : ""}`;
     });
   }
   return t;
@@ -1606,7 +1607,7 @@ async function refreshHome() {
    Down runs) the lights go back via the "Stand Down" script, if there is one. */
 async function runRoutine(sc, fromSoundEnd = false) {
   const standDown = /stand ?down/i.test(sc.name);
-  if (standDown && !fromSoundEnd) routineSound.stop();
+  if (standDown && !fromSoundEnd) { const had = routineSound.cast; routineSound.stop(); if (!had) routineSound.stopCast(); }
   try {
     const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
     const j = await r.json().catch(() => ({}));
@@ -1634,8 +1635,12 @@ const routineSound = {
     }
     return (this.urls[id] = URL.createObjectURL(blob));
   },
-  async play(sc) {
-    this.stop();
+  // Movie room: when the 4K Streamer is on, the song goes there (and out of the surround system);
+  // otherwise it plays on this device. The worker checks the streamer and says which happened.
+  cast: null,
+  async play(sc, opts = {}) {
+    this.stop({ keepCast: true });
+    if (!opts.local && cfg.castSongs !== false && feat.home && await this.tryCast(sc)) return;
     try {
       const src = await this.url(sc.id);
       const el = new Audio(src); this.el = el; this.for = sc.id;
@@ -1647,7 +1652,34 @@ const routineSound = {
     } catch (e) { this.el = null; logSys("Couldn't play the " + sc.name + " sound: " + e.message); reportProblem("routine-sound", e.message); }
     this.render();
   },
-  stop() { if (this.el) { const el = this.el; this.el = null; this.for = ""; try { el.pause(); } catch {} } this.render(); },
+  async tryCast(sc) {
+    let j = {};
+    try {
+      const r = await api("/home", { method: "POST", body: JSON.stringify({ castSound: sc.id }) });
+      j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    } catch (e) { logSys("Movie room speakers didn't answer (" + e.message + "); playing here."); return false; }
+    if (!j.cast || !j.cast.ok) return false;
+    const c = { for: sc.id, timer: 0 }; this.cast = c; this.for = sc.id;
+    logSys("Playing the " + sc.name + " sound on the movie room speakers. Say \"stand down\" or tap STAND DOWN to stop.");
+    this.render();
+    // The lights go back when the song ends: time it from the song's length (no length, no auto Stand Down).
+    try {
+      const probe = new Audio(); probe.preload = "metadata"; probe.src = await this.url(sc.id);
+      const secs = await new Promise((res) => { probe.onloadedmetadata = () => res(probe.duration); probe.onerror = () => res(NaN); setTimeout(() => res(NaN), 15000); });
+      if (this.cast === c && Number.isFinite(secs) && secs > 0) c.timer = setTimeout(() => {
+        if (this.cast !== c) return; this.cast = null; this.for = ""; this.render();
+        const sd = homeCache.scenes.find((x) => /stand ?down/i.test(x.name)); if (sd) runRoutine(sd, true);
+      }, secs * 1000 + 4000);   // a few seconds for the streamer to buffer
+    } catch {}
+    return true;
+  },
+  stopCast() { if (feat.home) api("/home", { method: "POST", body: JSON.stringify({ castStop: true }) }).catch(() => {}); },
+  stop(opts = {}) {
+    if (this.cast) { clearTimeout(this.cast.timer); this.cast = null; this.for = ""; if (!opts.keepCast) this.stopCast(); }
+    if (this.el) { const el = this.el; this.el = null; this.for = ""; try { el.pause(); } catch {} }
+    this.render();
+  },
   duck(on) { if (this.el) this.el.volume = on ? 0.15 : 1; },
   render() { if (typeof panel !== "undefined") panel.render(); },
 };
@@ -2414,6 +2446,7 @@ $("typeForm").addEventListener("submit", (e) => {
 function openSettings() {
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
   $("cfgMediaRoute").checked = cfg.mediaRoute !== false;
+  $("cfgCastSongs").checked = cfg.castSongs !== false;
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
@@ -2432,6 +2465,7 @@ function openSettings() {
 function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
+  cfg.castSongs = $("cfgCastSongs").checked;
   const routeWas = cfg.mediaRoute; cfg.mediaRoute = $("cfgMediaRoute").checked;
   if (routeWas !== cfg.mediaRoute && ctx) voiceRoute.setup();
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
@@ -2486,7 +2520,7 @@ function renderSounds() {
     box.appendChild(up);
     if (m) {
       const test = document.createElement("button"); test.textContent = routineSound.for === sc.id ? "STOP" : "PLAY";
-      test.onclick = () => { if (routineSound.for === sc.id) routineSound.stop(); else { const el = routineSound; el.play(sc).then(renderSounds); } renderSounds(); };
+      test.onclick = () => { if (routineSound.for === sc.id) routineSound.stop(); else { const el = routineSound; el.play(sc, { local: true }).then(renderSounds); } renderSounds(); };
       const del = document.createElement("button"); del.textContent = "REMOVE";
       del.onclick = async () => { if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "SURE?"; return; }
         const r = await api("/media?for=" + encodeURIComponent(sc.id) + "&delete=1", { method: "POST" }); const j = await r.json().catch(() => ({}));

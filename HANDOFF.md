@@ -189,3 +189,10 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - "Hey TARS" wake word, which would likely need a local/PC version.
 - Briefing uses default humor (75%) for scheduled runs; the page's humor setting isn't stored on the worker.
 - GOOGLE_CLIENT_SECRET is a plain dashboard variable; should become a Secret.
+
+## Routine songs on the movie room speakers (v2.16 / worker v2.9)
+- App: `routineSound.play(sc)` asks the worker first (`POST /home {castSound}`); the worker reads `media_player.4k_streamer` (or `CAST_TARGET`) and, unless off/standby/unavailable/unknown, calls `media_player.play_media` with a signed `/media/cast` link (HMAC with the access code, 3 h, Range supported). `{cast:{ok:false}}` means the app plays it locally.
+- Stand Down: `POST /home {castStop:true}`; the worker stops the streamer only if its `media_content_id` contains `/media/cast?`.
+- A cast song's end is timed from its duration (the app reads it from the cached file); a sleeping tablet or phone may miss that timer, so Stand Down may need a tap.
+- House Lights still hides Rip and Tear (songs hidden in lights-only mode), so the tablet can't start it.
+- Home Assistant can't see the receiver; if it's off, the song plays on whatever the streamer's HDMI output is feeding, or nowhere.
