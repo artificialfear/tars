@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.16.0 — 2026-12-03 (worker v2.9)
+- **Routine songs on the movie room speakers.** When the 4K Streamer is on, Rip and Tear's song is cast to it and comes out of the surround system over HDMI (the receiver must be on). When the streamer is off, it plays on the device that started the routine, as before. Setting: "Play routine songs on the movie room speakers when the 4K Streamer is on" (on by default).
+- The streamer fetches the song from a signed link (`/media/cast`, good for 3 hours, no access code in it).
+- Stand Down, from any device, stops the song on the streamer only if it's one of TARS's links, so it never stops a movie. When the song is cast, the lights go back after the song's length plus 4 seconds.
+- The settings PLAY test button always plays on this device.
+
 ## v2.15.2 — 2026-12-03
 - **Fixed: with the wake word on, the TALK button stopped working on Android.** Android won't open a second mic session until the first has fully closed, and the wake listener was still holding the mic when TALK tried to open its own. TALK now waits for it to let go (it shows LISTEN right away), and the wake listener waits too.
 - The wake listener now starts 2 seconds after TARS stops talking, once his voice playback has released the audio, so it isn't starting while the phone is still in playback mode.

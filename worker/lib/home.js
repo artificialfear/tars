@@ -125,3 +125,34 @@ export async function setLights(env, body) {
   await Promise.all(jobs);
   return { ok: true, count: ids.length };
 }
+
+// Routine songs on the movie room speakers. The 4K Streamer (a Cast device) feeds the receiver over
+// HDMI, so a song cast there plays on the surround system. It's only used when the streamer is on;
+// Home Assistant can't see whether the receiver is on, so that part is up to whoever's in the room.
+const OFF_STATES = ["off", "standby", "unavailable", "unknown"];
+export const castTarget = (env) => (/^media_player\.[a-z0-9_]+$/.test(env.CAST_TARGET || "") ? env.CAST_TARGET : "media_player.4k_streamer");
+
+export async function castSound(env, entity, link, title, type) {
+  let state = "unknown";
+  try { const r = await ha(env, "/states/" + entity); state = (await r.json()).state || "unknown"; }
+  catch (e) { if (!/ 404/.test(e.message)) throw e; return { ok: false, reason: "no " + entity + " in Home Assistant" }; }
+  if (OFF_STATES.includes(state)) return { ok: false, reason: "the 4K Streamer is " + state, state };
+  await ha(env, "/services/media_player/play_media", {
+    entity_id: entity,
+    media_content_id: link,
+    media_content_type: type || "audio/mpeg",
+    extra: { metadata: { metadataType: 3, title } },
+  });
+  return { ok: true, entity, state };
+}
+
+// Stops the song only if what the streamer is playing is one of TARS's links, so "stand down" never
+// stops a movie, whichever device sent it.
+export async function stopCast(env, entity) {
+  let st = {};
+  try { st = await (await ha(env, "/states/" + entity)).json(); } catch (e) { if (/ 404/.test(e.message)) return { ok: true, stopped: false }; throw e; }
+  const playing = String((st.attributes && st.attributes.media_content_id) || "");
+  if (!playing.includes("/media/cast?") || OFF_STATES.includes(st.state)) return { ok: true, stopped: false };
+  await ha(env, "/services/media_player/media_stop", { entity_id: entity });
+  return { ok: true, stopped: true };
+}

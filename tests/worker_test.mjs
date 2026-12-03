@@ -201,11 +201,13 @@ let haState = [
   { id: "light.old_bulb", name: "Old Bulb", area: "", state: "unavailable", bri: null, modes: ["onoff"] },
 ];
 env.HA_TOKEN = "tok";
+let streamerState = "off", streamerMedia = "";
 env.HA = { async fetch(url, opts) {
   haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
   if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
+  if (url.endsWith("/api/states/media_player.4k_streamer")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
@@ -269,6 +271,31 @@ m = await raw("/media?for=script.rip_and_tear", { method: "POST", headers: { "Co
 check(m.status === 400, "non-audio upload refused");
 m = await raw("/media?for=../x", { method: "GET" }); check(m.status === 400, "bad routine id refused");
 r = await call("/home"); check(r.j.media && r.j.media.length === 1, "lights list says which routines have sounds");
+// casting a routine song to the movie room (4K Streamer)
+haCalls.length = 0; streamerState = "off";
+r = await call("/home", { castSound: "script.rip_and_tear" });
+check(r.j.cast && r.j.cast.ok === false && !haCalls.some((c) => c.url.includes("play_media")), "streamer off: no cast, app plays it");
+streamerState = "idle"; haCalls.length = 0;
+r = await call("/home", { castSound: "script.rip_and_tear" });
+const pm = haCalls.find((c) => c.url.endsWith("/services/media_player/play_media"));
+check(r.j.cast.ok === true && pm && pm.body.entity_id === "media_player.4k_streamer" && pm.body.extra.metadata.title === "Doom.mp3", "streamer on: song cast to it");
+const link = new URL(pm.body.media_content_id);
+check(link.pathname === "/media/cast" && link.searchParams.get("for") === "script.rip_and_tear" && !link.search.includes("code"), "cast link is signed, no access code in it");
+m = await worker.fetch(new Request("https://w" + link.pathname + link.search), env, ctx);
+check(m.status === 200 && (await m.arrayBuffer()).byteLength === 4, "streamer can fetch the signed link without a code");
+m = await worker.fetch(new Request("https://w" + link.pathname + link.search, { headers: { Range: "bytes=1-2" } }), env, ctx);
+check(m.status === 206 && m.headers.get("Content-Range") === "bytes 1-2/4" && (await m.arrayBuffer()).byteLength === 2, "range requests work");
+m = await worker.fetch(new Request("https://w" + link.pathname + link.search.replace(/sig=../, "sig=00")), env, ctx); check(m.status === 403, "tampered link refused");
+m = await worker.fetch(new Request("https://w/media/cast?for=script.rip_and_tear&exp=1&sig=" + link.searchParams.get("sig")), env, ctx); check(m.status === 403, "expired link refused");
+r = await call("/home", { castSound: "script.nothing_here" }); check(r.j.cast.ok === false, "no song for that routine: no cast");
+streamerState = "playing"; streamerMedia = pm.body.media_content_id;
+haCalls.length = 0; r = await call("/home", { castStop: true });
+check(r.j.cast.stopped === true && haCalls.some((c) => c.url.endsWith("/media_player/media_stop")), "stand down stops the cast song");
+streamerMedia = "stremio://some-movie";
+haCalls.length = 0; r = await call("/home", { castStop: true });
+check(r.j.cast.stopped === false && !haCalls.some((c) => c.url.includes("media_stop")), "a movie playing: stand down never stops it");
+m = await worker.fetch(new Request("https://w/home", { method: "POST", headers: { "X-Access-Code": "c" }, body: JSON.stringify({ castSound: "x; rm" }) }), env, ctx); check(m.status === 400, "bad cast id refused");
+streamerState = "off";
 m = await raw("/media?for=script.rip_and_tear&delete=1", { method: "POST" }); mj = await m.json();
 check(mj.items.length === 0, "sound removed");
 m = await worker.fetch(new Request("https://w/media?for=script.rip_and_tear"), env, ctx); check(m.status === 401, "sound needs the access code");

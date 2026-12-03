@@ -27,7 +27,7 @@ try:
     with sync_playwright() as p:
         b = p.chromium.launch(channel="chromium", args=["--autoplay-policy=no-user-gesture-required"])
         page = b.new_page(viewport={"width": 1280, "height": 800}, has_touch=True); page.set_default_timeout(8000)
-        posts = []; media_hits = []; state = {"restore": False}
+        posts = []; media_hits = []; state = {"restore": False, "streamer": False}
         def handle(route):
             req = route.request; path = req.url.replace(WORKER, "").split("?")[0]
             body = json.loads(req.post_data) if req.post_data else {}
@@ -35,6 +35,8 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "claude": True, "fish": True, "model": "m", "home": True, "memory": False, "live": False, "calendars": []}))
             if path == "/home":
                 if body: posts.append(body)
+                if "castSound" in body or "castStop" in body:
+                    return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "cast": {"ok": state["streamer"]} if "castSound" in body else {"ok": True, "stopped": False}}))
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.basement_default", "name": "Basement Default"}, {"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "scene.late_night_vinyl", "name": "Late Night Vinyl"}, {"id": "scene.movie_over", "name": "Movie Over"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": state["restore"],
                     "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
             if path == "/media":
@@ -144,18 +146,26 @@ try:
         check(page.locator(".room.collapsed").count() == 0 and page.evaluate("cfg.panelCompact") is False, "EXPAND opens everything again")
         # routine with a sound: plays here, Stand Down appears, stops it and restores
         page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
-        check(posts[-1] == {"scene": "script.rip_and_tear"} and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs and its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
+        check({"scene": "script.rip_and_tear"} in posts[-3:] and {"castSound": "script.rip_and_tear"} in posts[-2:] and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs; streamer off, so its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
         check("music" in (page.locator(".scene-btn", has_text="Rip and Tear").get_attribute("aria-label") or ""), "routine with a song marked")
         check(page.locator("#standBtn").is_visible(), "Stand Down shows while the routine runs")
         page.screenshot(path=str(SHOTS / "20c-panel-routine.png"))
         page.click("#standBtn"); page.wait_for_timeout(600)
-        check(posts[-1] == {"scene": "script.stand_down"} and page.evaluate("routineSound.for") == "", "Stand Down stops the song and restores")
+        check({"scene": "script.stand_down"} in posts[-2:] and {"castStop": True} in posts[-3:] and page.evaluate("routineSound.for") == "", "Stand Down stops the song (here and on the streamer) and restores")
         check(not page.locator("#standBtn").is_visible(), "Stand Down hides again")
         page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(900)
         n_hits = len(media_hits)
         page.evaluate("routineSound.el.dispatchEvent(new Event('ended'))"); page.wait_for_timeout(600)
         check(posts[-1] == {"scene": "script.stand_down"}, "song ending runs Stand Down")
         check(len(media_hits) == n_hits, "song downloaded once, then reused")
+        # streamer on: the song goes to the movie room speakers, nothing plays here
+        state["streamer"] = True; n_posts = len(posts)
+        page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
+        check(page.evaluate("!!routineSound.cast && !routineSound.el && routineSound.for === 'script.rip_and_tear'") and "movie room speakers" in page.text_content("#log"), "streamer on: song cast to the movie room, not played here")
+        check(page.evaluate("!!routineSound.cast.timer"), "auto Stand Down timed from the song's length")
+        page.click("#standBtn"); page.wait_for_timeout(600)
+        check({"castStop": True} in posts[n_posts:] and page.evaluate("routineSound.cast") is None, "Stand Down stops the cast song")
+        state["streamer"] = False
         state["restore"] = True; page.evaluate("refreshHome()"); page.wait_for_timeout(500)
         check(page.locator("#standBtn").is_visible(), "Stand Down shows when the house has lights to put back (no song)")
         state["restore"] = False; page.evaluate("refreshHome()"); page.wait_for_timeout(500)
