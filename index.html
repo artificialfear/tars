@@ -30,9 +30,12 @@
   :root {
     --bg: #0b0c0e;
     --bg2: #121418;
-    --slab-a: #686d75;
-    --slab-b: #464a51;
-    --slab-edge: #80868e;
+    --slab-a: #8d949c;
+    --slab-b: #4a4f56;
+    --slab-mid: #747b83;
+    --slab-hi: #d3d8de;
+    --slab-hi2: #b3b9c0;
+    --slab-edge: #9aa1a9;
     --text: #e8eaed;
     --muted: #8a9099;
     --screen: #050607;
@@ -49,7 +52,10 @@
     --bg: #e4e6e9;
     --bg2: #d6d9dd;
     --slab-a: #b9bec5;
-    --slab-b: #9ba1a9;
+    --slab-b: #8b9199;
+    --slab-mid: #a7adb4;
+    --slab-hi: #eef1f4;
+    --slab-hi2: #d7dbe0;
     --slab-edge: #858b93;
     --text: #15171a;
     --muted: #5a6068;
@@ -101,40 +107,59 @@
   @font-face { font-family: "VT323"; src: url("fonts/vt323.woff2") format("woff2"); font-display: swap; }
   :root { --lcd-ink: #57ff7b; --lcd-dim: rgba(87, 255, 123, .55); --lcd-faint: rgba(87, 255, 123, .16); --lcd-bg: #020b05; }
   .robot {
-    margin: 22px auto 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
-    width: min(440px, 92vw); aspect-ratio: 1 / 2.05; position: relative;
+    margin: 22px auto 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    width: min(420px, 84vw); aspect-ratio: 1 / 2.05; position: relative;
   }
+  /* Brushed steel: a curved-sheet light falloff, fine vertical grain, soft cloudy reflections and a
+     diagonal sheen, cut into blocks by seams with ribbed bands, like the film model. */
   .slab {
+    --seam: rgba(0,0,0,.5); --lip: rgba(255,255,255,.16);
+    --rib: repeating-linear-gradient(180deg, rgba(0,0,0,.42) 0 1px, rgba(255,255,255,.14) 1px 2px, transparent 2px 4px);
     border-radius: 2px;
     background:
-      linear-gradient(90deg, transparent 49.5%, rgba(0,0,0,.28) 49.5%, rgba(0,0,0,.28) 50.5%, transparent 50.5%),
-      linear-gradient(180deg, rgba(255,255,255,.07), transparent 30%, rgba(255,255,255,.04) 62%, transparent 85%),
-      repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px),
-      linear-gradient(90deg, var(--slab-b), var(--slab-a) 45%, var(--slab-b));
+      linear-gradient(112deg, transparent 28%, rgba(255,255,255,.13) 40%, rgba(255,255,255,.04) 47%, transparent 54%),
+      radial-gradient(ellipse 70% 16% at 30% 30%, rgba(255,255,255,.12), transparent 70%),
+      radial-gradient(ellipse 80% 20% at 70% 58%, rgba(0,0,0,.22), transparent 70%),
+      radial-gradient(ellipse 60% 14% at 40% 84%, rgba(255,255,255,.08), transparent 70%),
+      linear-gradient(90deg, transparent calc(50% - .5px), var(--seam) calc(50% - .5px), var(--seam) calc(50% + .5px), var(--lip) calc(50% + .5px), var(--lip) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+      linear-gradient(180deg, transparent 13%, var(--seam) 13%, var(--seam) 13.15%, var(--lip) 13.15%, var(--lip) 13.3%, transparent 13.3%,
+        transparent 70.5%, var(--seam) 70.5%, var(--seam) 70.65%, var(--lip) 70.65%, var(--lip) 70.8%, transparent 70.8%,
+        transparent 89%, var(--seam) 89%, var(--seam) 89.15%, var(--lip) 89.15%, var(--lip) 89.3%, transparent 89.3%),
+      var(--rib) 0 14.2% / 100% 4% no-repeat,
+      var(--rib) 0 73.8% / 100% 4% no-repeat,
+      repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 2px, rgba(0,0,0,.045) 2px 3px),
+      linear-gradient(90deg, var(--slab-b) 0%, var(--slab-a) 14%, var(--slab-hi) 30%, var(--slab-a) 44%, var(--slab-mid) 62%, var(--slab-a) 80%, var(--slab-hi2) 90%, var(--slab-b) 100%);
     border: 1px solid var(--slab-edge);
-    box-shadow: var(--shadow), inset 0 0 0 1px rgba(255,255,255,.04);
+    box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.22), inset 1px 0 0 rgba(255,255,255,.08), inset -1px 0 0 rgba(0,0,0,.35);
     position: relative; overflow: hidden;
     transition: transform .35s ease;
   }
-  .slab::before, .slab::after { /* horizontal seams above and below the screen band */
+  .slab::before, .slab::after { /* seams above and below the screen band */
     content: ""; position: absolute; left: 0; right: 0; height: 1px;
-    background: rgba(0,0,0,.4); box-shadow: 0 1px 0 rgba(255,255,255,.05);
+    background: var(--seam); box-shadow: 0 1px 0 var(--lip);
   }
   .slab::before { top: 18.5%; }
   .slab::after { top: 39.5%; }
-  /* Walking pose: the outer slabs sit behind the flat center pair. The left one is
-     straight and stepped up; the right one swings its foot out. Centers never move. */
+  /* The outer slabs carry a tile grid at the head and foot. */
+  .slab .tiles-head, .slab .tiles-foot { position: absolute; left: 0; right: 0; pointer-events: none;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgba(0,0,0,.42) calc(25% - 1px) 25%),
+      repeating-linear-gradient(180deg, transparent 0 calc(33.3% - 1px), rgba(0,0,0,.42) calc(33.3% - 1px) 33.3%); }
+  .slab .tiles-head { top: 0; height: 13%; }
+  .slab .tiles-foot { bottom: 0; height: 10.7%; }
+  /* Stance: all four slabs hang from one top line. The outer pair sit just behind the center
+     pair and splay out at the feet from their top inner corners, like the film model standing. */
   .s2, .s3 { z-index: 2; }
-  .s1, .s4 { z-index: 1; filter: brightness(.82); --dy: 0px; }
-  .s1 { --pose: translate(22%, -2.5%); transform-origin: 50% 50%; }
-  .s4 { --pose: translate(-32%, 1.5%) rotate(-3.5deg); transform-origin: 0 0; }
+  .s1, .s4 { z-index: 1; filter: brightness(.9); --dy: 0px; }
+  .s1 { --pose: rotate(2.2deg); transform-origin: 100% 0; }
+  .s4 { --pose: rotate(-2.2deg); transform-origin: 0 0; }
   .s1, .s4 { transform: var(--pose) translateY(var(--dy)); }
   .robot.speaking .s1 { --dy: -3px; }
   .robot.speaking .s4 { --dy: 3px; }
   .robot.thinking .s1, .robot.thinking .s4 { animation: nod 1.2s ease-in-out infinite; }
   .robot.thinking .s4 { animation-delay: .6s; }
   @keyframes nod { 50% { transform: var(--pose) translateY(-4px); } }
-  .s2, .s3 { box-shadow: var(--shadow), -6px 0 14px rgba(0,0,0,.35), 6px 0 14px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.04); }
+  .s2, .s3 { box-shadow: var(--shadow), -6px 0 14px rgba(0,0,0,.4), 6px 0 14px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.22), inset 1px 0 0 rgba(255,255,255,.08), inset -1px 0 0 rgba(0,0,0,.35); }
 
   /* --- LCD panels (one per center slab) --- */
   .lcd {
@@ -159,6 +184,11 @@
   .lcd-head .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .lcd-head .status { color: var(--lcd-ink); }
 
+  /* Two blank screens low on the center slabs, like the film model: dark glass, nothing shown. */
+  .lcd.blank { top: 75.5%; height: 11.5%; left: 8%; right: 8%; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 40%, #061009, #010302 75%); }
+  .lcd.blank::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(128deg, rgba(255,255,255,.09) 0%, rgba(255,255,255,.02) 30%, transparent 46%); }
   #logPanel { cursor: pointer; }
   #logPanel:hover { box-shadow: inset 0 0 14px rgba(0,0,0,.95), 0 0 0 1px var(--lcd-dim); }
   /* Small print on purpose: fits roughly twice as much; tap the panel for the full-size log. */
@@ -443,7 +473,7 @@
        talk button and type box (one row, pinned to the bottom) are always visible. */
     .wrap { padding-bottom: 12px; }
     .robot { gap: 4px; margin: 14px auto 12px; aspect-ratio: 1 / 1.7;
-      width: max(250px, min(92vw, calc((100dvh - 170px) / 1.7))); }
+      width: max(240px, min(84vw, calc((100dvh - 170px) / 1.7))); }
     .dock { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px;
       margin: 0 -16px; padding: 12px 16px calc(10px + env(safe-area-inset-bottom));
       background: linear-gradient(to bottom, transparent, rgba(0,0,0,.55) 40%); }
@@ -482,13 +512,14 @@
   </header>
 
   <div class="robot" id="robot">
-    <div class="slab s1"></div>
+    <div class="slab s1"><div class="tiles-head"></div><div class="tiles-foot"></div></div>
     <div class="slab s2">
       <svg class="badge" viewBox="0 66 78 138" aria-hidden="true"><text transform="translate(40 200) rotate(-90)" x="0" y="0" textLength="128" lengthAdjust="spacingAndGlyphs">TARS</text><circle cx="62" cy="190" r="3.4"/><circle cx="72" cy="190" r="3.4"/><circle cx="52" cy="180" r="3.4"/><circle cx="62" cy="180" r="3.4"/><circle cx="52" cy="158" r="3.4"/><circle cx="52" cy="126" r="3.4"/><circle cx="62" cy="126" r="3.4"/><circle cx="72" cy="126" r="3.4"/><circle cx="62" cy="116" r="3.4"/><circle cx="62" cy="94" r="3.4"/><circle cx="72" cy="94" r="3.4"/><circle cx="52" cy="84" r="3.4"/></svg>
       <section class="lcd" id="logPanel" role="button" tabindex="0" aria-label="Mission log (tap to expand)">
         <div class="lcd-head"><span class="t">LOG</span><span class="status" id="status">STANDBY</span></div>
         <div class="mini" id="miniLog"></div>
       </section>
+      <div class="lcd blank" aria-hidden="true"></div>
     </div>
     <div class="slab s3">
       <section class="lcd" id="setPanel" role="button" tabindex="0" aria-label="Settings (tap to expand)">
@@ -500,8 +531,9 @@
         </div>
         <canvas id="wave" width="240" height="40"></canvas>
       </section>
+      <div class="lcd blank" aria-hidden="true"></div>
     </div>
-    <div class="slab s4"></div>
+    <div class="slab s4"><div class="tiles-head"></div><div class="tiles-foot"></div></div>
   </div>
 
   <div class="logview" id="logView" role="dialog" aria-label="Mission log">
@@ -640,7 +672,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.7.1";
+const VERSION = "2.8.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
