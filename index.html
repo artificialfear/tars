@@ -279,6 +279,8 @@
     font-size: 11px; letter-spacing: .14em; user-select: none; touch-action: manipulation;
   }
   .talk svg { width: 34px; height: 34px; display: block; margin: 0 auto 4px; }
+  .talk.wake:not(.listening):not(.speaking) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--lcd-ink) 35%, transparent), var(--shadow); animation: wakering 3s ease-in-out infinite; }
+  @keyframes wakering { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--lcd-ink) 18%, transparent), var(--shadow); } }
   .talk.listening { border-color: var(--accent); box-shadow: 0 0 0 8px var(--accent-dim), var(--shadow); }
   .talk.speaking { border-color: var(--text); }
   .hint { text-align: center; color: var(--muted); font-size: 11px; margin-bottom: 14px; }
@@ -655,6 +657,8 @@
       <button class="btn" id="clearCache">CLEAR</button>
       <span class="progress" id="cacheOut"></span>
     </div>
+    <label class="check"><input type="checkbox" id="cfgConvo"> Conversation mode: after he answers, he listens again on his own (stay quiet, say "that's all", or tap to stop)</label>
+    <label class="check"><input type="checkbox" id="cfgWake"> Wake word: listen for "Hey TARS" while this page is open and the screen is on</label>
     <label class="check"><input type="checkbox" id="cfgLive"> Streaming voice: speak each reply as one continuous take (smoother, starts sooner; falls back to clips if it fails)</label>
     <hr>
     <div class="field">
@@ -688,7 +692,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.11.0";
+const VERSION = "2.12.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -700,7 +704,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, mediaRoute: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
+  voiceOn: true, mediaRoute: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true, convo: true, wake: false,
   panel: false, panelRoom: "Movie Room", panelDim: 5,
 }, store.get("cfg", {}));
 // ?panel=1 in the address turns panel mode on for this device (handy for a home-screen shortcut).
@@ -1267,7 +1271,13 @@ const cueLight = {
   },
 };
 function setMode(m, sub) {
+  const was = mode;
   mode = m;
+  if (typeof convo !== "undefined") {
+    if (m === "standby" && (was === "speaking" || was === "thinking")) convo.next();   // he finished: listen again
+    if (m === "standby" && !convo.active) wake.resume();
+    if (m !== "standby") wake.pause();
+  }
   if (m === "standby" || m === "listening") cueLight.off();
   if (typeof voiceRoute !== "undefined" && ctx) { if (m === "speaking" || m === "thinking") voiceRoute.hold(); else voiceRoute.release(m === "listening" ? 0 : 1500); }
   if (typeof routineSound !== "undefined") routineSound.duck(m !== "standby");
@@ -1279,6 +1289,7 @@ function setMode(m, sub) {
   const t = $("talk"); t.classList.toggle("listening", m === "listening"); t.classList.toggle("speaking", m === "speaking");
   $("talkLabel").textContent = m === "listening" ? "STOP" : (m === "speaking" || m === "thinking") ? "HUSH" : "TALK";
   $("micMode").textContent = { standby: "STANDBY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" }[m] || "";
+  if (typeof wake !== "undefined") wake.show();
 }
 const canvas = $("wave"), g = canvas.getContext("2d");
 let scan = 0;
@@ -2122,10 +2133,12 @@ const lateStopTap = () => waitingForAnswer() && performance.now() - recEndedAt <
 if (!SR) {
   $("hint").textContent = "Voice input isn't supported in this browser. Use Chrome, or type below.";
 }
-function startListening() {
+function startListening(opts = {}) {
   if (!SR) { $("typeInput").focus(); return; }
   initAudio();
   stopSpeaking();
+  wake.pause();
+  if (!opts.convo) convo.start();      // a fresh tap or wake word starts a conversation
   recText = ""; recCancelled = false;
   rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   rec.onresult = (e) => {
@@ -2140,20 +2153,98 @@ function startListening() {
   };
   rec.onend = () => {
     rec = null; recEndedAt = performance.now();
+    if (recCancelled) { convo.end(); if (mode === "listening") setMode("standby"); return; }
+    if (!recText) {
+      // Quiet after he answered: the conversation is over, no "didn't catch that".
+      if (opts.convo) { convo.end(); if (mode === "listening") setMode("standby"); return; }
+      convo.end(); if (mode === "listening") setMode("standby");
+      speakOrLog(LINES.noHear); return;
+    }
+    if (isSignOff(recText)) convo.end();
     if (mode === "listening") setMode("standby");
-    if (recCancelled) return;
-    if (recText) handleUtterance(fixName(recText));
-    else speakOrLog(LINES.noHear);
+    handleUtterance(fixName(recText));
+    // A command handled on the spot without a spoken reply (some light changes): keep the conversation going.
+    setTimeout(() => { if (convo.active && mode === "standby" && !rec) convo.next(); }, 1500);
   };
   try { rec.start(); setMode("listening", "…"); } catch (e) { logSys("Mic error: " + e.message); }
 }
+// Phrases that end a conversation (TARS still answers them, then stops listening).
+function isSignOff(t) {
+  return /^\s*(ok(ay)?[\s,]*)?(that'?s (all|it)|thanks?( you)?|thank you|never ?mind|nothing|no(pe)?( thanks?)?|stop( listening)?|goodbye|bye|good ?night|i'?m (good|done|all set)|we'?re (good|done))\b[\s\w,]*?(tars)?[.!]*\s*$/i.test(t) && t.split(/\s+/).length <= 6;
+}
+
+/* ---------------- conversation mode: listen again after each answer ---------------- */
+var convo = {   // var, not const: setMode() checks it with typeof before this line runs
+  active: false, timer: null,
+  start() { if (cfg.convo !== false && !isLightsOnly()) this.active = true; },
+  end() { this.active = false; clearTimeout(this.timer); },
+  next() {
+    if (!this.active || cfg.convo === false || document.hidden) { this.end(); return; }
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { if (this.active && mode === "standby" && !rec) startListening({ convo: true }); }, 450);
+  },
+};
+
+/* ---------------- wake word: "Hey TARS" while the page is open ---------------- */
+// A background recognizer listens while TARS is idle. "Hey TARS" on its own opens the mic like a tap;
+// "Hey TARS, turn on the lights" goes straight through. It pauses while he listens or talks.
+const WAKE_RE = new RegExp("\\b(?:hey|hay|hi|okay|ok)[\\s,.!]+" + NAME_RE + "\\b[\\s,.!?]*(.*)$", "i");
+var wake = {
+  r: null, on: false, t: null, fails: 0,
+  wanted() { return !!(SR && cfg.wake && !isLightsOnly() && !document.hidden && $("boot").classList.contains("hidden") && mode === "standby" && !rec && !convo.active); },
+  show() { $("talk").classList.toggle("wake", !!(this.on && cfg.wake)); if (this.on && cfg.wake && mode === "standby") $("micMode").textContent = "SAY HEY TARS"; },
+  resume(delay = 700) {
+    clearTimeout(this.t);
+    if (!cfg.wake) return;
+    this.t = setTimeout(() => this.begin(), delay);
+  },
+  begin() {
+    if (!this.wanted() || this.r) return;
+    const r = new SR(); this.r = r; r.lang = "en-US"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    let heard = "", fired = false;
+    r.onresult = (e) => {
+      let finalT = "", interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) (e.results[i].isFinal ? (finalT += e.results[i][0].transcript) : (interim += e.results[i][0].transcript));
+      const text = (finalT || interim).trim(); const m = text.match(WAKE_RE);
+      if (!m || fired) return;
+      this.fails = 0;
+      heard = (m[1] || "").trim();
+      // Wait for the end of the sentence before acting, so "Hey TARS, dim the lights" arrives whole.
+      if (!finalT) return;
+      fired = true; this.fire(heard);
+    };
+    r.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { cfg.wake = false; store.set("cfg", cfg); logSys("Wake word turned off: the microphone is blocked for this page."); }
+      else if (e.error !== "no-speech" && e.error !== "aborted") this.fails++;
+    };
+    r.onend = () => {
+      this.r = null; this.on = false; this.show();
+      if (fired) return;
+      if (heard) { fired = true; this.fire(heard); return; }     // said it, then went quiet
+      if (this.wanted()) this.resume(this.fails ? Math.min(30000, 1000 * 2 ** this.fails) : 250);
+    };
+    try { r.start(); this.on = true; this.show(); } catch { this.r = null; this.resume(3000); }
+  },
+  fire(rest) {
+    this.stop(true);
+    initAudio();
+    if (rest && rest.split(/\s+/).length >= 2) {
+      convo.start();
+      handleUtterance(fixName(rest));
+    } else startListening();
+  },
+  pause() { clearTimeout(this.t); if (this.r) { const r = this.r; this.r = null; this.on = false; try { r.abort(); } catch {} } this.show(); },
+  stop() { this.pause(); },
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden) { wake.pause(); convo.end(); } else if (mode === "standby") wake.resume(); });
+
 function speakOrLog(line) { cacheGet(line).then((hit) => { if (hit) speak(line); }); }
 function stopListening(cancel = false) { if (rec) { recCancelled = cancel; try { cancel ? rec.abort() : rec.stop(); } catch {} } }
 
 $("talk").addEventListener("click", () => {
   if (mode === "listening") return stopListening(false);
   if (lateStopTap()) return;
-  if (mode === "speaking" || mode === "thinking") { stopSpeaking(); setMode("standby"); return; }
+  if (mode === "speaking" || mode === "thinking") { convo.end(); stopSpeaking(); setMode("standby"); return; }
   startListening();
 });
 $("talk").addEventListener("keydown", (e) => { if (e.key === "Enter") $("talk").click(); });
@@ -2180,6 +2271,7 @@ document.addEventListener("keyup", (e) => {
 $("typeForm").addEventListener("submit", (e) => {
   e.preventDefault(); initAudio();
   const v = $("typeInput").value; $("typeInput").value = "";
+  convo.end();
   if (isBusy()) stopSpeaking();
   handleUtterance(v);
 });
@@ -2191,6 +2283,7 @@ function openSettings() {
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
+  $("cfgConvo").checked = cfg.convo !== false; $("cfgWake").checked = !!cfg.wake;
   $("cfgLive").checked = cfg.liveVoice; $("cfgAutoMem").checked = cfg.autoMemory;
   $("cfgPanel").checked = cfg.panel; $("cfgPanelDim").value = String(cfg.panelDim);
   const rooms = [...new Set(homeCache.lights.map((l) => l.area).filter(Boolean))];
@@ -2208,6 +2301,8 @@ function saveCfg() {
   const routeWas = cfg.mediaRoute; cfg.mediaRoute = $("cfgMediaRoute").checked;
   if (routeWas !== cfg.mediaRoute && ctx) voiceRoute.setup();
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
+  cfg.convo = $("cfgConvo").checked; if (!cfg.convo) convo.end();
+  const wakeWas = cfg.wake; cfg.wake = $("cfgWake").checked; if (wakeWas !== cfg.wake) (cfg.wake ? wake.resume(300) : wake.stop());
   cfg.search = $("cfgSearch").checked; cfg.liveVoice = $("cfgLive").checked; cfg.autoMemory = $("cfgAutoMem").checked;
   if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
   if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
@@ -2228,7 +2323,7 @@ $("settings").addEventListener("close", async () => {
     buildCache(true);
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgMediaRoute", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem", "cfgPanel", "cfgPanelRoom", "cfgPanelDim"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgMediaRoute", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgConvo", "cfgWake", "cfgLive", "cfgAutoMem", "cfgPanel", "cfgPanelRoom", "cfgPanelDim"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
