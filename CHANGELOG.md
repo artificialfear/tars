@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.13.1 — 2026-12-03
+- TARS now recognizes his name when your phone hears it as **Taurus**, **cars** or **Charles** (on top of tires, stars, tours…), including after "hey" for the wake word. "Cars" and "Charles" only count when you're clearly talking to him ("Charles, turn on the lights"), so "Cars are expensive" or "Charles is coming over" stay as they are.
+
 ## v2.13.0 — 2026-12-03 (worker v2.7)
 - **Gmail, read-only:** TARS can search your personal Gmail and read a message when you ask ("Did my Amazon order ship?", "What did the dentist's office email me?"). He answers in a sentence or two and doesn't read codes, passwords or links aloud.
 - He can't send, delete or change anything in your email.

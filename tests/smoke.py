@@ -250,6 +250,15 @@ try:
         # name fix
         check(page.evaluate("fixName('hey tires what time is it')") == "hey TARS what time is it", "'hey tires' becomes 'hey TARS'")
         check(page.evaluate("fixName('I need new tires')") == "I need new tires", "real tires left alone")
+        cases = [("Taurus what's the weather", "TARS what's the weather"), ("hey Taurus turn on the lights", "hey TARS turn on the lights"),
+                 ("Cars, what time is it", "TARS, what time is it"), ("cars what time is it", "TARS what time is it"), ("hey cars", "hey TARS"),
+                 ("Charles turn on the deck lights", "TARS turn on the deck lights"), ("thanks Charles", "thanks TARS"), ("good night, Charles.", "good night, TARS."),
+                 ("Cars are expensive these days", "Cars are expensive these days"), ("Charles is coming over Friday", "Charles is coming over Friday"),
+                 ("my brother loves cars", "my brother loves cars"), ("is the Taurus a good car", "is the Taurus a good car")]
+        got = [(c, page.evaluate("t => fixName(t)", c)) for c, _ in cases]
+        bad = [(c, g, w) for (c, g), (_, w) in zip(got, cases) if g != w]
+        check(not bad, "Taurus / cars / Charles fixed when he's being addressed, left alone otherwise: %s" % bad)
+        check(page.evaluate("WAKE_RE.test('hey charles')") and page.evaluate("WAKE_RE.test('hey taurus what time is it')"), "wake word also hears 'hey Charles' / 'hey Taurus'")
 
         # Light theme + mobile
         page.click("#themeBtn"); page.wait_for_timeout(200)

@@ -692,7 +692,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.13.0";
+const VERSION = "2.13.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1697,7 +1697,7 @@ function systemPrompt() {
 
 Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke in words and you never laugh at your own jokes (your cue light does the signaling). You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
 
-Speech-to-text: Mat talks to you through his phone's speech recognition, which usually mishears your name as "tires", "tars", "tar", "stars" or "tours". When one of those words is clearly him addressing you, treat it as your name and don't mention the mix-up. If he plainly means car tires, answer about tires.
+Speech-to-text: Mat talks to you through his phone's speech recognition, which usually mishears your name as "tires", "Taurus", "cars", "Charles", "tars", "tar", "stars" or "tours". When one of those words is clearly him addressing you, treat it as your name and don't mention the mix-up. If he plainly means car tires, answer about tires.
 
 Status updates: some of Mat's messages begin with a [STATUS ...] block written by the app, not by Mat. It holds the current time and, when they change, your settings, the weather, and his calendar. Always go by the most recent status for each item. Never read a status block aloud or mention it; just use what's in it.
 
@@ -2163,10 +2163,18 @@ async function ask(userText, opts = {}) {
 // Phone speech recognition hears "TARS" as "tires", "tars", "stars"... Fix the common spots:
 // at the start ("Tires, what's..."), after a greeting ("hey tires"), or at the end ("thanks, tires").
 // "My tires" / "new tires" etc. are left alone, and TARS's prompt covers anything this misses.
-const NAME_RE = "(?:tires|tyres|tars|tar's|tarz|tar|stars|tours|tears|tarps)";
+const NAME_RE = "(?:tires|tyres|tars|tar's|tarz|tar|stars|tours|tears|tarps|taurus|torus|tarus|cars|car's|charles|chars)";
+// "Cars" and "Charles" are real words too, so at the very start they only count when a request
+// follows ("Cars, what's the weather" / "Charles turn on the lights"), not "Cars are expensive".
+const RISKY_NAME = /^(cars|car's|charles|chars)$/i;
+const ASKS = /^(what|what's|whats|how|how's|when|where|who|why|turn|set|dim|add|put|remind|tell|play|start|stop|show|give|can|could|would|will|do|does|did|please|run|open|search|check|find|make|let's|lets|i|i'm|im|good|thanks|thank)$/i;
 function fixName(t) {
   return t
-    .replace(new RegExp("^(\\s*(?:hey|hi|hello|ok|okay|yo|so|alright|thanks|thank you)?[\\s,]*)" + NAME_RE + "\\b", "i"), "$1TARS")
+    .replace(new RegExp("^(\\s*(?:hey|hi|hello|ok|okay|yo|so|alright|thanks|thank you)?[\\s,]*)(" + NAME_RE.slice(3, -1) + ")\\b([\\s,.!?]*)(\\S*)", "i"), (all, pre, name, gap, next) => {
+      const greeted = /\S/.test(pre);
+      if (RISKY_NAME.test(name) && !greeted && !/,/.test(gap) && !ASKS.test(next.replace(/[^\w']/g, ""))) return all;
+      return pre + "TARS" + gap + next;
+    })
     .replace(new RegExp("\\b(hey|hi|hello|okay|ok|yo|thanks|thank you|good morning|good night|goodnight|morning|night)([\\s,]+)" + NAME_RE + "\\b", "gi"), "$1$2TARS")
     .replace(new RegExp(",\\s*" + NAME_RE + "([.!?]*)\\s*$", "i"), ", TARS$1");
 }
