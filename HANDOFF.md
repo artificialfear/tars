@@ -154,7 +154,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Panel drag and arrow-key dims send transition 0.4.
 
 ## Home Assistant automations (built 2026-12-03, in HA, not in this repo)
-- script.goodnight: light.turn_off (transition 10) for areas basement, studio, living_room, kitchen, back_deck, garage, bedroom; switch.turn_off for back deck lights, garage motion light and door-into-garage light switches (not outlets, LEDs or motion-sensor switches); movie_room only if media_player.4k_streamer is off/unavailable/unknown/standby.
+- script.goodnight: light.turn_off (transition 10) for areas basement, studio, living_room, kitchen, back_deck, garage, bedroom; switch.turn_off for back deck lights, garage motion light and door-into-garage light switches (not outlets, LEDs or motion-sensor switches); movie_room only if media_player.4k_streamer is off (NOTE: the real entity is media_player.movie_room_tv; fix the script in HA)/unavailable/unknown/standby.
 - automation.goodnight_sweep: 01:00 every night → script.goodnight.
 - scene.intermission: screen lights blue 40%, ceiling 2700K ~35%, poster/corner/floor lamps warm 25%. For Auto Showtime/Intermission, which waits on the ADB integration (Stremio on the 4K Streamer doesn't report play/pause over Cast).
 
@@ -191,7 +191,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - GOOGLE_CLIENT_SECRET is a plain dashboard variable; should become a Secret.
 
 ## Routine songs on the movie room speakers (v2.16 / worker v2.9)
-- App: `routineSound.play(sc)` asks the worker first (`POST /home {castSound}`); the worker reads `media_player.4k_streamer` (or `CAST_TARGET`) and, unless off/standby/unavailable/unknown, calls `media_player.play_media` with a signed `/media/cast` link (HMAC with the access code, 3 h, Range supported). `{cast:{ok:false}}` means the app plays it locally.
+- App: `routineSound.play(sc)` asks the worker first (`POST /home {castSound}`); the worker reads `media_player.movie_room_tv` (or `CAST_TARGET`) and, unless off/standby/unavailable/unknown, calls `media_player.play_media` with a signed `/media/cast` link (HMAC with the access code, 3 h, Range supported). `{cast:{ok:false}}` means the app plays it locally.
 - Stand Down: `POST /home {castStop:true}`; the worker stops the streamer only if its `media_content_id` contains `/media/cast?`.
 - A cast song's end is timed from its duration (the app reads it from the cached file); a sleeping tablet or phone may miss that timer, so Stand Down may need a tap.
 - House Lights still hides Rip and Tear (songs hidden in lights-only mode), so the tablet can't start it.

@@ -207,7 +207,7 @@ env.HA = { async fetch(url, opts) {
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
   if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
-  if (url.endsWith("/api/states/media_player.4k_streamer")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
+  if (url.endsWith("/api/states/media_player.movie_room_tv")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
@@ -278,7 +278,7 @@ check(r.j.cast && r.j.cast.ok === false && !haCalls.some((c) => c.url.includes("
 streamerState = "idle"; haCalls.length = 0;
 r = await call("/home", { castSound: "script.rip_and_tear" });
 const pm = haCalls.find((c) => c.url.endsWith("/services/media_player/play_media"));
-check(r.j.cast.ok === true && pm && pm.body.entity_id === "media_player.4k_streamer" && pm.body.extra.metadata.title === "Doom.mp3", "streamer on: song cast to it");
+check(r.j.cast.ok === true && pm && pm.body.entity_id === "media_player.movie_room_tv" && pm.body.extra.metadata.title === "Doom.mp3", "streamer on: song cast to it");
 const link = new URL(pm.body.media_content_id);
 check(link.pathname === "/media/cast" && link.searchParams.get("for") === "script.rip_and_tear" && !link.search.includes("code"), "cast link is signed, no access code in it");
 m = await worker.fetch(new Request("https://w" + link.pathname + link.search), env, ctx);

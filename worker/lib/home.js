@@ -130,13 +130,13 @@ export async function setLights(env, body) {
 // HDMI, so a song cast there plays on the surround system. It's only used when the streamer is on;
 // Home Assistant can't see whether the receiver is on, so that part is up to whoever's in the room.
 const OFF_STATES = ["off", "standby", "unavailable", "unknown"];
-export const castTarget = (env) => (/^media_player\.[a-z0-9_]+$/.test(env.CAST_TARGET || "") ? env.CAST_TARGET : "media_player.4k_streamer");
+export const castTarget = (env) => (/^media_player\.[a-z0-9_]+$/.test(env.CAST_TARGET || "") ? env.CAST_TARGET : "media_player.movie_room_tv");
 
 export async function castSound(env, entity, link, title, type) {
   let state = "unknown";
   try { const r = await ha(env, "/states/" + entity); state = (await r.json()).state || "unknown"; }
   catch (e) { if (!/ 404/.test(e.message)) throw e; return { ok: false, reason: "no " + entity + " in Home Assistant" }; }
-  if (OFF_STATES.includes(state)) return { ok: false, reason: "the 4K Streamer is " + state, state };
+  if (OFF_STATES.includes(state)) return { ok: false, reason: "the Movie Room TV is " + state, state };
   await ha(env, "/services/media_player/play_media", {
     entity_id: entity,
     media_content_id: link,
