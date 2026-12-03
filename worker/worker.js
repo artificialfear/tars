@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v2.4)
+// TARS uplink — Cloudflare Worker (v2.5)
 // Holds the API keys so they never appear in the public GitHub repo. Deployed automatically from
 // GitHub by Cloudflare Workers Builds (see wrangler.toml); don't edit it in the Cloudflare dashboard.
 //
@@ -38,7 +38,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights } from "./lib/home.js";
 
-const VERSION = "2.4";
+const VERSION = "2.5";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).

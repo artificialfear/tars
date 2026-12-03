@@ -105,6 +105,15 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.9.1 (2026-12-03): fades (worker v2.5)
+- worker/lib/home.js `fadeFor(body)`: `transition` seconds on light.turn_on/turn_off, scene.turn_on (scenes and undo); default `FADE` 1.5, body.transition overrides (clamped 0–10, 0 = none). Not sent to scripts or switches. Home Assistant drops it for lights without the transition feature (Tuya, Govee); checked live on 2026-12-03.
+- Panel drag and arrow-key dims send transition 0.4.
+
+## Home Assistant automations (built 2026-12-03, in HA, not in this repo)
+- script.goodnight: light.turn_off (transition 10) for areas basement, studio, living_room, kitchen, back_deck, garage, bedroom; switch.turn_off for back deck lights, garage motion light and door-into-garage light switches (not outlets, LEDs or motion-sensor switches); movie_room only if media_player.4k_streamer is off/unavailable/unknown/standby.
+- automation.goodnight_sweep: 01:00 every night → script.goodnight.
+- scene.intermission: screen lights blue 40%, ceiling 2700K ~35%, poster/corner/floor lamps warm 25%. For Auto Showtime/Intermission, which waits on the ADB integration (Stremio on the 4K Streamer doesn't report play/pause over Cast).
+
 ## v2.9 (2026-12-03): voice through the media player (car / Bluetooth)
 - Problem: on Android Auto, YouTube played through the car but TARS was silent. All his audio is Web Audio (`ctx`), which plays straight to the output found at power-on and doesn't take media audio focus.
 - `voiceRoute` (after initAudio): the chain ends `comp → analyser → MediaStreamAudioDestinationNode → <audio id="voiceOut">` when `cfg.mediaRoute` (default true), else `analyser → ctx.destination`. `hold()` resumes ctx and plays the element (awaited in playNext before each clip starts; called by setMode for thinking/speaking); `release()` pauses it 1.5 s after (0 s when listening). If play() is refused it reports to the problem log and falls back to direct. `rewire()` on mediaDevices `devicechange` and on becoming visible: resume ctx and restart the element. ctx.onstatechange resumes an interrupted context.

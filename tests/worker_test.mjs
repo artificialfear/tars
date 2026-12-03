@@ -197,6 +197,7 @@ r = await call("/home", { ids: ["light.lower_movie_screen_lights", "switch.lamp_
 const lOn = haCalls.find((c) => c.url.endsWith("/services/light/turn_on")), sOn = haCalls.find((c) => c.url.endsWith("/services/switch/turn_on"));
 check(r.j.ok && lOn && lOn.body.brightness_pct === 100 && lOn.body.color_name === "warmred" && lOn.body.entity_id.length === 1, "light on: brightness clamped, color cleaned, bad id ignored");
 check(sOn && sOn.body.entity_id[0] === "switch.lamp_plug" && !("brightness_pct" in sOn.body), "plug switched by the switch service");
+check(lOn.body.transition === 1.5 && !("transition" in sOn.body), "lights fade over 1.5 s by default; plugs just switch");
 const snap = haCalls.findIndex((c) => c.url.endsWith("/services/scene/create")), lIdx = haCalls.indexOf(lOn);
 check(snap !== -1 && snap < lIdx && haCalls[snap].body.scene_id === "tars_undo" && haCalls[snap].body.snapshot_entities.length === 2, "lights saved for undo before changing");
 r = await call("/home", { undo: true });
@@ -205,6 +206,13 @@ haCalls.length = 0;
 r = await call("/home", { ids: ["light.back_deck_light"], on: false, brightness: 40 });
 const lOff = haCalls.find((c) => c.url.endsWith("/services/light/turn_off"));
 check(lOff && !("brightness_pct" in lOff.body), "turning off sends no brightness");
+check(lOff.body.transition === 1.5, "turning off fades too");
+haCalls.length = 0; r = await call("/home", { ids: ["light.back_deck_light"], on: true, brightness: 50, transition: 0.4 });
+check(haCalls.find((c) => c.url.endsWith("/services/light/turn_on")).body.transition === 0.4, "panel drag asks for a short fade");
+haCalls.length = 0; r = await call("/home", { ids: ["light.back_deck_light"], on: true, transition: 0 });
+check(!("transition" in haCalls.find((c) => c.url.endsWith("/services/light/turn_on")).body), "transition 0 = instant");
+haCalls.length = 0; r = await call("/home", { ids: ["light.back_deck_light"], on: true, transition: 99 });
+check(haCalls.find((c) => c.url.endsWith("/services/light/turn_on")).body.transition === 10, "fade capped at 10 s");
 check(r.j.scenes && r.j.scenes[0].name === "It's Showtime", "scenes listed");
 // routine sounds
 const raw = (path, init) => worker.fetch(new Request("https://w" + path, { ...init, headers: { "X-Access-Code": "c", ...(init.headers || {}) } }), env, ctx);
@@ -222,10 +230,10 @@ check(mj.items.length === 0, "sound removed");
 m = await worker.fetch(new Request("https://w/media?for=script.rip_and_tear"), env, ctx); check(m.status === 401, "sound needs the access code");
 haCalls.length = 0;
 r = await call("/home", { scene: "script.rip_and_tear" });
-check(haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.entity_id === "script.rip_and_tear"), "scripts run through the script service");
+check(haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.entity_id === "script.rip_and_tear" && !("transition" in c.body)), "scripts run through the script service (no fade argument)");
 haCalls.length = 0;
 r = await call("/home", { scene: "scene.its_showtime" });
-check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.its_showtime"), "scene activated");
+check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.its_showtime" && c.body.transition === 1.5), "scene activated with a fade");
 r = await call("/home", { scene: "scene.x; drop" });
 check(r.status === 502, "bad scene id refused");
 // House Lights code: lights, scenes and routine songs only

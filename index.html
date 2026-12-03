@@ -675,7 +675,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.9.0";
+const VERSION = "2.9.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2453,7 +2453,8 @@ const panel = {
     v = Math.round(+v); const on = v > 0;
     l.on = on; if (on) l.brightness = v;
     clearTimeout(this.dimTimers[l.id]);
-    const go = () => this.send(on ? { ids: [l.id], on: true, brightness: v } : { ids: [l.id], on: false }, [l.id]);
+    // Dragging: a short fade so the lamp follows the finger smoothly without lagging behind it.
+    const go = () => this.send(on ? { ids: [l.id], on: true, brightness: v, transition: 0.4 } : { ids: [l.id], on: false }, [l.id]);
     if (final) go(); else this.dimTimers[l.id] = setTimeout(go, 350);
   },
   color(l, c) {
