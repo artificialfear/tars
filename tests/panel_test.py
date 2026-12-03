@@ -79,6 +79,7 @@ try:
         check(posts[-1] == {"ids": ["switch.back_deck_back_deck_lights"], "on": False}, "room power uses the wall switch, skips the offline bulb")
         n = len(posts); T("light.back_deck_back_deck_light").click(force=True); page.wait_for_timeout(300)
         check(len(posts) == n, "offline bulb tile does nothing")
+        check("WALL SWITCH OFF?" in T("light.back_deck_back_deck_light").inner_text(), "offline bulb says the wall switch may be off")
         # risky outlet needs a second tap
         n = len(posts)
         T("switch.studio_daw_outlet").click(); page.wait_for_timeout(300)
@@ -124,8 +125,23 @@ try:
         check(page.locator(".scene-btn", has_text="Stand Down").count() == 0 and not page.locator("#standBtn").is_visible(), "Stand Down hidden while nothing to restore")
         page.locator(".scene-btn", has_text="It's Showtime").click(); page.wait_for_timeout(400)
         check(posts[-1] == {"scene": "scene.its_showtime"}, "scene button runs the scene")
+        check(page.locator(".scene-btn.active").count() == 1 and "IT'S SHOWTIME" in page.locator(".scene-btn.active").inner_text().upper(), "the scene just run is highlighted")
+        page.screenshot(path=str(SHOTS / "20d-panel-active-scene.png"))
         page.click("#undoBtn"); page.wait_for_timeout(400)
         check(posts[-1] == {"undo": True}, "panel UNDO button")
+        T("light.movie_ambient").click(); page.wait_for_timeout(300)
+        check(page.locator(".scene-btn.active").count() == 0, "changing a light clears the highlight")
+        # compact rooms: everything but the featured room folds to one line; tap to peek
+        page.click("#compactBtn"); page.wait_for_timeout(200)
+        folded = page.locator(".room.collapsed").count(); feat_open = page.locator(".room.featured .tile").first.is_visible()
+        check(folded >= 3 and feat_open and not T("light.mac_monitor").is_visible() and page.text_content("#compactLbl") == "EXPAND", "COMPACT folds the other rooms, Movie Room stays open (%d folded)" % folded)
+        page.screenshot(path=str(SHOTS / "20e-panel-compact.png"))
+        page.locator(".room", has_text="Studio").locator(".room-head h4").click(); page.wait_for_timeout(200)
+        check(T("light.mac_monitor").is_visible(), "tapping a folded room opens it")
+        n = len(posts); page.locator(".room.collapsed .rpow").first.click(); page.wait_for_timeout(300)
+        check(len(posts) == n + 1, "a folded room's power button still works without opening it")
+        page.click("#compactBtn"); page.wait_for_timeout(200)
+        check(page.locator(".room.collapsed").count() == 0 and page.evaluate("cfg.panelCompact") is False, "EXPAND opens everything again")
         # routine with a sound: plays here, Stand Down appears, stops it and restores
         page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
         check(posts[-1] == {"scene": "script.rip_and_tear"} and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs and its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
@@ -170,7 +186,7 @@ try:
         # ---- House Lights: a fresh phone set up from the ?lights=1 link with the lights-only code
         ctx2 = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
         p2 = ctx2.new_page(); p2.set_default_timeout(8000)
-        hits = []; lposts = []
+        hits = []; lposts = []; lstate = {"restore": False}
         def handle2(route):
             req = route.request; path = req.url.replace(WORKER, "").split("?")[0]; hits.append(req.method + " " + path)
             if req.headers.get("x-access-code") != "lights-abc123":
@@ -179,7 +195,7 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "version": "2.4", "role": "lights", "home": True, "logs": True}))
             if path == "/home":
                 if req.post_data: lposts.append(json.loads(req.post_data))
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": False,
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": lstate["restore"], "activeScene": None,
                     "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
             if path == "/media" and req.method == "GET":
                 return route.fulfill(status=200, body=(ROOT / "tests" / "routine.mp3").read_bytes(), content_type="audio/mpeg")
@@ -202,16 +218,19 @@ window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;""")
         check(vis == 4 and p2.locator("#cfgWorker").is_visible() and p2.locator("#cfgCode").is_visible() and not p2.locator("#cfgVoice").is_visible(), "settings show only the uplink, code, test and room rows (%s visible)" % vis)
         p2.screenshot(path=str(SHOTS / "24-lights-setup.png"))
         p2.fill("#cfgWorker", WORKER); p2.fill("#cfgCode", "lights-abc123"); p2.click("#closeSettings"); p2.wait_for_timeout(1500)
-        check(p2.locator("#home").is_visible() and p2.locator(".tile").count() == len(LIGHTS), "House Lights opens straight to the panel")
+        n_outlets = len([l for l in LIGHTS if l["id"].startswith("switch.") and ("outlet" in l["name"].lower() or "light" not in l["name"].lower())])
+        check(p2.locator("#home").is_visible() and p2.locator(".tile").count() == len(LIGHTS) - n_outlets, "House Lights opens straight to the panel, without the outlets")
+        check(p2.locator(".room h4", has_text="Outlets").count() == 0, "no Outlets card in House Lights")
         check(not p2.locator("#talk").is_visible() and not p2.locator("#robot").is_visible() and not p2.locator("#panelBtn").is_visible(), "no TARS, no mic, no panel switch")
         check(p2.text_content("#brandName") == "HOUSE LIGHTS" and "lights=1" not in p2.url, "header says House Lights")
         p2.screenshot(path=str(SHOTS / "25-lights-phone.png"), full_page=True)
         p2.locator(".tile[data-id='light.movie_ambient']").click(); p2.wait_for_timeout(400)
         check(lposts and lposts[-1] == {"ids": ["light.movie_ambient"], "on": True}, "House Lights switches a light")
-        p2.locator(".scene-btn", has_text="Rip and Tear").click(); p2.wait_for_timeout(1200)
-        check(lposts[-1] == {"scene": "script.rip_and_tear"} and p2.evaluate("routineSound.for") == "script.rip_and_tear", "routine and its song play in House Lights")
+        check(p2.locator(".scene-btn", has_text="Rip and Tear").count() == 0 and p2.locator(".scene-btn", has_text="It's Showtime").count() == 1, "Rip and Tear hidden in House Lights; regular scenes stay")
+        lstate["restore"] = True; p2.evaluate("refreshHome()"); p2.wait_for_timeout(500)
         p2.click("#standBtn"); p2.wait_for_timeout(500)
-        check(lposts[-1] == {"scene": "script.stand_down"}, "Stand Down from House Lights")
+        check(lposts[-1] == {"scene": "script.stand_down"}, "Stand Down still shows in House Lights when Mat ran Rip and Tear")
+        lstate["restore"] = False; p2.evaluate("refreshHome()"); p2.wait_for_timeout(500)
         # House Lights voice commands (her own mic button, no TARS)
         check(p2.locator("#lightsMic").is_visible(), "House Lights has a SPEAK button")
         P = lambda s: p2.evaluate("t => { const c = parseLightCommand(t); return c.body ? c.body : c.scene ? {scene: c.scene.id} : c.undo ? {undo: true} : {error: c.error}; }", s)
@@ -223,25 +242,25 @@ window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;""")
             ("set the mac monitor light to 40%", {"ids": ["light.mac_monitor"], "on": True, "brightness": 40}),
             ("make the mac monitor light warm", {"ids": ["light.mac_monitor"], "on": True, "kelvin": 2700}),
             ("it's showtime", {"scene": "scene.its_showtime"}), ("showtime", {"scene": "scene.its_showtime"}),
-            ("rip and tear", {"scene": "script.rip_and_tear"}), ("undo", {"undo": True}),
+            ("undo", {"undo": True}),
         ]
         wrong = [(s, P(s), w) for s, w in cases if P(s) != w]
         check(not wrong, "voice commands understood: %s" % wrong)
         allc = P("turn all the lights off")
         check(allc.get("on") is False and "switch.studio_daw_outlet" not in allc["ids"] and "switch.basement_arcade" not in allc["ids"] and "light.mac_monitor" in allc["ids"], "'all the lights off' skips outlets")
-        check("screen" in P("turn off the DAW outlet").get("error", ""), "risky outlets refused by voice")
-        check("offline" in P("turn on the back deck light").get("error", ""), "offline bulb reported")
+        check("error" in P("turn off the DAW outlet") and "error" in P("rip and tear"), "outlets and Rip and Tear aren't reachable by voice in House Lights")
+        check("wall switch" in P("turn on the back deck light").get("error", ""), "offline bulb: asks about the wall switch")
         check("which light" in P("make it brighter").get("error", "").lower(), "no light named: asks which")
         n = len(lposts); p2.click("#lightsMic"); p2.wait_for_timeout(100)
         check(p2.evaluate("document.getElementById('lightsMic').classList.contains('on')"), "mic button shows it's listening")
         p2.evaluate("const r = window.__recs[window.__recs.length - 1]; r.say('turn off the movie room'); r.stop();"); p2.wait_for_timeout(800)
-        check(lposts[n:] and lposts[-1] == {"ids": ["light.movie_ceiling", "light.lower_movie_screen", "light.movie_ambient"], "on": False} and "MOVIE ROOM OFF" in p2.text_content("#homeStat"), "spoken command runs and is confirmed on screen")
+        check(lposts[n:] and lposts[-1] == {"ids": ["light.movie_ceiling", "light.lower_movie_screen", "light.movie_ambient"], "on": False} and "MOVIE ROOM OFF" in p2.text_content("#homeStat"), "spoken command runs and is confirmed on screen: %s / %s" % (lposts[-1] if lposts else None, p2.text_content("#homeStat")))
         bad = [h for h in hits if not any(h.endswith(x) for x in (" /ping", " /home", " /media", " /log"))]
         check(not bad, "House Lights never calls TARS routes, weather or voice: %s" % bad)
         p2.reload(); p2.wait_for_timeout(300)
         check(p2.title() == "House Lights" and p2.text_content("#bootHint") == "TAP TO START", "remembered as House Lights next time")
         p2.click("#boot"); p2.wait_for_timeout(1200)
-        check(p2.locator(".tile").count() == len(LIGHTS) and not p2.evaluate("document.getElementById('settings').open"), "next start goes straight to the lights")
+        check(p2.locator(".tile").count() == len(LIGHTS) - n_outlets and not p2.evaluate("document.getElementById('settings').open"), "next start goes straight to the lights")
         p2.set_viewport_size({"width": 1280, "height": 800}); p2.wait_for_timeout(400)
         hb = p2.locator("#home").bounding_box()
         check(hb["x"] < 40 and hb["width"] > 1150, "tablet: lights use the full width (%s)" % hb)

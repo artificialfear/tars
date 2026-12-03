@@ -105,6 +105,12 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.15 (2026-12-03): panel polish (worker v2.8)
+- Active scene: the HA template now returns each scene's `at` (its state = last activation time) and each script's last_triggered. listHome() returns `activeScene` = the latest one (not internal), unless KV "lights:handAt" (written by setLights for anything but {scene}) is later, or it's over 12 h old. (scene.create scenes like tars_undo report "unknown", so they can't be used for this.) Page: homeCache.activeScene via setHomeLights' 5th argument; panel.scene() sets it, setLocal() clears it; `.scene-btn.active`.
+- Compact: `#compactBtn` toggles cfg.panelCompact; roomCard() folds non-featured rooms (`.foldable.collapsed`), panel.peek holds rooms opened this session; the room power button works while folded.
+- Offline `light.*` tiles say "WALL SWITCH OFF?" (switches keep "OFFLINE").
+- House Lights hides the Outlets card and hiddenInLights() scenes (any with a song, or named Rip and Tear); parseLightCommand() skips them too. panel.note keeps a voice reply in #homeStat for 5 s.
+
 ## v2.14 (2026-12-03): House Lights voice commands
 - `#lightsMic` (shown in lights-only mode when the browser has SpeechRecognition) → lightsMic.start() → runLightCommand(text) → parseLightCommand(): undo; a scene by name (nameHit: whole name = 3, all significant words = 2/1); otherwise targets = named lights (name or shortName), else rooms, else "all" (non-outlets), then off / percent / brighter-dimmer / color word / white word / on. Risky outlets and offline bulbs are refused with a message. Feedback goes to #homeStat and speechSynthesis. Uses panel.send, runRoutine, undoLights. Tests in panel_test (House Lights section, fake SpeechRecognition).
 - iPhone: Safari has webkitSpeechRecognition, but it may not work from a Home Screen app. If the SPEAK button is missing or silent on Emily's iPhone, that's why.

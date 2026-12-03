@@ -5,7 +5,7 @@ let fail = 0;
 const check = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail++; };
 
 // --- fake KV
-let kvBusy = 0; let gmailScope = false; const gmailCalls = [];   // >0: the next memory writes are refused as too fast, like real KV
+let kvBusy = 0; let showtimeAt = "unknown"; let gmailScope = false; const gmailCalls = [];   // >0: the next memory writes are refused as too fast, like real KV
 const store = new Map();
 const meta = new Map();
 const KV = {
@@ -205,7 +205,7 @@ env.HA = { async fetch(url, opts) {
   haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
-  if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime" }, ...haExtraScenes] }));
+  if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
@@ -222,6 +222,19 @@ haExtraScenes = [{ id: "scene.tars_undo", name: "tars_undo" }, { id: "scene.rip_
 r = await call("/home");
 check(r.j.scenes.length === 1 && r.j.restorePending === true, "internal scenes hidden; restorePending while a routine's restore scene exists");
 haExtraScenes = [];
+// active scene: the last one run, unless a light was changed by hand since (tars_undo re-taken)
+store.delete("lights:handAt"); showtimeAt = "unknown";
+r = await call("/home"); check(r.j.activeScene === null, "no active scene when none has run");
+showtimeAt = new Date(Date.now() - 60000).toISOString(); haExtraScenes = [{ id: "scene.tars_undo", name: "tars_undo", at: "unknown" }];
+r = await call("/home"); check(r.j.activeScene === "scene.its_showtime", "the scene run last is active");
+r = await call("/home", { ids: ["light.back_deck_light"], on: true });
+r = await call("/home"); check(r.j.activeScene === null, "changing a light by hand after it clears the active scene");
+showtimeAt = new Date(Date.now() + 1000).toISOString();
+r = await call("/home", { scene: "scene.its_showtime" }); r = await call("/home");
+check(r.j.activeScene === "scene.its_showtime" && Number(store.get("lights:handAt")) < Date.parse(showtimeAt), "running a scene doesn't count as a hand change");
+showtimeAt = new Date(Date.now() - 13 * 3600 * 1000).toISOString(); store.delete("lights:handAt");
+r = await call("/home"); check(r.j.activeScene === null, "a scene run more than 12 hours ago isn't highlighted");
+haExtraScenes = []; showtimeAt = "unknown";
 check(/area_name/.test(haCalls[0].body.template) && haCalls[0].url === "http://homeassistant/api/template", "one template call through the binding");
 haCalls.length = 0;
 r = await call("/home", { ids: ["light.lower_movie_screen_lights", "switch.lamp_plug", "bad id; rm"], on: true, brightness: 140, color: "Warm Red!" });
