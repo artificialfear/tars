@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.0 — 2026-12-02
+- **Panel mode** for a wall tablet (made for the Galaxy tablet in the movie room): TARS on one side, the house on the other. Big scene buttons, a card per room (your room first and full width) with on/off switches, brightness sliders, colors and warm/cool white, and ALL ON / ALL OFF per room. Outlets sit in their own card and stay out of ALL ON / ALL OFF; computer and audio outlets need a second tap to turn off. The screen stays on, dims to a clock after a few idle minutes, and a tap wakes it. Turn it on in Settings ("Panel mode on this device") or open the app with ?panel=1.
+
 ## v2.2.0 — 2026-12-02 (worker v2.2)
 - **Lights:** TARS can switch your lights through Home Assistant: one light, a whole room, or everything; brightness, colors, and warm or cool white where a light supports it. "What's on?" works too. Light changes happen right away, no confirm card. New lights added in Home Assistant show up automatically.
 - **Scenes:** scenes built in Home Assistant (like "It's Showtime") run when you say their name.
