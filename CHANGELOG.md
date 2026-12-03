@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.8.0 — 2026-12-03
+- **TARS's stance:** all four slabs now hang from one top line, and the outer two splay out a little at the feet like the film model standing, instead of floating at odd heights.
+- **Metal finish:** brushed steel with a bright curved highlight, fine grain, soft cloudy reflections and a diagonal sheen, cut into blocks by seams, with ribbed bands near the head and foot and a tile grid on the outer slabs.
+- **Two blank screens** low on the center slabs (dark glass, nothing shown), like the reference.
+
 ## v2.7.1 — 2026-12-03
 - Light panel and House Lights: scene buttons in a set order: It's Showtime, Movie Over, Basement Default, Late Night Vinyl, Rip and Tear. New scenes go after them, A to Z.
 
