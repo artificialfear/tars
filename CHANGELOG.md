@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.6.1 — 2026-12-02
+- Light panel: wider tiles in the smaller room cards (three across instead of four), so names like "Batman Bookshelf" aren't cut short.
+
 ## v2.6.0 — 2026-12-02 (worker v2.3)
 - **New light panel look**, more compact and easier to read across the room:
   - Each light is one tile. Tap it to switch it on or off; drag sideways across it to dim (the fill is the brightness, tinted with the color the light is showing now). Arrow keys dim too.
