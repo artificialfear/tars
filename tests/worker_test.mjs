@@ -155,5 +155,43 @@ calls.length = 0;
 await worker.scheduled({}, env, ctx); await settle();
 check(calls.filter((c) => c.url.startsWith("https://push.example") && true).length === 0, "cron doesn't repeat the same day");
 
+// --- Home Assistant lights through the VPC binding
+r = await call("/home");
+check(r.status === 400 && /isn't connected/.test(r.j.error), "lights refused until Home Assistant is connected");
+const haCalls = [];
+let haState = [
+  { id: "light.back_deck_light", name: "Back Deck Light", area: "Back Deck", state: "off", bri: null, modes: ["brightness"] },
+  { id: "light.lower_movie_screen_lights", name: "Lower Movie Screen Lights", area: "Movie Room", state: "on", bri: 128, modes: ["hs", "color_temp"] },
+  { id: "switch.lamp_plug", name: "Lamp Plug", area: "Living Room", state: "on", bri: null, modes: [] },
+  { id: "light.old_bulb", name: "Old Bulb", area: "", state: "unavailable", bri: null, modes: ["onoff"] },
+];
+env.HA_TOKEN = "tok";
+env.HA = { async fetch(url, opts) {
+  haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
+  if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
+  if (url.endsWith("/api/template")) return new Response(JSON.stringify(haState));
+  if (url.includes("/api/services/")) return new Response("[]");
+  return new Response("nope", { status: 404 });
+} };
+r = await call("/ping"); check(r.j.home === true, "ping reports light control");
+r = await call("/home");
+check(r.j.ok && r.j.lights.length === 3 && !r.j.lights.some((l) => l.id === "light.old_bulb"), "lights listed, offline bulb with no room dropped");
+const strip = r.j.lights.find((l) => l.id === "light.lower_movie_screen_lights");
+check(strip.on && strip.brightness === 50 && strip.color && strip.temp && strip.area === "Movie Room", "strip: on, 50%, color + white temp, room");
+check(/area_name/.test(haCalls[0].body.template) && haCalls[0].url === "http://homeassistant/api/template", "one template call through the binding");
+haCalls.length = 0;
+r = await call("/home", { ids: ["light.lower_movie_screen_lights", "switch.lamp_plug", "bad id; rm"], on: true, brightness: 140, color: "Warm Red!" });
+const lOn = haCalls.find((c) => c.url.endsWith("/services/light/turn_on")), sOn = haCalls.find((c) => c.url.endsWith("/services/switch/turn_on"));
+check(r.j.ok && lOn && lOn.body.brightness_pct === 100 && lOn.body.color_name === "warmred" && lOn.body.entity_id.length === 1, "light on: brightness clamped, color cleaned, bad id ignored");
+check(sOn && sOn.body.entity_id[0] === "switch.lamp_plug" && !("brightness_pct" in sOn.body), "plug switched by the switch service");
+haCalls.length = 0;
+r = await call("/home", { ids: ["light.back_deck_light"], on: false, brightness: 40 });
+const lOff = haCalls.find((c) => c.url.endsWith("/services/light/turn_off"));
+check(lOff && !("brightness_pct" in lOff.body), "turning off sends no brightness");
+env.HA_TOKEN = "wrong";
+r = await call("/home");
+check(r.status === 502 && /rejected the access token/.test(r.j.error), "bad token reported plainly");
+env.HA_TOKEN = "tok";
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

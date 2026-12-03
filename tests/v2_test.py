@@ -40,7 +40,7 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({
                     "ok": True, "claude": True, "fish": True, "calendar": True, "calendarWrite": True, "caching": True,
                     "model": "claude-haiku-5-5", "fishModel": "s2.1-pro", "voiceStyle": "steady-1",
-                    "memory": True, "logs": True, "live": True, "push": False, "vapidPublicKey": "",
+                    "memory": True, "logs": True, "live": True, "push": False, "vapidPublicKey": "", "home": True,
                     "calendars": [{"key": "mine", "label": "Mine"}, {"key": "family", "label": "Family"}]}))
             if path == "/tts":
                 state["tts"].append(body["text"]); return route.fulfill(status=200, body=TONE, content_type="audio/mpeg")
@@ -65,6 +65,11 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"briefing": {"enabled": True, "time": "06:15", "days": [1, 2, 3, 4, 5]}, "evening": {"enabled": False, "time": "20:00", "days": [0, 1, 2, 3, 4]}, "anthropic": None}))
             if path == "/briefing":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"text": "Good morning. Fifty-five and clear. Dentist at three.", "kind": "morning", "at": datetime.datetime.now().isoformat()}))
+            if path == "/home":
+                if body: state["posts"].append((path, body))
+                lights = [{"id": "light.back_deck_light", "name": "Back Deck Light", "area": "Back Deck", "on": False, "offline": False, "brightness": None, "dims": True, "color": False, "temp": False},
+                          {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True}]
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights}))
             if path == "/chat":
                 state["chat"].append(body)
                 return route.fulfill(status=200, body=sse(state["replies"].pop(0)), content_type="text/event-stream")
@@ -119,6 +124,20 @@ try:
         check("Mat's dentist is Dr. Patel" in state["chat"][-1]["messages"][-1]["content"][0]["text"], "next status includes the new memory")
         sp = state["chat"][-1]["system"][0]["text"]
         check("<remember>" in sp and '<change ref="e3"' in sp and 'calendar="family"' in sp, "prompt explains memory, changes, family calendar")
+
+        # 1b. lights
+        check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0, "status lists lights by room with ids")
+        check('<lights ref="l1 l4" power="off"/>' in sp, "prompt explains the lights tag")
+        state["replies"].append(['<lights ref="l2" power="on" brightness="30" color="blue"/>', "Movie room's blue."])
+        page.fill("#typeInput", "make the movie room blue at 30"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(hm and hm[-1] == {"ids": ["light.lower_movie_screen_lights"], "on": True, "brightness": 30, "color": "blue"}, "lights tag sent to the uplink: %s" % (hm[-1] if hm else None))
+        logtxt = page.text_content("#log")
+        check("Lights on: Lower Movie Screen Lights at 30%, blue" in logtxt and "<lights" not in logtxt, "lights change logged, tag hidden")
+        state["replies"].append(['<lights ref="l1, l2" power="off"/>', "Lights out."])
+        page.fill("#typeInput", "all lights off"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(hm[-1] == {"ids": ["light.back_deck_light", "light.lower_movie_screen_lights"], "on": False}, "several lights switched off in one call")
 
         # 2. change + cancel + family add cards
         state["replies"].append(['<change ref="e1" start="%sT16:00"/>' % d(1), "Moving the dentist to four. Confirm on screen."])

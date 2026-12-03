@@ -1,0 +1,75 @@
+// Home Assistant (lights) through Workers VPC.
+// env.HA is a VPC Service binding: requests go through the "tars-home" Cloudflare Tunnel to the
+// Home Assistant VM on Mat's home network, and nowhere else. env.HA_TOKEN is a long-lived access
+// token Mat created in Home Assistant (Profile > Security).
+
+// One template call returns every light (and plug/switch that runs a lamp) with its room.
+// Switches are only included when Home Assistant calls them outlets or plain switches and they
+// have a room, so settings toggles like "child lock" stay out.
+const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
+{%- for s in states.light -%}
+{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.brightness, "modes": s.attributes.supported_color_modes or []}] -%}
+{%- endfor -%}
+{%- for s in states.switch -%}
+{%- if (s.attributes.device_class | default("outlet", true)) in ["outlet", "switch"] and area_name(s.entity_id) and not s.entity_id.startswith("switch.cloudflared") -%}
+{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": none, "modes": []}] -%}
+{%- endif -%}
+{%- endfor -%}
+{{ ns.o | tojson }}`;
+
+export const homeReady = (env) => !!(env.HA && env.HA_TOKEN);
+
+async function ha(env, path, body) {
+  const r = await env.HA.fetch("http://homeassistant/api" + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + env.HA_TOKEN, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
+  });
+  if (r.status === 401) throw new Error("Home Assistant rejected the access token.");
+  if (!r.ok) throw new Error("Home Assistant answered " + r.status + ": " + (await r.text()).slice(0, 160));
+  return r;
+}
+
+export async function listLights(env) {
+  const r = await ha(env, "/template", { template: TEMPLATE });
+  const raw = JSON.parse(await r.text());
+  return raw
+    .filter((x) => x.state !== "unavailable" || x.area)
+    .map((x) => ({
+      id: x.id,
+      name: x.name,
+      area: x.area,
+      on: x.state === "on",
+      offline: x.state === "unavailable" || x.state === "unknown",
+      brightness: typeof x.bri === "number" ? Math.round((x.bri / 255) * 100) : null,
+      dims: x.id.startsWith("light.") && !(x.modes.length === 1 && x.modes[0] === "onoff"),
+      color: x.modes.some((m) => ["hs", "rgb", "rgbw", "rgbww", "xy"].includes(m)),
+      temp: x.modes.includes("color_temp"),
+    }))
+    .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
+}
+
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+// body: { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
+export async function setLights(env, body) {
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^(light|switch)\.[a-z0-9_]+$/.test(id));
+  if (!ids.length) throw new Error("No lights named.");
+  const lights = ids.filter((id) => id.startsWith("light."));
+  const switches = ids.filter((id) => id.startsWith("switch."));
+  const on = body.on !== false;
+  const jobs = [];
+  if (lights.length) {
+    const data = { entity_id: lights };
+    if (on) {
+      if (Number.isFinite(Number(body.brightness)) && body.brightness !== "") data.brightness_pct = clamp(Math.round(Number(body.brightness)), 1, 100);
+      if (body.color) data.color_name = String(body.color).toLowerCase().replace(/[^a-z]/g, "");
+      else if (Number.isFinite(Number(body.kelvin)) && body.kelvin !== "") data.color_temp_kelvin = clamp(Math.round(Number(body.kelvin)), 2000, 6500);
+    }
+    jobs.push(ha(env, "/services/light/" + (on ? "turn_on" : "turn_off"), data));
+  }
+  if (switches.length) jobs.push(ha(env, "/services/switch/" + (on ? "turn_on" : "turn_off"), { entity_id: switches }));
+  await Promise.all(jobs);
+  return { ok: true, count: ids.length };
+}
