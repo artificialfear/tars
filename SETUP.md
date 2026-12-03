@@ -105,6 +105,16 @@ Each device needs the URL and code entered once; they're saved in that browser o
 
 ---
 
+## Optional: Gmail (read-only)
+
+Lets TARS search and read your personal Gmail. He can't send, delete or change anything.
+
+1. **Google Cloud console** → the project TARS's calendar uses → **APIs & Services → Library** → search **Gmail API** → **Enable**.
+2. **APIs & Services → OAuth consent screen → Data access** (or **Scopes**) → **Add or remove scopes** → tick `.../auth/gmail.readonly` → **Update** → **Save**.
+3. Open `https://tars-uplink.mathew-t-graham.workers.dev/google/connect?code=YOUR_ACCESS_CODE`, sign in with your personal Google account, and allow **both** Calendar and **Read your email**. Google may warn that the app isn't verified; it's your own app, so choose **Advanced → Go to TARS**.
+4. Copy the token it shows. In Cloudflare → **tars-uplink** → Settings → Variables and Secrets, **edit** `GOOGLE_REFRESH_TOKEN` and paste the new token. Save.
+5. Reload TARS. Ask him "Did I get any email from Amazon this week?"
+
 ## Optional: House Lights (lights only, for other people's devices)
 
 House Lights is the light panel on its own, for Emily's phone or a wall tablet. It can't talk to TARS or see your calendar, memory or credit.

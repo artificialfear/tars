@@ -5,7 +5,7 @@ let fail = 0;
 const check = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail++; };
 
 // --- fake KV
-let kvBusy = 0;   // >0: the next memory writes are refused as too fast, like real KV
+let kvBusy = 0; let gmailScope = false; const gmailCalls = [];   // >0: the next memory writes are refused as too fast, like real KV
 const store = new Map();
 const meta = new Map();
 const KV = {
@@ -31,7 +31,21 @@ const d = (n) => { const x = new Date(today + "T00:00:00Z"); x.setUTCDate(x.getU
 const sse = (evts) => evts.map((e) => "data: " + JSON.stringify(e) + "\n\n").join("");
 globalThis.fetch = async (url, opts = {}) => {
   url = String(url); calls.push({ url, opts });
-  if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }));
+  if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600, scope: gmailScope ? "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly" : "https://www.googleapis.com/auth/calendar.events" }));
+  if (url.includes("gmail.googleapis.com")) {
+    gmailCalls.push({ url, method: (opts.method || "GET") });
+    const u = new URL(url);
+    if (u.pathname.endsWith("/messages")) return new Response(JSON.stringify({ messages: u.searchParams.get("q").includes("nothing") ? undefined : [{ id: "abc12345" }, { id: "def67890" }] }));
+    const id = u.pathname.split("/").pop();
+    const hdr = [{ name: "From", value: "Amazon <ship@amazon.com>" }, { name: "Subject", value: id === "abc12345" ? "Your package has shipped" : "Order confirmed" }, { name: "Date", value: "Wed, 2 Dec 2026 10:00:00 -0500" }, { name: "To", value: "mat@example.com" }];
+    if (u.searchParams.get("format") === "full") {
+      const enc = (t) => btoa(unescape(encodeURIComponent(t))).replace(/\+/g, "-").replace(/\//g, "_");
+      return new Response(JSON.stringify({ id, snippet: "s", payload: { mimeType: "multipart/alternative", headers: hdr, parts: [
+        { mimeType: "text/plain", body: { data: enc("Hi Mat — your order arrives Friday. Track it: https://www.amazon.com/gp/your-account/order-details?orderID=123456789012345678901234567890") } },
+        { mimeType: "text/html", body: { data: enc("<p>html</p>") } }] } }));
+    }
+    return new Response(JSON.stringify({ id, snippet: "Arriving Friday &amp; on time", labelIds: id === "abc12345" ? ["UNREAD"] : [], payload: { headers: hdr } }));
+  }
   if (url.includes("googleapis.com/calendar")) {
     if (opts.method === "PATCH") return new Response(JSON.stringify({ id: "ev1", htmlLink: "L" }));
     if (opts.method === "DELETE") return new Response(null, { status: 204 });
@@ -112,6 +126,19 @@ kvBusy = 1; r = await call("/memory", { action: "add", text: "Mat's car is a 201
 check(r.j.ok && r.j.items.some((m) => m.text.includes("Corolla")) && kvBusy === 0, "memory save refused once for speed is retried, not lost");
 r = await call("/memory", { action: "delete", id: r.j.items[0].id });
 await call("/memory", { action: "add", text: "Coffee: black, no sugar." });
+
+// Gmail (read-only)
+r = await call("/ping"); check(r.j.gmail === false, "Gmail off until the sign-in includes it");
+r = await call("/gmail/search", { q: "from:amazon" }); check(r.status === 502 || r.status === 200, "search without the permission doesn't crash");
+gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r2";   // Mat reconnects Google with Gmail allowed
+r = await call("/ping"); check(r.j.gmail === true, "/ping reports Gmail once the sign-in has gmail.readonly");
+r = await call("/gmail/search", { q: "from:amazon newer_than:7d", n: 5 });
+check(r.j.results.length === 2 && r.j.results[0].subject === "Your package has shipped" && r.j.results[0].unread && r.j.results[0].snippet === "Arriving Friday & on time" && r.j.results[0].from.includes("Amazon"), "search returns sender, subject, date, snippet, unread");
+r = await call("/gmail/search", { q: "nothing here" }); check(r.j.results.length === 0, "no matches is an empty list");
+r = await call("/gmail/read", { id: "abc12345" });
+check(r.j.subject === "Your package has shipped" && r.j.body.startsWith("Hi Mat — your order arrives Friday") && r.j.body.includes("[link]") && !r.j.body.includes("orderID"), "read returns the plain-text body, long links shortened");
+r = await call("/gmail/read", { id: "../../etc" }); check(r.status === 502 && /isn't valid/.test(r.j.error), "bad message ids refused");
+check(gmailCalls.every((c) => c.method === "GET") && gmailCalls.every((c) => !/send|trash|modify|delete|drafts/.test(c.url)), "the worker only ever reads Gmail");
 
 // chat metering + cut-off log
 r = await call("/chat", { system: [{ type: "text", text: "sys" }], messages: [{ role: "user", content: "hi" }], search: true });
