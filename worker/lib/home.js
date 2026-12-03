@@ -20,6 +20,9 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- for s in states.scene -%}
 {%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name}] -%}
 {%- endfor -%}
+{%- for s in states.script -%}
+{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name}] -%}
+{%- endfor -%}
 {{ {"lights": ns.o, "scenes": sc.o} | tojson }}`;
 
 export const homeReady = (env) => !!(env.HA && env.HA_TOKEN);
@@ -36,7 +39,7 @@ async function ha(env, path, body) {
   return r;
 }
 
-// Lights plus scenes (saved "routines" built in Home Assistant: Settings > Automations & scenes > Scenes).
+// Lights plus scenes and scripts (routines built in Home Assistant: Settings > Automations & scenes).
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
   const raw = JSON.parse(await r.text());
@@ -64,8 +67,9 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export async function setLights(env, body) {
   if (body.scene) {
     const id = String(body.scene);
-    if (!/^scene\.[a-z0-9_]+$/.test(id)) throw new Error("Bad scene id.");
-    await ha(env, "/services/scene/turn_on", { entity_id: id });
+    const m = /^(scene|script)\.[a-z0-9_]+$/.exec(id);
+    if (!m) throw new Error("Bad scene id.");
+    await ha(env, "/services/" + m[1] + "/turn_on", { entity_id: id });
     return { ok: true, scene: id };
   }
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^(light|switch)\.[a-z0-9_]+$/.test(id));

@@ -27,7 +27,7 @@ try:
     with sync_playwright() as p:
         b = p.chromium.launch(channel="chromium", args=["--autoplay-policy=no-user-gesture-required"])
         page = b.new_page(viewport={"width": 1280, "height": 800}, has_touch=True); page.set_default_timeout(8000)
-        posts = []
+        posts = []; media_hits = []
         def handle(route):
             req = route.request; path = req.url.replace(WORKER, "").split("?")[0]
             body = json.loads(req.post_data) if req.post_data else {}
@@ -35,7 +35,11 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "claude": True, "fish": True, "model": "m", "home": True, "memory": False, "live": False, "calendars": []}))
             if path == "/home":
                 if body: posts.append(body)
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}]}))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}],
+                    "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
+            if path == "/media":
+                media_hits.append(req.url)
+                return route.fulfill(status=200, body=(ROOT / "tests" / "routine.mp3").read_bytes(), content_type="audio/mpeg")
             if path in ("/calendar", "/usage", "/settings", "/briefing", "/memory", "/log"):
                 return route.fulfill(status=200, content_type="application/json", body='{"configured":false,"items":[],"events":[],"warnings":[]}')
             if path == "/tts":
@@ -87,6 +91,17 @@ try:
         # scene
         page.locator(".scene-btn", has_text="It's Showtime").click(); page.wait_for_timeout(400)
         check(posts[-1] == {"scene": "scene.its_showtime"}, "scene button runs the scene")
+        # routine with a sound: plays here, Stand Down stops it and restores
+        page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
+        check(posts[-1] == {"scene": "script.rip_and_tear"} and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs and its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
+        check("♪" in page.locator(".scene-btn", has_text="Rip and Tear").inner_text(), "routine with a song marked ♪")
+        page.locator(".scene-btn", has_text="Stand Down").click(); page.wait_for_timeout(600)
+        check(posts[-1] == {"scene": "script.stand_down"} and page.evaluate("routineSound.for") == "", "Stand Down stops the song and restores")
+        page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(900)
+        n_hits = len(media_hits)
+        page.evaluate("routineSound.el.dispatchEvent(new Event('ended'))"); page.wait_for_timeout(600)
+        check(posts[-1] == {"scene": "script.stand_down"}, "song ending runs Stand Down")
+        check(len(media_hits) == n_hits, "song downloaded once, then reused")
         # idle dim + wake
         page.evaluate("panel.idleTimer && clearTimeout(panel.idleTimer); cfg.panelDim = 0.001; panel.poke()"); page.wait_for_timeout(300)
         check(page.evaluate("document.body.classList.contains('idle')"), "dims after idle")

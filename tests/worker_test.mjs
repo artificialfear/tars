@@ -6,10 +6,13 @@ const check = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail
 
 // --- fake KV
 const store = new Map();
+const meta = new Map();
 const KV = {
   async get(k, type) { const v = store.get(k); return v === undefined ? null : type === "json" ? JSON.parse(v) : v; },
-  async put(k, v) { store.set(k, v); },
-  async list({ prefix, limit }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((name) => ({ name })) }; },
+  async getWithMetadata(k) { return { value: store.has(k) ? store.get(k) : null, metadata: meta.get(k) || null }; },
+  async put(k, v, o) { store.set(k, v); if (o && o.metadata) meta.set(k, o.metadata); },
+  async delete(k) { store.delete(k); meta.delete(k); },
+  async list({ prefix, limit }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((name) => ({ name, metadata: meta.get(name) })) }; },
 };
 const env = {
   ACCESS_CODE: "c", ANTHROPIC_API_KEY: "a", FISH_API_KEY: "f", KV,
@@ -189,6 +192,23 @@ r = await call("/home", { ids: ["light.back_deck_light"], on: false, brightness:
 const lOff = haCalls.find((c) => c.url.endsWith("/services/light/turn_off"));
 check(lOff && !("brightness_pct" in lOff.body), "turning off sends no brightness");
 check(r.j.scenes && r.j.scenes[0].name === "It's Showtime", "scenes listed");
+// routine sounds
+const raw = (path, init) => worker.fetch(new Request("https://w" + path, { ...init, headers: { "X-Access-Code": "c", ...(init.headers || {}) } }), env, ctx);
+let m = await raw("/media?for=script.rip_and_tear", { method: "POST", headers: { "Content-Type": "audio/mpeg", "X-File-Name": encodeURIComponent("Doom.mp3") }, body: new Uint8Array([1, 2, 3, 4]) });
+let mj = await m.json();
+check(m.status === 200 && mj.items[0].for === "script.rip_and_tear" && mj.items[0].size === 4 && mj.items[0].name === "Doom.mp3", "sound uploaded with name and size");
+m = await raw("/media?for=script.rip_and_tear", { method: "GET" });
+check(m.status === 200 && m.headers.get("Content-Type") === "audio/mpeg" && (await m.arrayBuffer()).byteLength === 4, "sound downloads back");
+m = await raw("/media?for=script.rip_and_tear", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "x" });
+check(m.status === 400, "non-audio upload refused");
+m = await raw("/media?for=../x", { method: "GET" }); check(m.status === 400, "bad routine id refused");
+r = await call("/home"); check(r.j.media && r.j.media.length === 1, "lights list says which routines have sounds");
+m = await raw("/media?for=script.rip_and_tear&delete=1", { method: "POST" }); mj = await m.json();
+check(mj.items.length === 0, "sound removed");
+m = await worker.fetch(new Request("https://w/media?for=script.rip_and_tear"), env, ctx); check(m.status === 401, "sound needs the access code");
+haCalls.length = 0;
+r = await call("/home", { scene: "script.rip_and_tear" });
+check(haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.entity_id === "script.rip_and_tear"), "scripts run through the script service");
 haCalls.length = 0;
 r = await call("/home", { scene: "scene.its_showtime" });
 check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.its_showtime"), "scene activated");

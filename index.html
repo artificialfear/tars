@@ -516,6 +516,12 @@
       <div class="note">Light controls beside TARS: a card per room with switches, sliders and colors, plus scene buttons. On a wall tablet it keeps the screen on and dims to a clock when idle. The 💡 button at the top switches it on and off.</div>
     </div>
     <div class="row"><button class="btn primary" id="panelOpen">OPEN LIGHT PANEL</button></div>
+    <div class="field" style="margin-top:12px">
+      <label>ROUTINE SOUNDS</label>
+      <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). It plays on whichever device starts the routine; when it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
+      <ul class="memlist" id="soundList"></ul>
+      <input type="file" id="soundFile" accept="audio/*" hidden>
+    </div>
     <label class="check" style="margin-top:8px"><input type="checkbox" id="cfgPanel"> Panel mode on this device (stays on next time)</label>
     <div class="row"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
     <hr>
@@ -561,7 +567,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.3.2";
+const VERSION = "2.4.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1042,6 +1048,7 @@ function speakClips(text) {
 /* ---------------- display ---------------- */
 function setMode(m, sub) {
   mode = m;
+  if (typeof routineSound !== "undefined") routineSound.duck(m !== "standby");
   const labels = { standby: "STANDBY", listening: "LISTEN", thinking: "THINK", speaking: "SPEAK" };
   $("status").textContent = labels[m] || m;
   if (sub !== undefined) $("sub").textContent = sub || " ";
@@ -1287,7 +1294,7 @@ async function refreshCalendar() {
   } catch (e) { console.warn("Calendar failed:", e); }
 }
 /* ---------------- home: lights through Home Assistant ---------------- */
-const homeCache = { at: 0, lights: [], scenes: [], text: "" };
+const homeCache = { at: 0, lights: [], scenes: [], media: [], text: "" };
 let homeRefs = {};       // l1, l2… → light entity id, s1, s2… → scene entity id, from the latest status
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 function isOutlet(l) { return l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name)); }
@@ -1308,13 +1315,18 @@ function homeText() {
   let t = "Mat's lights (through Home Assistant), by room:";
   for (const [area, items] of byArea) t += "\n" + area + ":\n" + items.join("\n");
   if (homeCache.scenes.length) {
-    t += "\nScenes (saved setups Mat built in Home Assistant):";
-    homeCache.scenes.forEach((sc, i) => { homeRefs["s" + (i + 1)] = sc.id; t += `\n- [s${i + 1}] ${sc.name}`; });
+    t += "\nScenes and routines (saved setups Mat built in Home Assistant):";
+    homeCache.scenes.forEach((sc, i) => {
+      homeRefs["s" + (i + 1)] = sc.id;
+      t += `\n- [s${i + 1}] ${sc.name}${hasSound(sc.id) ? " (plays a song on this device)" : ""}${/stand ?down/i.test(sc.name) ? " (puts the lights back after a routine)" : ""}`;
+    });
   }
   return t;
 }
-function setHomeLights(lights, scenes) {
-  homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; homeCache.at = Date.now(); homeCache.text = homeText();
+const hasSound = (id) => homeCache.media.some((m) => m.for === id);
+function setHomeLights(lights, scenes, media) {
+  homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; if (media) homeCache.media = media;
+  homeCache.at = Date.now(); homeCache.text = homeText();
   homeCache.error = ""; if (typeof panel !== "undefined") panel.render();
 }
 async function refreshHome() {
@@ -1322,9 +1334,59 @@ async function refreshHome() {
   try {
     const r = await api("/home"); const j = await r.json();
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    setHomeLights(j.lights, j.scenes);
+    setHomeLights(j.lights, j.scenes, j.media);
   } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); if (typeof panel !== "undefined") panel.render(); }
 }
+/* Scenes and scripts. A routine with a sound plays it on this device; when the song ends (or Stand
+   Down runs) the lights go back via the "Stand Down" script, if there is one. */
+async function runRoutine(sc, fromSoundEnd = false) {
+  const standDown = /stand ?down/i.test(sc.name);
+  if (standDown && !fromSoundEnd) routineSound.stop();
+  try {
+    const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    setHomeLights(j.lights, j.scenes); logSys((sc.id.startsWith("script.") ? "Routine: " : "Scene: ") + sc.name);
+    if (hasSound(sc.id)) routineSound.play(sc);
+    else if (!standDown) routineSound.stop();
+    setTimeout(() => refreshHome(), 1500);
+    return true;
+  } catch (e) { logSys((sc.id.startsWith("script.") ? "Routine" : "Scene") + " didn't run (" + sc.name + "): " + e.message); reportProblem("home", e.message); homeCache.at = 0; return false; }
+}
+const routineSound = {
+  el: null, for: "", ducked: false, urls: {},
+  async url(id) {
+    if (this.urls[id]) return this.urls[id];
+    const m = homeCache.media.find((x) => x.for === id) || {};
+    const key = new Request(location.origin + "/tars-media/" + id + "?v=" + (m.size || 0) + "-" + (m.at || ""));
+    let blob = null;
+    try { const c = await caches.open("tars-media"); const hit = await c.match(key); if (hit) blob = await hit.blob(); } catch {}
+    if (!blob) {
+      const r = await api("/media?for=" + encodeURIComponent(id));
+      if (!r.ok) throw new Error("couldn't download the sound (HTTP " + r.status + ")");
+      blob = await r.blob();
+      try { const c = await caches.open("tars-media"); for (const k of await c.keys()) if (k.url.includes("/tars-media/" + id + "?")) await c.delete(k); await c.put(key, new Response(blob)); } catch {}
+    }
+    return (this.urls[id] = URL.createObjectURL(blob));
+  },
+  async play(sc) {
+    this.stop();
+    try {
+      const src = await this.url(sc.id);
+      const el = new Audio(src); this.el = el; this.for = sc.id;
+      el.volume = mode === "standby" ? 1 : 0.15;
+      el.onended = () => { if (this.el !== el) return; this.el = null; this.for = ""; this.render();
+        const sd = homeCache.scenes.find((x) => /stand ?down/i.test(x.name)); if (sd) runRoutine(sd, true); };
+      await el.play();
+      logSys("Playing the " + sc.name + " sound. Say \"stand down\" or tap STAND DOWN to stop.");
+    } catch (e) { this.el = null; logSys("Couldn't play the " + sc.name + " sound: " + e.message); reportProblem("routine-sound", e.message); }
+    this.render();
+  },
+  stop() { if (this.el) { const el = this.el; this.el = null; this.for = ""; try { el.pause(); } catch {} } this.render(); },
+  duck(on) { if (this.el) this.el.volume = on ? 0.15 : 1; },
+  render() { if (typeof panel !== "undefined") panel.render(); },
+};
+
 let homeChain = Promise.resolve();
 function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
 async function homeTagNow(a) {
@@ -1333,12 +1395,7 @@ async function homeTagNow(a) {
     const id = homeRefs[String(a.scene).toLowerCase()];
     const sc = homeCache.scenes.find((x) => x.id === id);
     if (!id || !sc) { logSys("Couldn't tell which scene to run (" + a.scene + ")."); return; }
-    try {
-      const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: id }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-      setHomeLights(j.lights, j.scenes); logSys("Scene: " + sc.name);
-    } catch (e) { logSys("Scene didn't run (" + sc.name + "): " + e.message); reportProblem("home", e.message); homeCache.at = 0; }
+    await runRoutine(sc);
     return;
   }
   const ids = String(a.ref || "").split(/[\s,]+/).map((r) => homeRefs[r.toLowerCase()]).filter(Boolean);
@@ -1405,7 +1462,7 @@ ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat aske
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
-${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes in the status ([s1] and so on) are saved setups like "It's Showtime": when Mat says a scene's name or clearly asks for it, output <scene ref="s1"/> and confirm in a few words. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
+${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes and routines in the status ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when Mat says one's name or clearly asks for it, output <scene ref="s1"/>. If it plays a song, reply with at most three or four words so you don't talk over the music. "Stand down" (or "stop the music", "lights back to normal") means the Stand Down routine, which stops the song and puts the lights back. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
@@ -1862,6 +1919,7 @@ function openSettings() {
   $("cfgPanelRoom").value = cfg.panelRoom;
   if (!$("settings").open) $("settings").showModal();
   loadServerPanels();
+  renderSounds(); if (feat.home) refreshHome().then(renderSounds);
 }
 function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
@@ -1898,6 +1956,47 @@ $("clearCache").onclick = async () => {
   if ("caches" in window) await caches.delete(CACHE_NAME);
   store.set("cacheVoice", ""); $("cacheOut").textContent = "Cleared.";
 };
+
+/* ---------------- settings: routine sounds ---------------- */
+let soundTarget = "";
+function renderSounds() {
+  const ul = $("soundList"); if (!ul) return; ul.innerHTML = "";
+  const scripts = homeCache.scenes.filter((x) => x.id.startsWith("script.") && !/stand ?down/i.test(x.name));
+  if (!feat.home || !scripts.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = feat.home ? "No routines yet. Make a script in Home Assistant (Settings → Automations & scenes → Scripts)." : "Light control isn't connected."; ul.appendChild(li); return; }
+  for (const sc of scripts) {
+    const m = homeCache.media.find((x) => x.for === sc.id);
+    const li = document.createElement("li");
+    const t = document.createElement("span"); t.textContent = sc.name + " — " + (m ? (m.name || "sound") + " (" + (m.size / 1048576).toFixed(1) + " MB)" : "no sound");
+    const box = document.createElement("span"); box.style.display = "flex"; box.style.gap = "6px";
+    const up = document.createElement("button"); up.textContent = m ? "REPLACE" : "ADD SOUND";
+    up.onclick = () => { soundTarget = sc.id; $("soundFile").value = ""; $("soundFile").click(); };
+    box.appendChild(up);
+    if (m) {
+      const test = document.createElement("button"); test.textContent = routineSound.for === sc.id ? "STOP" : "PLAY";
+      test.onclick = () => { if (routineSound.for === sc.id) routineSound.stop(); else { const el = routineSound; el.play(sc).then(renderSounds); } renderSounds(); };
+      const del = document.createElement("button"); del.textContent = "REMOVE";
+      del.onclick = async () => { if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "SURE?"; return; }
+        const r = await api("/media?for=" + encodeURIComponent(sc.id) + "&delete=1", { method: "POST" }); const j = await r.json().catch(() => ({}));
+        if (r.ok) { homeCache.media = j.items || []; delete routineSound.urls[sc.id]; renderSounds(); } };
+      box.append(test, del);
+    }
+    li.append(t, box); ul.appendChild(li);
+  }
+}
+$("soundFile").addEventListener("change", async () => {
+  const f = $("soundFile").files[0]; if (!f || !soundTarget) return;
+  const ul = $("soundList");
+  if (f.size > 20 * 1048576) { logSys("That file is over 20 MB."); return; }
+  ul.insertAdjacentHTML("afterbegin", '<li class="empty">Uploading ' + f.name.replace(/[<&]/g, "") + '…</li>');
+  try {
+    const r = await api("/media?for=" + encodeURIComponent(soundTarget), { method: "POST", body: f, headers: { "Content-Type": f.type || "audio/mpeg", "X-File-Name": encodeURIComponent(f.name) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    homeCache.media = j.items || []; delete routineSound.urls[soundTarget];
+    homeCache.text = homeText(); lastSent.lights = undefined;
+  } catch (e) { logSys("Sound upload failed: " + e.message); }
+  renderSounds();
+});
 
 /* ---------------- settings: notifications, memory, credits, problem log ---------------- */
 const b64uBytes = (s) => { const t = s.replace(/-/g, "+").replace(/_/g, "/"); return Uint8Array.from(atob(t + "===".slice((t.length + 3) % 4)), (c) => c.charCodeAt(0)); };
@@ -2096,11 +2195,8 @@ const panel = {
   },
   async scene(sc, btn) {
     btn.classList.add("busy");
-    try {
-      const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
-      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-      setHomeLights(j.lights, j.scenes); logSys("Scene: " + sc.name);
-    } catch (e) { $("homeStat").textContent = "SCENE FAILED: " + e.message.toUpperCase(); reportProblem("home", "panel scene: " + e.message); }
+    const ok = await runRoutine(sc);
+    if (!ok) $("homeStat").textContent = "COULDN'T RUN " + sc.name.toUpperCase();
     btn.classList.remove("busy");
   },
   lightRow(l) {
@@ -2149,7 +2245,8 @@ const panel = {
     stat.textContent = homeCache.error ? "HOUSE LINK FLAKY: " + homeCache.error.toUpperCase() : onCount + " OF " + lights.length + " LIGHTS ON";
     scenes.innerHTML = "";
     for (const sc of homeCache.scenes) {
-      const b = document.createElement("button"); b.type = "button"; b.className = "scene-btn"; b.textContent = sc.name;
+      const b = document.createElement("button"); b.type = "button"; b.className = "scene-btn" + (routineSound.for === sc.id ? " busy" : "");
+      b.textContent = (hasSound(sc.id) ? "♪ " : "") + sc.name;
       b.onclick = () => this.scene(sc, b); scenes.appendChild(b);
     }
     const areas = [...new Set(lights.map((l) => l.area || "Other"))]
