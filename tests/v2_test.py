@@ -187,6 +187,20 @@ try:
         check(any(pth == "/log" and "live-voice" in bd.get("kind", "") for (pth, bd) in state["posts"]), "stream failure reported to the problem log")
         state["ws_mode"] = "ok"
 
+        # 3b. voice goes out through the media player (car audio / Bluetooth), only while he's busy
+        route = page.evaluate("({ mode: voiceRoute.mode, src: !!document.getElementById('voiceOut').srcObject })")
+        check(route["mode"] == "media" and route["src"], "voice routed through the media player: %s" % route)
+        page.wait_for_timeout(2200)
+        check(page.evaluate("document.getElementById('voiceOut').paused"), "media player stops after he's done (doesn't hold up other audio)")
+        state["replies"].append(["Route check. ", "Still talking here."])
+        page.fill("#typeInput", "route"); page.press("#typeInput", "Enter")
+        page.wait_for_function("mode === 'speaking'", timeout=9000)
+        check(not page.evaluate("document.getElementById('voiceOut').paused"), "media player plays while he talks")
+        page.wait_for_function("mode === 'standby'", timeout=15000); page.wait_for_timeout(2000)
+        check(page.evaluate("document.getElementById('voiceOut').paused"), "and stops again after")
+        page.evaluate("navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
+        check(page.evaluate("ctx.state") == "running", "audio engine still running after an output change")
+
         # 4. settings panels
         page.click("#settingsBtn"); page.wait_for_timeout(800)
         check("Fish Audio credit: $0.80" in page.inner_text("#usageOut") and "57 replies" in page.inner_text("#usageOut"), "credits panel shows usage")
@@ -198,6 +212,12 @@ try:
         sets = [b for (pth, b) in state["posts"] if pth == "/settings" and b]
         check(sets and sets[-1]["briefing"]["days"] == [0, 1, 2, 3, 4, 5, 6], "schedule change saved")
         check(page.is_disabled("#pushBtn"), "push button disabled when the uplink has no notifications")
+        page.click("#soundTest"); page.wait_for_timeout(2600)
+        check("media player route" in page.inner_text("#soundOut"), "TEST SOUND plays both beeps: " + page.inner_text("#soundOut"))
+        page.uncheck("#cfgMediaRoute"); page.wait_for_timeout(200)
+        check(page.evaluate("voiceRoute.mode") == "direct" and page.evaluate("cfg.mediaRoute") is False, "setting off: voice goes straight out")
+        page.check("#cfgMediaRoute"); page.wait_for_timeout(200)
+        check(page.evaluate("voiceRoute.mode") == "media", "setting back on: media player route")
         page.screenshot(path=str(SHOTS / "11-v2-settings.png"), full_page=True)
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()

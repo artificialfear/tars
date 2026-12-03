@@ -491,6 +491,7 @@
 <body>
 
 <canvas id="space" aria-hidden="true"></canvas>
+<audio id="voiceOut" playsinline preload="none" aria-hidden="true" style="display:none"></audio>
 <div class="boot" id="boot">
   <div>
     <div class="big" id="bootName">TARS</div>
@@ -610,6 +611,8 @@
     <div class="row lo"><button class="btn primary" id="testBtn">TEST UPLINK</button><span class="progress" id="testOut"></span></div>
     <hr>
     <label class="check"><input type="checkbox" id="cfgVoiceOn"> Speak replies out loud</label>
+    <label class="check"><input type="checkbox" id="cfgMediaRoute"> Play his voice through the phone's media player (works with car audio and Bluetooth speakers)</label>
+    <div class="row"><button class="btn" id="soundTest" type="button">TEST SOUND</button><span class="progress" id="soundOut">Plays two beeps: a plain one, then one through TARS's voice path.</span></div>
     <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
     <div class="dial"><label for="cfgFilterAmt">Filter amount</label><input type="range" id="cfgFilterAmt" min="0" max="100" step="5"><output id="out-filter"></output></div>
     <label class="check"><input type="checkbox" id="cfgFillers"> "Stand by" lines when a reply is slow</label>
@@ -672,7 +675,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.8.0";
+const VERSION = "2.9.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -684,7 +687,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
+  voiceOn: true, mediaRoute: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
   panel: false, panelRoom: "Movie Room", panelDim: 5,
 }, store.get("cfg", {}));
 // ?panel=1 in the address turns panel mode on for this device (handy for a home-screen shortcut).
@@ -914,8 +917,87 @@ function initAudio() {
   // fxIn -> hp -> peak -> lp -> (dry + comb wet) -> comp -> analyser -> out
   fxIn.connect(hp); hp.connect(peak); peak.connect(lp);
   lp.connect(dry); lp.connect(combDelay); combDelay.connect(combFb); combFb.connect(combDelay); combDelay.connect(wet);
-  dry.connect(comp); wet.connect(comp); comp.connect(analyser); analyser.connect(ctx.destination);
+  dry.connect(comp); wet.connect(comp); comp.connect(analyser);
+  voiceRoute.setup();
+  ctx.onstatechange = () => { if (ctx.state !== "running" && ctx.state !== "closed" && !document.hidden) ctx.resume().catch(() => {}); };
   applyFilter();
+}
+/* Where his voice comes out. Chrome's audio engine plays straight to the speaker it found when TARS
+   powered on, and car audio (Android Auto) and Bluetooth speakers can miss it. So by default the engine's
+   output feeds a normal <audio> element, which plays like YouTube does: it follows the phone's current
+   output and takes audio focus. The element only plays while TARS is thinking or talking, so it
+   doesn't hold up your music the rest of the time. Turn cfg.mediaRoute off to go straight out. */
+const voiceRoute = {
+  el: null, dest: null, mode: "direct", relT: null,
+  setup() {
+    if (!ctx) return;
+    try { analyser.disconnect(); } catch {}
+    this.el = this.el || $("voiceOut");
+    if (cfg.mediaRoute && typeof ctx.createMediaStreamDestination === "function") {
+      if (!this.dest) { this.dest = ctx.createMediaStreamDestination(); this.el.srcObject = this.dest.stream; }
+      analyser.connect(this.dest); this.mode = "media";
+      if (mode === "speaking" || mode === "thinking") this.hold();
+    } else {
+      analyser.connect(ctx.destination); this.mode = "direct"; this.el.pause();
+    }
+  },
+  // Start (or keep) the media player before sound starts, so the first word isn't clipped.
+  async hold() {
+    if (!ctx) return;
+    clearTimeout(this.relT);
+    if (ctx.state !== "running") { try { await ctx.resume(); } catch {} }
+    if (this.mode !== "media" || !this.el.paused) return;
+    try {
+      await this.el.play();
+      if ("mediaSession" in navigator && !(typeof routineSound !== "undefined" && routineSound.for)) {
+        try { navigator.mediaSession.metadata = new MediaMetadata({ title: isLightsOnly() ? "House Lights" : "TARS", artist: "Voice" }); } catch {}
+      }
+    } catch (e) {
+      reportProblem("audio", "media player route failed: " + e.message);
+      try { analyser.disconnect(); } catch {}
+      analyser.connect(ctx.destination); this.mode = "direct";     // fall back so he still talks
+    }
+  },
+  release(delay = 1500) {
+    clearTimeout(this.relT);
+    if (this.mode !== "media") return;
+    this.relT = setTimeout(() => { if (mode !== "speaking" && mode !== "thinking") this.el.pause(); }, delay);
+  },
+  // A speaker or the car connected or dropped: wake the engine and restart the player on the new output.
+  rewire() {
+    if (!ctx) return;
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
+    if (this.mode === "media" && !this.el.paused) { this.el.pause(); this.el.play().catch(() => {}); }
+  },
+};
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => voiceRoute.rewire());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) voiceRoute.rewire(); });
+
+// TEST SOUND: beep 1 plays as a plain media file, beep 2 through his voice path. Hearing only the
+// first means his voice path is the problem on this output.
+function beepWav(freq, secs) {
+  const rate = 22050, n = Math.floor(rate * secs), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const env = Math.min(1, i / 400, (n - i) / 400); v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * freq * i / rate) * 0.5 * env * 32767, true); }
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+async function soundTest() {
+  const out = $("soundOut");
+  out.textContent = "Beep 1: plain media…";
+  try { const a = new Audio(beepWav(660, 0.45)); await a.play(); await new Promise((r) => (a.onended = r)); }
+  catch (e) { out.textContent = "Beep 1 couldn't play: " + e.message; return; }
+  await new Promise((r) => setTimeout(r, 400));
+  initAudio(); await voiceRoute.hold();
+  out.textContent = "Beep 2: TARS's voice path…";
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880;
+  g.gain.setValueAtTime(0, ctx.currentTime); g.gain.linearRampToValueAtTime(0.35, ctx.currentTime + 0.02);
+  g.gain.setValueAtTime(0.35, ctx.currentTime + 0.4); g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.45);
+  o.connect(g); g.connect(analyser); o.start(); o.stop(ctx.currentTime + 0.46);
+  await new Promise((r) => setTimeout(r, 600)); voiceRoute.release(200);
+  out.textContent = "Done (" + (voiceRoute.mode === "media" ? "media player" : "direct") + " route, engine " + ctx.state + "). Heard both? He'll be heard. Only the first? Tell Claude.";
 }
 function applyFilter() {
   if (!ctx) return;
@@ -1020,6 +1102,8 @@ async function playNext() {
   try { audio = await ctx.decodeAudioData(buf.slice(0)); } catch { return playNext(); }
   if (item.gen !== speechGen) return playNext();
   setMode("speaking", item.text);
+  await voiceRoute.hold();
+  if (item.gen !== speechGen) return playNext();
   const src = ctx.createBufferSource(); src.buffer = audio;
   const lvl = ctx.createGain(); lvl.gain.value = levelFor(audio);   // every clip at the same loudness
   src.connect(lvl); lvl.connect(fxIn);
@@ -1160,6 +1244,7 @@ function speakClips(text) {
 /* ---------------- display ---------------- */
 function setMode(m, sub) {
   mode = m;
+  if (typeof voiceRoute !== "undefined" && ctx) { if (m === "speaking" || m === "thinking") voiceRoute.hold(); else voiceRoute.release(m === "listening" ? 0 : 1500); }
   if (typeof routineSound !== "undefined") routineSound.duck(m !== "standby");
   const labels = { standby: "STANDBY", listening: "LISTEN", thinking: "THINK", speaking: "SPEAK" };
   $("status").textContent = labels[m] || m;
@@ -2035,6 +2120,7 @@ $("typeForm").addEventListener("submit", (e) => {
 /* ---------------- settings dialog ---------------- */
 function openSettings() {
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
+  $("cfgMediaRoute").checked = cfg.mediaRoute !== false;
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
@@ -2052,6 +2138,8 @@ function openSettings() {
 function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
+  const routeWas = cfg.mediaRoute; cfg.mediaRoute = $("cfgMediaRoute").checked;
+  if (routeWas !== cfg.mediaRoute && ctx) voiceRoute.setup();
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;
   cfg.search = $("cfgSearch").checked; cfg.liveVoice = $("cfgLive").checked; cfg.autoMemory = $("cfgAutoMem").checked;
   if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
@@ -2073,7 +2161,7 @@ $("settings").addEventListener("close", async () => {
     buildCache(true);
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem", "cfgPanel", "cfgPanelRoom", "cfgPanelDim"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgMediaRoute", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem", "cfgPanel", "cfgPanelRoom", "cfgPanelDim"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
@@ -2534,6 +2622,7 @@ $("panelOpen").onclick = () => { setPanel(true); $("settings").close(); };
 // Any touch keeps the panel awake; a tap on the dark cover only wakes it.
 document.addEventListener("pointerdown", () => { if (cfg.panel && !document.body.classList.contains("idle")) panel.poke(); }, true);
 $("undoBtn").onclick = async () => { $("undoBtn").disabled = true; const ok = await undoLights(); if (!ok) $("homeStat").textContent = "NOTHING TO UNDO"; $("undoBtn").disabled = false; };
+$("soundTest").onclick = () => soundTest();
 $("standBtn").onclick = async () => { const sd = homeCache.scenes.find(isStandDown); if (!sd) return; $("standBtn").disabled = true; await runRoutine(sd); $("standBtn").disabled = false; };
 $("idleCover").addEventListener("click", (e) => { e.stopPropagation(); panel.wake(); });
 document.addEventListener("visibilitychange", () => { if (cfg.panel && !document.hidden) { panel.keepAwake(); refreshHome(); } });

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.0 — 2026-12-03
+- **Car audio and Bluetooth:** TARS's voice now plays through the phone's media player, the same way YouTube does, so it should follow Android Auto and Bluetooth speakers instead of staying on the speaker that was active when he powered on. The player only runs while he's thinking or talking, so it doesn't hold up your music the rest of the time.
+- If a speaker or the car connects or drops while TARS is open, his audio re-attaches to the new output.
+- **TEST SOUND** in settings plays two beeps: a plain one, then one through TARS's voice path. If you hear only the first, his voice path is what's failing on that output.
+- New setting: "Play his voice through the phone's media player" (on by default). Turn it off to go back to the old direct output.
+
 ## v2.8.0 — 2026-12-03
 - **TARS's stance:** all four slabs now hang from one top line, and the outer two splay out a little at the feet like the film model standing, instead of floating at odd heights.
 - **Metal finish:** brushed steel with a bright curved highlight, fine grain, soft cloudy reflections and a diagonal sheen, cut into blocks by seams, with ribbed bands near the head and foot and a tile grid on the outer slabs.
