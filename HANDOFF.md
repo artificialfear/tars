@@ -205,3 +205,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - script.stand_down: turns off the chaos script and sets Godzilla effect none before restoring.
 - scene.late_night_vinyl: couch lights = candlelight at 26 brightness. scene.intermission: ceiling = breathe at 90.
 - Stremio playback is invisible to Cast (Movie Room TV stays "idle"); Auto Intermission needs the Android Debug Bridge integration test first.
+- Android Debug Bridge: media_player.movie_room_movie_room_adb ("Movie Room ADB") reports playing/paused. Stremio hands playback to Just Player (app_id com.brouken.player).
+- automation.auto_intermission: playing → paused for 5 s, Stremio/Just Player, not during Rip and Tear → scene.intermission (3 s fade).
+- automation.auto_showtime: → playing for 2 s, same conditions → scene.it_s_showtime (3 s fade).
+- Note: HA also has media_player.4k_streamer and media_player.theater_room (Cast, both off); the live 4K Streamer is media_player.movie_room_tv.
