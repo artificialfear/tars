@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.15.2 — 2026-12-03
+- **Fixed: with the wake word on, the TALK button stopped working on Android.** Android won't open a second mic session until the first has fully closed, and the wake listener was still holding the mic when TALK tried to open its own. TALK now waits for it to let go (it shows LISTEN right away), and the wake listener waits too.
+- The wake listener now starts 2 seconds after TARS stops talking, once his voice playback has released the audio, so it isn't starting while the phone is still in playback mode.
+
 ## v2.15.1 — 2026-12-03
 - Wake word troubleshooting: under the "Wake word" setting, a status line now shows whether it's listening, waiting (and why), how many times it has started, the last thing it heard, and any error. Errors (never what it heard) also go to the problem log.
 - If the phone refuses to open the mic without a tap, the setting no longer turns itself off; the status line says so instead.

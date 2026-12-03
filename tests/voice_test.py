@@ -19,12 +19,18 @@ def sse(text):
 # A fake SpeechRecognition: each start() registers an instance the test can drive.
 FAKE_SR = """
 window.__recs = [];
+window.__strictMic = false;   // true = like Android: a second session can't start until the first has fully ended
 class FakeSR {
   constructor() { this.continuous = false; this.interimResults = false; this.started = false; this.ended = false; window.__recs.push(this); }
-  start() { this.started = true; }
+  start() {
+    if (window.__strictMic && window.__recs.some((r) => r !== this && r.started && !r.ended)) {
+      const e = new Error("recognition has already started"); e.name = "InvalidStateError"; throw e;
+    }
+    this.started = true;
+  }
   stop() { this._end(); }
   abort() { this.aborted = true; this._end(); }
-  _end() { if (this.ended) return; this.ended = true; setTimeout(() => this.onend && this.onend(), 0); }
+  _end() { if (this.ending || this.ended) return; this.ending = true; setTimeout(() => { this.ended = true; this.onend && this.onend(); }, window.__strictMic ? 250 : 0); }
   say(text, final = true) {
     const r = [{ transcript: text }]; r.isFinal = final;
     this.onresult && this.onresult({ resultIndex: 0, results: [r] });
@@ -110,7 +116,7 @@ try:
         page.evaluate(f"{last}.say('turn on the deck lights'); {last}.stop()")
         page.wait_for_function("mode === 'listening'", timeout=15000)
         check("turn on the deck lights" in lastUser(), "the question after the wake word is asked")
-        page.evaluate(f"{last}.stop()"); page.wait_for_timeout(1500)
+        page.evaluate(f"{last}.stop()"); page.wait_for_timeout(2600)
         check(page.evaluate("!!wake.r") and page.evaluate("mode") == "standby", "when the conversation ends, it listens for the wake word again")
         state["replies"].append("Sixty degrees.")
         page.evaluate(f"{last}.say('hey tars what is the temperature', true)")
@@ -120,10 +126,18 @@ try:
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(200)
         check(not page.evaluate("!!wake.r"), "wake word stops when the page is hidden")
-        page.evaluate("Object.defineProperty(document, 'hidden', {value: false, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(1200)
+        page.evaluate("Object.defineProperty(document, 'hidden', {value: false, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))"); page.wait_for_timeout(2400)
         check(page.evaluate("!!wake.r"), "and comes back when it's visible again")
         page.evaluate(f"{last}.onerror && {last}.onerror({{error: 'not-allowed'}})"); page.wait_for_timeout(200)
         check("blocked" in page.text_content("#wakeStat") and page.evaluate("cfg.wake") is True, "a blocked mic is explained, and the setting stays on")
+        # Android: tapping TALK while the wake listener holds the mic must still work
+        page.evaluate("window.__strictMic = true; convo.end(); stopSpeaking(); setMode('standby'); wake.fails = 0; wake.resume(0)"); page.wait_for_timeout(300)
+        check(page.evaluate("!!wake.r"), "wake listener running before the tap")
+        n = recs(); page.click("#talk"); page.wait_for_timeout(600)
+        check(page.evaluate("mode") == "listening" and page.evaluate(f"{last}.started && !{last}.ended && !{last}.continuous"), "TALK works while the wake word is on (waits for the wake listener to let go)")
+        page.evaluate(f"{last}.stop()"); page.wait_for_timeout(3200)
+        check(page.evaluate("!!wake.r") and page.evaluate(f"{last}.started"), "wake listener comes back after, without a clash")
+        page.evaluate("window.__strictMic = false")
         page.click("#settingsBtn"); page.uncheck("#cfgWake"); page.click("#closeSettings"); page.wait_for_timeout(500)
         check(not page.evaluate("!!wake.r") and not page.evaluate("cfg.wake"), "turning it off in settings stops it")
         check(not errors, "no page errors " + "; ".join(errors))

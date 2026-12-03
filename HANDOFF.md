@@ -105,6 +105,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.15.2 (2026-12-03): wake word vs. TALK on Android
+- Mat's report: after the greeting the talk button "activates" (wake ring), nothing is picked up, and TALK then does nothing. Cause: startListening() aborted the wake recognizer and started its own at once; Android refuses a new session until the old one's onend. Now wake.pause() returns a promise that settles on the aborted recognizer's onend (or 1 s), kept in wake.closing; startListening() and wake.begin() wait for it; an InvalidStateError on start retries in 800 ms. wake.resume() default delay is 2000 ms (after voiceRoute releases the media player at 1.5 s). voice_test's fake mic has a strict mode (window.__strictMic) that refuses overlapping sessions and releases after 250 ms, like Android.
+
 ## v2.15.1 (2026-12-03): wake word diagnostics
 - Mat reports the wake word never worked on his Android phone (setting on, screen on). wake.status() fills `#wakeStat` (state, why not, starts, last heard, last error); wake.report() sends error codes to the problem log (kind "wake", with the phone's user-agent platform), once per code. not-allowed no longer switches cfg.wake off. Next step: read his status line / /logs and fix the real cause.
 
