@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.14.0 — 2026-12-03
+- **House Lights voice commands:** a SPEAK button at the top of House Lights. Tap it and say things like "turn off the movie room", "couch lights blue", "dim the ceiling to 30", "make the floor lamp warm", "it's showtime" or "undo". It answers on screen and out loud in the phone's own voice. No TARS and no API cost; it runs on the phone.
+- It won't switch the computer or audio outlets by voice (those still need a tap on screen), and it says so if a bulb is offline or it didn't catch which light you meant.
+- Google Cloud: the Gmail API is now enabled for TARS's project. Gmail still needs your one-time reconnect (SETUP.md).
+
 ## v2.13.1 — 2026-12-03
 - TARS now recognizes his name when your phone hears it as **Taurus**, **cars** or **Charles** (on top of tires, stars, tours…), including after "hey" for the wake word. "Cars" and "Charles" only count when you're clearly talking to him ("Charles, turn on the lights"), so "Cars are expensive" or "Charles is coming over" stay as they are.
 

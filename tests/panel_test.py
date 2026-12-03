@@ -185,6 +185,11 @@ try:
                 return route.fulfill(status=200, body=(ROOT / "tests" / "routine.mp3").read_bytes(), content_type="audio/mpeg")
             if path == "/log": return route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
             route.fulfill(status=403, content_type="application/json", body='{"error":"This code only controls the lights."}')
+        p2.add_init_script("""
+window.__recs = [];
+class FakeSR { constructor() { window.__recs.push(this); } start() {} stop() { setTimeout(() => this.onend && this.onend(), 0); } abort() { this.stop(); }
+  say(text) { const r = [{ transcript: text }]; r.isFinal = true; this.onresult && this.onresult({ resultIndex: 0, results: [r] }); } }
+window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;""")
         p2.route(WORKER + "/**", handle2)
         p2.route("https://api.open-meteo.com/**", lambda r: (hits.append("weather"), r.fulfill(status=503, body="")))
         err2 = []; p2.on("pageerror", lambda e: err2.append(str(e)))
@@ -207,6 +212,30 @@ try:
         check(lposts[-1] == {"scene": "script.rip_and_tear"} and p2.evaluate("routineSound.for") == "script.rip_and_tear", "routine and its song play in House Lights")
         p2.click("#standBtn"); p2.wait_for_timeout(500)
         check(lposts[-1] == {"scene": "script.stand_down"}, "Stand Down from House Lights")
+        # House Lights voice commands (her own mic button, no TARS)
+        check(p2.locator("#lightsMic").is_visible(), "House Lights has a SPEAK button")
+        P = lambda s: p2.evaluate("t => { const c = parseLightCommand(t); return c.body ? c.body : c.scene ? {scene: c.scene.id} : c.undo ? {undo: true} : {error: c.error}; }", s)
+        cases = [
+            ("turn off the movie room", {"ids": ["light.movie_ceiling", "light.lower_movie_screen", "light.movie_ambient"], "on": False}),
+            ("Turn on the basement corner lamp", {"ids": ["light.basement_corner"], "on": True}),
+            ("corner lamp blue", {"ids": ["light.basement_corner"], "on": True, "color": "blue"}),
+            ("dim the ceiling to 30", {"ids": ["light.movie_ceiling"], "on": True, "brightness": 30}),
+            ("set the mac monitor light to 40%", {"ids": ["light.mac_monitor"], "on": True, "brightness": 40}),
+            ("make the mac monitor light warm", {"ids": ["light.mac_monitor"], "on": True, "kelvin": 2700}),
+            ("it's showtime", {"scene": "scene.its_showtime"}), ("showtime", {"scene": "scene.its_showtime"}),
+            ("rip and tear", {"scene": "script.rip_and_tear"}), ("undo", {"undo": True}),
+        ]
+        wrong = [(s, P(s), w) for s, w in cases if P(s) != w]
+        check(not wrong, "voice commands understood: %s" % wrong)
+        allc = P("turn all the lights off")
+        check(allc.get("on") is False and "switch.studio_daw_outlet" not in allc["ids"] and "switch.basement_arcade" not in allc["ids"] and "light.mac_monitor" in allc["ids"], "'all the lights off' skips outlets")
+        check("screen" in P("turn off the DAW outlet").get("error", ""), "risky outlets refused by voice")
+        check("offline" in P("turn on the back deck light").get("error", ""), "offline bulb reported")
+        check("which light" in P("make it brighter").get("error", "").lower(), "no light named: asks which")
+        n = len(lposts); p2.click("#lightsMic"); p2.wait_for_timeout(100)
+        check(p2.evaluate("document.getElementById('lightsMic').classList.contains('on')"), "mic button shows it's listening")
+        p2.evaluate("const r = window.__recs[window.__recs.length - 1]; r.say('turn off the movie room'); r.stop();"); p2.wait_for_timeout(800)
+        check(lposts[n:] and lposts[-1] == {"ids": ["light.movie_ceiling", "light.lower_movie_screen", "light.movie_ambient"], "on": False} and "MOVIE ROOM OFF" in p2.text_content("#homeStat"), "spoken command runs and is confirmed on screen")
         bad = [h for h in hits if not any(h.endswith(x) for x in (" /ping", " /home", " /media", " /log"))]
         check(not bad, "House Lights never calls TARS routes, weather or voice: %s" % bad)
         p2.reload(); p2.wait_for_timeout(300)

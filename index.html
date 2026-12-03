@@ -385,6 +385,9 @@
   .hbtn.stand { border-color: var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent);
     animation: standpulse 2.4s ease-in-out infinite; }
   .hbtn.stand[hidden] { display: none; }
+  .hbtn.mic { display: none; }
+  html.lights-only .hbtn.mic.ready { display: inline-flex; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); color: var(--accent); }
+  .hbtn.mic.on { background: var(--accent); color: #111; animation: standpulse 1.2s ease-in-out infinite; }
   @keyframes standpulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 16%, transparent); } }
 
   /* Scenes and routines: the big, warm buttons. */
@@ -575,6 +578,7 @@
 
   <section class="home" id="home" aria-label="House controls">
     <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span>
+      <button class="hbtn mic" id="lightsMic" type="button" aria-label="Say a light command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>SPEAK</button>
       <button class="hbtn stand" id="standBtn" type="button" hidden aria-label="Stand down: put the lights back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>STAND DOWN</button>
       <button class="hbtn" id="undoBtn" type="button" aria-label="Undo the last light change"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>UNDO</button></div>
     <div class="scenes" id="scenes"></div>
@@ -692,7 +696,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.13.1";
+const VERSION = "2.14.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2837,6 +2841,106 @@ const panel = {
     rooms.appendChild(cols);
   },
 };
+/* ---------------- House Lights voice: plain light commands, no TARS, no API cost ---------------- */
+// "Turn off the kitchen", "basement couch lights blue", "dim the ceiling to 30", "it's showtime", "undo".
+const COLOR_WORDS = { red: "red", orange: "orange", yellow: "yellow", gold: "yellow", green: "green", cyan: "cyan", teal: "cyan", aqua: "cyan",
+  blue: "blue", navy: "blue", purple: "purple", violet: "purple", magenta: "magenta", pink: "magenta" };
+const WHITE_WORDS = { warm: 2700, "warm white": 2700, "soft white": 2700, white: 4000, "cool white": 5000, cool: 5000, daylight: 6500, "day light": 6500 };
+const normCmd = (t) => " " + String(t).toLowerCase().replace(/[’']/g, "").replace(/good night/g, "goodnight").replace(/%/g, " percent ")
+  .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+const FILLER = new Set(["the", "a", "an", "and", "its", "it", "is", "of", "to", "lights", "light", "lamp", "lamps"]);
+function nameHit(text, name) {
+  const n = normCmd(name).trim();
+  if (n.length >= 3 && text.includes(" " + n + " ")) return 3;                      // whole name said
+  const sig = n.split(" ").filter((w) => !FILLER.has(w));
+  if (sig.length && sig.every((w) => text.includes(" " + w + " "))) return sig.length >= 2 ? 2 : 1;
+  return 0;
+}
+function parseLightCommand(raw) {
+  const t = normCmd(raw);
+  const lights = homeCache.lights, scenes = homeCache.scenes;
+  if (/ (undo|go back|put (it|them) back|never ?mind) /.test(t)) return { undo: true, say: "Undone." };
+  // A scene or routine by name ("showtime", "rip and tear", "goodnight").
+  let sc = null, best = 0;
+  for (const s of scenes) { const h = nameHit(t, s.name); if (h > best) { best = h; sc = s; } }
+  const powerWord = / (on|off|out|dim|dimmer|brighter|brighten|percent|bright|full|max) /.test(t);
+  if (sc && (best >= 2 || !powerWord)) return { scene: sc, say: sc.name + "." };
+  // Which lights: named lights first, then rooms, then "all".
+  const areas = [...new Set(lights.map((l) => l.area || "Other"))];
+  const rooms = areas.filter((a) => nameHit(t, a) >= (a.split(" ").length > 1 ? 2 : 1));
+  let named = [];
+  let top = 0;
+  for (const l of lights) {
+    const h = Math.max(nameHit(t, l.name), nameHit(t, shortName(l)) ? nameHit(t, shortName(l)) + 0.5 : 0);
+    if (h > top) { top = h; named = [l]; } else if (h && h === top) named.push(l);
+  }
+  // A light name that's only the room's name ("kitchen") means the room, not one light.
+  if (named.length && rooms.length && named.every((l) => rooms.some((a) => normCmd(a).trim() === normCmd(shortName(l) === l.name ? "" : l.name).trim()))) named = [];
+  if (named.length && rooms.length) { const inRoom = named.filter((l) => rooms.includes(l.area || "Other")); if (inRoom.length) named = inRoom; }
+  let targets, label;
+  if (named.length && top >= 1.5) {
+    if (named.length > 1 && !rooms.length && new Set(named.map((l) => l.area)).size > 1)
+      return { error: "Which one? " + named.map((l) => l.name).join(" or ") + "." };
+    targets = named; label = named.length === 1 ? named[0].name : named.map(shortName).join(" and ");
+  } else if (rooms.length) {
+    targets = lights.filter((l) => rooms.includes(l.area || "Other") && !isOutlet(l)); label = rooms.join(" and ");
+  } else if (/ (all|every|everything|whole house|house|all the lights) /.test(t)) {
+    targets = lights.filter((l) => !isOutlet(l)); label = "All the lights";
+  } else return { error: "I didn't catch which light. Try \"turn off the kitchen\" or \"couch lights blue\"." };
+  const live = targets.filter((l) => !l.offline);
+  if (!live.length) return { error: label + (targets.length > 1 ? " are" : " is") + " offline." };
+  const risky = live.filter(isRiskyOutlet);
+  if (risky.length) return { error: risky.map((l) => l.name).join(", ") + " can only be switched from the screen." };
+  const ids = live.map((l) => l.id);
+  // What to do.
+  if (/ (off|out|kill|shut) /.test(t) && !/ (turn|switch) on /.test(t)) return { body: { ids, on: false }, say: label + " off." };
+  const m = t.match(/ (\d{1,3}) percent | to (\d{1,3}) | (\d{1,3}) $/);
+  let pct = m ? +(m[1] || m[2] || m[3]) : null;
+  if (pct === null && typeof wordsToNum === "function" && / (percent|to) /.test(t)) pct = wordsToNum(t.split(/ (?:to|at) /).pop());
+  if (/ (full|max|maximum|all the way up) /.test(t)) pct = 100;
+  const cur = live.find((l) => l.on && l.brightness != null);
+  if (pct === null && / (brighter|brighten|turn up|up) /.test(t)) pct = Math.min(100, (cur ? cur.brightness : 50) + 25);
+  if (pct === null && / (dimmer|dim|turn down|down|lower) /.test(t)) pct = / dim /.test(t) && !cur ? 30 : Math.max(5, (cur ? cur.brightness : 50) - 25);
+  const body = { ids, on: true }; let said = label + (pct === null ? " on." : " at " + Math.max(1, Math.min(100, Math.round(pct))) + " percent.");
+  if (pct !== null) body.brightness = Math.max(1, Math.min(100, Math.round(pct)));
+  const white = Object.keys(WHITE_WORDS).sort((a, b) => b.length - a.length).find((w) => t.includes(" " + w + " "));
+  const color = Object.keys(COLOR_WORDS).find((w) => t.includes(" " + w + " "));
+  if (color && live.some((l) => l.color)) { body.color = COLOR_WORDS[color]; body.ids = live.filter((l) => l.color).map((l) => l.id); said = label + " " + COLOR_WORDS[color] + "."; }
+  else if (white && live.some((l) => l.temp || l.color)) { body.kelvin = WHITE_WORDS[white]; body.ids = live.filter((l) => l.temp || l.color).map((l) => l.id); said = label + " " + white + "."; }
+  else if (color) return { error: label + " can't change color." };
+  return { body, say: said };
+}
+// Run a parsed command and report back on screen (and out loud, with the phone's own voice).
+async function runLightCommand(text) {
+  const c = parseLightCommand(text);
+  const tell = (msg) => {
+    $("homeStat").textContent = msg.toUpperCase(); clearTimeout(runLightCommand.t);
+    runLightCommand.t = setTimeout(() => panel.render(), 5000);
+    try { if ("speechSynthesis" in window) { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(msg); u.rate = 1.05; speechSynthesis.speak(u); } } catch {}
+  };
+  if (c.error) return tell(c.error);
+  if (c.undo) { await undoLights(); return tell(c.say); }
+  if (c.scene) { tell(c.say); const ok = await runRoutine(c.scene); if (!ok) tell("Couldn't run " + c.scene.name + "."); return; }
+  for (const l of homeCache.lights) if (c.body.ids.includes(l.id)) { l.on = c.body.on; if (c.body.brightness != null) l.brightness = c.body.brightness; if (c.body.color) { const hx = SWATCHES.find(([n]) => n === c.body.color); if (hx) { l.rgb = hexRgb(hx[1]); l.kelvin = null; } } if (c.body.kelvin) { l.kelvin = c.body.kelvin; l.rgb = null; } }
+  panel.render();
+  await panel.send(c.body, c.body.ids);
+  tell(c.say);
+}
+const lightsMic = {
+  r: null,
+  start() {
+    if (!SR) return;
+    if (this.r) { try { this.r.stop(); } catch {} return; }
+    const r = new SR(); this.r = r; r.lang = "en-US"; r.interimResults = true; r.continuous = false;
+    let heard = "";
+    $("lightsMic").classList.add("on"); $("homeStat").textContent = "LISTENING…";
+    r.onresult = (e) => { heard = [...e.results].map((x) => x[0].transcript).join(" ").trim(); $("homeStat").textContent = heard.toUpperCase() || "LISTENING…"; };
+    r.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") $("homeStat").textContent = "MICROPHONE BLOCKED: ALLOW IT IN SETTINGS"; };
+    r.onend = () => { this.r = null; $("lightsMic").classList.remove("on"); if (heard) runLightCommand(heard); else panel.render(); };
+    try { r.start(); } catch { this.r = null; $("lightsMic").classList.remove("on"); }
+  },
+};
+$("lightsMic").onclick = () => lightsMic.start();
 if (cfg.panel) document.body.classList.add("panel");   // layout right away; controls start at power-on
 function setPanel(on) {
   cfg.panel = on; store.set("cfg", cfg); $("cfgPanel").checked = on;
@@ -2862,6 +2966,7 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 function isLightsOnly() { return feat.role === "lights"; }
 function applyRole() {
   const L = isLightsOnly();
+  $("lightsMic").classList.toggle("ready", !!(window.SpeechRecognition || window.webkitSpeechRecognition));
   document.documentElement.classList.toggle("lights-only", L);
   document.title = L ? "House Lights" : "TARS";
   $("manifestLink").href = L ? "manifest-lights.webmanifest" : "manifest.webmanifest";
