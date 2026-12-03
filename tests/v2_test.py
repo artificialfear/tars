@@ -70,7 +70,7 @@ try:
                 lights = [{"id": "light.back_deck_light", "name": "Back Deck Light", "area": "Back Deck", "on": False, "offline": False, "brightness": None, "dims": True, "color": False, "temp": False},
                           {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True},
                           {"id": "switch.daw_outlet", "name": "DAW Outlet", "area": "Studio", "on": True, "offline": False, "brightness": None, "dims": False, "color": False, "temp": False}]
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights}))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}]}))
             if path == "/chat":
                 state["chat"].append(body)
                 return route.fulfill(status=200, body=sse(state["replies"].pop(0)), content_type="text/event-stream")
@@ -139,6 +139,11 @@ try:
         page.fill("#typeInput", "all lights off"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check(hm[-1] == {"ids": ["light.back_deck_light", "light.lower_movie_screen_lights"], "on": False}, "several lights switched off in one call")
+        state["replies"].append(['<scene ref="s1"/>', "Showtime."])
+        page.fill("#typeInput", "it's showtime"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(hm[-1] == {"scene": "scene.its_showtime"} and "Scene: It's Showtime" in page.text_content("#log"), "scene tag runs the scene")
+        check("[s1] It's Showtime" in sys0, "scenes listed in the status")
 
         # 2. change + cancel + family add cards
         state["replies"].append(['<change ref="e1" start="%sT16:00"/>' % d(1), "Moving the dentist to four. Confirm on screen."])

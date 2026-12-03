@@ -16,7 +16,11 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": none, "modes": []}] -%}
 {%- endif -%}
 {%- endfor -%}
-{{ ns.o | tojson }}`;
+{%- set sc = namespace(o=[]) -%}
+{%- for s in states.scene -%}
+{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name}] -%}
+{%- endfor -%}
+{{ {"lights": ns.o, "scenes": sc.o} | tojson }}`;
 
 export const homeReady = (env) => !!(env.HA && env.HA_TOKEN);
 
@@ -32,10 +36,12 @@ async function ha(env, path, body) {
   return r;
 }
 
-export async function listLights(env) {
+// Lights plus scenes (saved "routines" built in Home Assistant: Settings > Automations & scenes > Scenes).
+export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
   const raw = JSON.parse(await r.text());
-  return raw
+  const scenes = (raw.scenes || []).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const lights = (raw.lights || [])
     .filter((x) => x.state !== "unavailable" || x.area)
     .map((x) => ({
       id: x.id,
@@ -49,12 +55,19 @@ export async function listLights(env) {
       temp: x.modes.includes("color_temp"),
     }))
     .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
+  return { lights, scenes };
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-// body: { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
+// body: { scene: "scene.x" } or { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
 export async function setLights(env, body) {
+  if (body.scene) {
+    const id = String(body.scene);
+    if (!/^scene\.[a-z0-9_]+$/.test(id)) throw new Error("Bad scene id.");
+    await ha(env, "/services/scene/turn_on", { entity_id: id });
+    return { ok: true, scene: id };
+  }
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^(light|switch)\.[a-z0-9_]+$/.test(id));
   if (!ids.length) throw new Error("No lights named.");
   const lights = ids.filter((id) => id.startsWith("light."));

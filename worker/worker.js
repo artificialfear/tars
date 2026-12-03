@@ -34,7 +34,7 @@ import { googleSignIn } from "./lib/google.js";
 import { readCalendars, addEvent, updateEvent, deleteEvent, calendarList } from "./lib/calendar.js";
 import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
-import { homeReady, listLights, setLights } from "./lib/home.js";
+import { homeReady, listHome, setLights } from "./lib/home.js";
 
 const VERSION = "2.2";
 const VOICE_STYLE = "steady-1";
@@ -193,7 +193,7 @@ export default {
           if (!homeReady(env)) return json({ error: "Home Assistant isn't connected to the uplink yet." }, 400);
           try {
             if (request.method === "POST") await setLights(env, body);
-            return json({ ok: true, lights: await listLights(env) });
+            return json({ ok: true, ...(await listHome(env)) });
           } catch (e) { log("home", e.message); return json({ error: e.message }, 502); }
         }
 

@@ -1189,10 +1189,10 @@ async function refreshCalendar() {
   } catch (e) { console.warn("Calendar failed:", e); }
 }
 /* ---------------- home: lights through Home Assistant ---------------- */
-const homeCache = { at: 0, lights: [], text: "" };
-let homeRefs = {};       // l1, l2… → Home Assistant entity id from the latest status
+const homeCache = { at: 0, lights: [], scenes: [], text: "" };
+let homeRefs = {};       // l1, l2… → light entity id, s1, s2… → scene entity id, from the latest status
 function homeText() {
-  if (!homeCache.lights.length) return "";
+  if (!homeCache.lights.length && !homeCache.scenes.length) return "";
   homeRefs = {}; let n = 0; const byArea = new Map();
   for (const l of homeCache.lights) {
     const ref = "l" + (++n); homeRefs[ref] = l.id;
@@ -1206,21 +1206,37 @@ function homeText() {
   }
   let t = "Mat's lights (through Home Assistant), by room:";
   for (const [area, items] of byArea) t += "\n" + area + ":\n" + items.join("\n");
+  if (homeCache.scenes.length) {
+    t += "\nScenes (saved setups Mat built in Home Assistant):";
+    homeCache.scenes.forEach((sc, i) => { homeRefs["s" + (i + 1)] = sc.id; t += `\n- [s${i + 1}] ${sc.name}`; });
+  }
   return t;
 }
-function setHomeLights(lights) { homeCache.lights = lights || []; homeCache.at = Date.now(); homeCache.text = homeText(); }
+function setHomeLights(lights, scenes) { homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; homeCache.at = Date.now(); homeCache.text = homeText(); }
 async function refreshHome() {
   if (!feat.home || !uplinkReady()) return;
   try {
     const r = await api("/home"); const j = await r.json();
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    setHomeLights(j.lights);
+    setHomeLights(j.lights, j.scenes);
   } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); }
 }
 let homeChain = Promise.resolve();
 function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
 async function homeTagNow(a) {
   if (!feat.home) { logSys("Light control isn't connected on the uplink yet."); return; }
+  if (a.scene) {
+    const id = homeRefs[String(a.scene).toLowerCase()];
+    const sc = homeCache.scenes.find((x) => x.id === id);
+    if (!id || !sc) { logSys("Couldn't tell which scene to run (" + a.scene + ")."); return; }
+    try {
+      const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      setHomeLights(j.lights, j.scenes); logSys("Scene: " + sc.name);
+    } catch (e) { logSys("Scene didn't run (" + sc.name + "): " + e.message); reportProblem("home", e.message); homeCache.at = 0; }
+    return;
+  }
   const ids = String(a.ref || "").split(/[\s,]+/).map((r) => homeRefs[r.toLowerCase()]).filter(Boolean);
   if (!ids.length) { logSys("Couldn't tell which lights to switch (" + (a.ref || "none named") + ")."); return; }
   const on = !/^(off|false|0)$/i.test(a.power || "on");
@@ -1235,7 +1251,7 @@ async function homeTagNow(a) {
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     // Home Assistant may report the old state for a moment; show what was asked for.
     for (const l of j.lights || []) if (ids.includes(l.id) && !l.offline) { l.on = on; if (on && body.brightness) l.brightness = body.brightness; }
-    setHomeLights(j.lights);
+    setHomeLights(j.lights, j.scenes);
     logSys((on ? "Lights on: " : "Lights off: ") + names + (on && body.brightness ? " at " + body.brightness + "%" : "") + (on && body.color ? ", " + body.color : ""));
   } catch (e) {
     logSys("Lights didn't respond (" + names + "): " + e.message);
@@ -1285,7 +1301,7 @@ ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat aske
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
-${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline, say so. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
+${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes in the status ([s1] and so on) are saved setups like "It's Showtime": when Mat says a scene's name or clearly asks for it, output <scene ref="s1"/> and confirm in a few words. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
@@ -1314,7 +1330,7 @@ function liveContext() {
 /* ---------------- calendar actions (confirm card) ---------------- */
 function hideTags(t) {
   return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 function parseAttrs(str) {
@@ -1513,6 +1529,7 @@ async function ask(userText) {
       return "";
     });
     pending = pending.replace(/<lights\b([^>]*)\/?>/gi, (_, attrs) => { homeTag(parseAttrs(attrs)); return ""; });
+    pending = pending.replace(/<scene\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); homeTag({ scene: a.ref || a.scene || "" }); return ""; });
     pending = pending.replace(/<(remember|forget)>([\s\S]*?)<\/\1>/gi, (_, kind, t) => {
       memoryTag(kind.toLowerCase(), t.trim());
       return "";
