@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.15.0 — 2026-12-03 (worker v2.8)
+- **Active scene highlighted:** the scene or routine that ran last gets a bright outline and "· ON" until someone changes a light by hand through TARS, the panel or undo (or after 12 hours). Changes made from Google Home or the wall aren't seen, so the highlight can stay on after those.
+- **COMPACT button:** folds every room except your featured one down to a single line (name, how many are on, power button). Tap a room's name to open it. EXPAND opens them all again. Each device remembers its choice.
+- **Offline bulbs** now say "WALL SWITCH OFF?" instead of "OFFLINE", since that's the usual reason. Voice commands say so too.
+- **Simpler House Lights:** Emily's version no longer shows the Outlets card or Rip and Tear (STAND DOWN still appears if you've run it). Voice commands there can't reach them either.
+
 ## v2.14.0 — 2026-12-03
 - **House Lights voice commands:** a SPEAK button at the top of House Lights. Tap it and say things like "turn off the movie room", "couch lights blue", "dim the ceiling to 30", "make the floor lamp warm", "it's showtime" or "undo". It answers on screen and out loud in the phone's own voice. No TARS and no API cost; it runs on the phone.
 - It won't switch the computer or audio outlets by voice (those still need a tap on screen), and it says so if a bulb is offline or it didn't catch which light you meant.

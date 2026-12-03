@@ -18,10 +18,10 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- endfor -%}
 {%- set sc = namespace(o=[]) -%}
 {%- for s in states.scene -%}
-{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name}] -%}
+{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name, "at": s.state}] -%}
 {%- endfor -%}
 {%- for s in states.script -%}
-{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name}] -%}
+{%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name, "at": (s.attributes.last_triggered.isoformat() if s.attributes.last_triggered else none)}] -%}
 {%- endfor -%}
 {{ {"lights": ns.o, "scenes": sc.o} | tojson }}`;
 
@@ -50,6 +50,13 @@ export async function listHome(env) {
   const all = raw.scenes || [];
   const restorePending = all.some((x) => /_restore$/.test(x.id) && internalScene(x.id));
   const scenes = all.filter((x) => !internalScene(x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name));
+  // The active scene: whichever scene or routine ran last (within 12 hours), as long as no light has been
+  // changed by hand through TARS, the panel or undo since. setLights() writes that time to KV.
+  const when = (x) => { const t = Date.parse(x && x.at); return Number.isFinite(t) ? t : 0; };
+  const handAt = env.KV ? Number(await env.KV.get("lights:handAt")) || 0 : 0;
+  let activeScene = null, latest = 0;
+  for (const x of all) if (!internalScene(x.id) && when(x) > latest) { latest = when(x); activeScene = x.id; }
+  if (!latest || handAt >= latest || Date.now() - latest > 12 * 3600 * 1000) activeScene = null;
   const lights = (raw.lights || [])
     .filter((x) => x.state !== "unavailable" || x.area)
     .map((x) => ({
@@ -67,7 +74,7 @@ export async function listHome(env) {
       kelvin: x.state === "on" && x.cm === "color_temp" && typeof x.k === "number" ? Math.round(x.k) : null,
     }))
     .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
-  return { lights, scenes, restorePending };
+  return { lights, scenes, restorePending, activeScene };
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -87,6 +94,8 @@ export async function setLights(env, body) {
     await ha(env, "/services/" + m[1] + "/turn_on", m[1] === "scene" ? { entity_id: id, transition: fadeFor(body) } : { entity_id: id });
     return { ok: true, scene: id };
   }
+  // Any change other than running a scene ends "the active scene" (best effort; a refused KV write is fine).
+  if (env.KV) await env.KV.put("lights:handAt", String(Date.now())).catch(() => {});
   if (body.undo) {
     // Put back whatever the last light change replaced (see the snapshot below).
     const r = await ha(env, "/template", { template: "{{ states.scene.tars_undo is not none }}" });
