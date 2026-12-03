@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.5.1 — 2026-12-02
+- **Record cue:** "TARS, I'm putting on a record" (or "spin one up", "record time", "vinyl night") runs the Late Night Vinyl scene in the basement, and TARS keeps it to a couple of words.
+
 ## v2.5.0 — 2026-12-02
 - **Undo:** "TARS, undo that" (or "change it back") puts the lights back the way they were before his last light change, color and brightness included. The light panel has an ↶ UNDO button too. One step back; scenes and routines use Stand Down instead.
 
