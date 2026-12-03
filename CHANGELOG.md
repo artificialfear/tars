@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.0 — 2026-12-03 (worker v2.4)
+- **House Lights:** a lights-only version of the panel for Emily's phone and the movie room tablet. It has its own name and light-bulb icon on the Home screen, opens straight to the lights, and has no TARS, mic, calendar, memory or voice. Scenes, routines with their songs, Stand Down, undo and the outlet protections all work the same.
+- It uses its own code (LIGHTS_CODE on the uplink), which only reaches the lights. Change it in Cloudflare any time to cut those devices off without touching yours.
+- Set up a device: open artificialfear.github.io/tars/?panel=1&lights=1, tap to start, enter the uplink URL and the House Lights code, then Add to Home screen.
+
 ## v2.6.1 — 2026-12-02
 - Light panel: wider tiles in the smaller room cards (three across instead of four), so names like "Batman Bookshelf" aren't cut short.
 

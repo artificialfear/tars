@@ -228,6 +228,25 @@ r = await call("/home", { scene: "scene.its_showtime" });
 check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.its_showtime"), "scene activated");
 r = await call("/home", { scene: "scene.x; drop" });
 check(r.status === 502, "bad scene id refused");
+// House Lights code: lights, scenes and routine songs only
+const lc = async (path, init = {}, codeVal = "lights-abc123") => { const r = await worker.fetch(new Request("https://w" + path, { ...init, headers: { "X-Access-Code": codeVal, "Content-Type": "application/json", ...(init.headers || {}) } }), env, ctx); return { status: r.status, j: await r.clone().json().catch(() => null), r }; };
+let L = await lc("/ping"); check(L.status === 401, "lights code refused until LIGHTS_CODE is set");
+env.LIGHTS_CODE = "lights-abc123";
+L = await lc("/ping");
+check(L.status === 200 && L.j.role === "lights" && L.j.home === true && !("model" in L.j) && !("calendars" in L.j) && !("vapidPublicKey" in L.j), "lights /ping says role lights and nothing about TARS");
+L = await lc("/home"); check(L.status === 200 && L.j.lights.length > 0, "lights code lists the lights");
+L = await lc("/home", { method: "POST", body: JSON.stringify({ scene: "scene.its_showtime" }) }); check(L.status === 200, "lights code runs scenes");
+for (const [path, method] of [["/chat", "POST"], ["/tts", "POST"], ["/calendar", "GET"], ["/calendar/add", "POST"], ["/memory", "GET"], ["/usage", "GET"], ["/settings", "POST"], ["/logs", "GET"], ["/briefing", "GET"], ["/push/subscribe", "POST"], ["/media?for=script.rip_and_tear", "POST"]]) {
+  L = await lc(path, { method, body: method === "POST" ? "{}" : undefined });
+  check(L.status === 403 && /only controls the lights/.test(L.j.error), "lights code refused: " + method + " " + path);
+}
+L = await lc("/media", { method: "GET" }); check(L.status === 200, "lights code can fetch routine songs");
+L = await lc("/log", { method: "POST", body: JSON.stringify({ kind: "app-home", detail: "x" }) }); check(L.status === 200, "lights code can report problems");
+L = await lc("/ping", {}, "wrong-code-1"); check(L.status === 401, "wrong code still refused");
+r = await call("/ping"); check(r.j.model && !r.j.role, "full code unaffected");
+env.LIGHTS_CODE = env.ACCESS_CODE; L = await lc("/ping", {}, env.ACCESS_CODE); check(L.j.model && L.j.role !== "lights", "LIGHTS_CODE equal to ACCESS_CODE never downgrades the full code");
+env.LIGHTS_CODE = "short"; L = await lc("/ping", {}, "short"); check(L.status === 401, "LIGHTS_CODE under 8 characters ignored");
+delete env.LIGHTS_CODE;
 env.HA_TOKEN = "wrong";
 r = await call("/home");
 check(r.status === 502 && /rejected the access token/.test(r.j.error), "bad token reported plainly");

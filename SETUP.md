@@ -105,6 +105,16 @@ Each device needs the URL and code entered once; they're saved in that browser o
 
 ---
 
+## Optional: House Lights (lights only, for other people's devices)
+
+House Lights is the light panel on its own, for Emily's phone or a wall tablet. It can't talk to TARS or see your calendar, memory or credit.
+
+1. Cloudflare → Workers & Pages → **tars-uplink** → Settings → Variables and Secrets → **Add** → type **Secret**, name `LIGHTS_CODE`, value: a new code of 8 or more characters, different from your ACCESS_CODE. Save. You don't need to redeploy.
+2. On the device, open Chrome to `https://artificialfear.github.io/tars/?panel=1&lights=1` and tap **TAP TO START**.
+3. Enter the uplink URL and the House Lights code, then close settings. The lights appear.
+4. Chrome menu → **Add to Home screen**. It installs as **House Lights** with a light-bulb icon.
+5. To cut those devices off, change `LIGHTS_CODE` in Cloudflare. Your own code keeps working.
+
 ## Things to try
 
 - "Set humor to sixty percent." / "Lower your honesty." / "What's your discretion setting?"

@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v2.2)
+// TARS uplink — Cloudflare Worker (v2.4)
 // Holds the API keys so they never appear in the public GitHub repo. Deployed automatically from
 // GitHub by Cloudflare Workers Builds (see wrangler.toml); don't edit it in the Cloudflare dashboard.
 //
@@ -22,6 +22,7 @@
 //
 // Settings (Cloudflare > Worker > Settings > Variables and Secrets), kept across deploys:
 //   ANTHROPIC_API_KEY, FISH_API_KEY, ACCESS_CODE (secrets)
+//   LIGHTS_CODE (secret, optional, 8+ characters) House Lights code: /ping, /home, GET /media and POST /log only
 //   GCAL_ICS_URL (secret, optional) iCal feed, used only without Google sign-in
 //   GCAL_EXTRA (text) more calendars: "Family=<calendar id>,..."
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN (secrets)
@@ -37,7 +38,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights } from "./lib/home.js";
 
-const VERSION = "2.3";
+const VERSION = "2.4";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -83,7 +84,17 @@ export default {
     }
 
     const code = request.headers.get("X-Access-Code") || "";
-    if (!env.ACCESS_CODE || code !== env.ACCESS_CODE) return json({ error: "Access code rejected." }, 401);
+    const full = !!env.ACCESS_CODE && code === env.ACCESS_CODE;
+    // LIGHTS_CODE: a second code for House Lights (Emily's phone, the movie room tablet). It reaches
+    // the lights, scenes and routine songs, and nothing else: no TARS chat, voice, calendar or memory.
+    const lightsOnly = !full && !!env.LIGHTS_CODE && env.LIGHTS_CODE.length >= 8 && env.LIGHTS_CODE !== env.ACCESS_CODE && code === env.LIGHTS_CODE;
+    if (!full && !lightsOnly) return json({ error: "Access code rejected." }, 401);
+    if (lightsOnly) {
+      const p = url.pathname, m = request.method;
+      const allowedRoute = p === "/ping" || p === "/home" || (p === "/media" && m === "GET") || (p === "/log" && m === "POST");
+      if (!allowedRoute) return json({ error: "This code only controls the lights." }, 403);
+      if (p === "/ping") return json({ ok: true, version: VERSION, role: "lights", home: homeReady(env), logs: !!env.KV });
+    }
     // Routine sounds: audio files kept in KV (private; needs the access code), played by the app.
     if (url.pathname === "/media") return media(request, url, env, cors, json);
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};

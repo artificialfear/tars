@@ -104,6 +104,13 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.7 (2026-12-03): House Lights (worker v2.4)
+- Worker: secret `LIGHTS_CODE` (8+ characters, must differ from ACCESS_CODE). With it, only /ping (returns `{role:"lights", home, logs}` and nothing about TARS), /home, GET /media and POST /log are allowed; everything else gets 403 "This code only controls the lights." /tts/live still checks ACCESS_CODE only.
+- Page: `feat.role` ("lights" | "full") comes from /ping. `applyRole()` toggles `html.lights-only` (hides .dock, .robot, #panelBtn, the black hole, and every settings row without class `lo`), renames to House Lights (title, header, boot screen, settings title) and swaps the manifest and icons to `manifest-lights.webmanifest` / `icons/lights-*.png`. An inline script in <head> does the same from localStorage before first paint, and `?lights=1` marks a new device as House Lights for setup. The server decides the real role: a full code on such a device turns it back into TARS.
+- `startLights()` on boot and after settings close: panel only; no weather, calendar, memory, credits, voice library or boot line. Space-to-talk is off.
+- Devices: Emily's phone and the movie room Galaxy tablet (Mat's choice, 2026-12-03; the tablet gives up the mic). Featured room stays Movie Room.
+- Test: tests/panel_test.py has a House Lights section (fresh context, ?lights=1 setup, route allowlist check).
+
 ## Scenes built for Mat (HA config API, editable in HA → Scenes)
 - `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
 
