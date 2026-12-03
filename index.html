@@ -640,7 +640,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.7.0";
+const VERSION = "2.7.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2253,6 +2253,13 @@ function shortName(l) {
 }
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const isStandDown = (sc) => /stand ?down/i.test(sc.name);
+// Mat's order for the scene buttons, left to right. Anything not listed (a new scene) goes after, A to Z.
+const SCENE_ORDER = ["It's Showtime", "Movie Over", "Basement Default", "Late Night Vinyl", "Rip and Tear"];
+function sceneRank(sc) {
+  const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const i = SCENE_ORDER.findIndex((n) => key(n) === key(sc.name));
+  return i === -1 ? SCENE_ORDER.length : i;
+}
 const panel = {
   timer: null, idleTimer: null, lock: null, armed: {}, sending: new Set(), colorFor: "",
   apply() {
@@ -2462,7 +2469,8 @@ const panel = {
     const onCount = lights.filter((l) => l.on).length;
     stat.textContent = homeCache.error ? "HOUSE LINK FLAKY: " + homeCache.error.toUpperCase() : onCount + " OF " + lights.length + " LIGHTS ON";
     scenes.innerHTML = "";
-    for (const sc of homeCache.scenes) {
+    const ordered = [...homeCache.scenes].sort((a, b) => sceneRank(a) - sceneRank(b) || a.name.localeCompare(b.name));
+    for (const sc of ordered) {
       if (isStandDown(sc)) continue;     // Stand Down shows up top only while there's something to put back
       const b = document.createElement("button"); b.type = "button"; b.className = "scene-btn" + (routineSound.for === sc.id ? " busy" : "");
       b.innerHTML = svgIcon(sceneIcon(sc)) + `<span class="nm"></span>`; b.querySelector(".nm").textContent = sc.name;

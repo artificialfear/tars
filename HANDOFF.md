@@ -109,6 +109,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Page: `feat.role` ("lights" | "full") comes from /ping. `applyRole()` toggles `html.lights-only` (hides .dock, .robot, #panelBtn, the black hole, and every settings row without class `lo`), renames to House Lights (title, header, boot screen, settings title) and swaps the manifest and icons to `manifest-lights.webmanifest` / `icons/lights-*.png`. An inline script in <head> does the same from localStorage before first paint, and `?lights=1` marks a new device as House Lights for setup. The server decides the real role: a full code on such a device turns it back into TARS.
 - `startLights()` on boot and after settings close: panel only; no weather, calendar, memory, credits, voice library or boot line. Space-to-talk is off.
 - Devices: Emily's phone and the movie room Galaxy tablet (Mat's choice, 2026-12-03; the tablet gives up the mic). Featured room stays Movie Room.
+- Scene button order (v2.7.1): `SCENE_ORDER` in index.html (names matched ignoring case and punctuation); unlisted scenes follow A to Z. Only the panel uses it; the voice status keeps the worker's A–Z order.
 - Test: tests/panel_test.py has a House Lights section (fresh context, ?lights=1 setup, route allowlist check).
 
 ## Scenes built for Mat (HA config API, editable in HA → Scenes)

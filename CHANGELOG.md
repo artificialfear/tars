@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.7.1 — 2026-12-03
+- Light panel and House Lights: scene buttons in a set order: It's Showtime, Movie Over, Basement Default, Late Night Vinyl, Rip and Tear. New scenes go after them, A to Z.
+
 ## v2.7.0 — 2026-12-03 (worker v2.4)
 - **House Lights:** a lights-only version of the panel for Emily's phone and the movie room tablet. It has its own name and light-bulb icon on the Home screen, opens straight to the lights, and has no TARS, mic, calendar, memory or voice. Scenes, routines with their songs, Stand Down, undo and the outlet protections all work the same.
 - It uses its own code (LIGHTS_CODE on the uplink), which only reaches the lights. Change it in Cloudflare any time to cut those devices off without touching yours.
