@@ -5,9 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0c0e">
 <title>TARS</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" id="manifestLink" href="manifest.webmanifest">
+<link rel="icon" id="iconLink" href="icons/icon-192.png">
+<link rel="apple-touch-icon" id="appleIconLink" href="icons/apple-touch-icon.png">
+<script>
+/* House Lights: a device on the lights-only code (or opened with ?lights=1 for setup) shows as
+   "House Lights" with its own name and icon, before anything paints. The worker decides the real role. */
+(function () { try {
+  if (new URLSearchParams(location.search).get("lights") === "1") {
+    const f = JSON.parse(localStorage.getItem("tars.feat") || "{}");
+    if (!f.role) { f.role = "lights"; localStorage.setItem("tars.feat", JSON.stringify(f)); }
+  }
+  if ((JSON.parse(localStorage.getItem("tars.feat") || "{}")).role === "lights") {
+    document.documentElement.classList.add("lights-only"); document.title = "House Lights";
+    document.getElementById("manifestLink").href = "manifest-lights.webmanifest";
+    document.getElementById("iconLink").href = "icons/lights-192.png";
+    document.getElementById("appleIconLink").href = "icons/lights-apple-touch.png";
+  }
+} catch (e) {} })();
+</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
@@ -409,6 +425,14 @@
     .tile .pal { width: 26px; }
     .swatch { width: 30px; height: 30px; }
   }
+  /* House Lights (lights-only code): no TARS, no mic, no panel switch; settings show just the uplink and panel rows. */
+  html.lights-only .dock, html.lights-only .robot, html.lights-only #panelBtn { display: none !important; }
+  html.lights-only body.panel .wrap { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
+  html.lights-only body.panel .home { grid-column: 1; }
+  html.lights-only #settings .dlg-body > :not(.lo) { display: none; }
+  html.lights-only .boot .big { font-size: 30px; letter-spacing: .32em; margin-left: .32em; }
+  html.lights-only .brand { letter-spacing: .3em; font-size: 16px; white-space: nowrap; }
+  @media (max-width: 560px) { html.lights-only .brand { letter-spacing: .18em; font-size: 13px; } }
   .idle-cover { position: fixed; inset: 0; z-index: 45; background: #000; display: none; place-items: center; text-align: center; cursor: pointer; }
   body.idle .idle-cover { display: grid; }
   .idle-cover .clock { font-size: 96px; color: #3a3f46; letter-spacing: .08em; }
@@ -439,15 +463,15 @@
 <canvas id="space" aria-hidden="true"></canvas>
 <div class="boot" id="boot">
   <div>
-    <div class="big">TARS</div>
-    <div class="small">TAP TO POWER ON</div>
+    <div class="big" id="bootName">TARS</div>
+    <div class="small" id="bootHint">TAP TO POWER ON</div>
   </div>
 </div>
 
 <div class="wrap">
   <header>
     <div>
-      <div class="brand">TARS</div>
+      <div class="brand" id="brandName">TARS</div>
       <div class="ver" id="ver"></div>
     </div>
     <div class="spacer"></div>
@@ -535,13 +559,13 @@
 <div class="idle-cover" id="idleCover" aria-label="Tap to wake"><div><div class="clock" id="idleClock"></div><div class="small">TAP TO WAKE</div></div></div>
 
 <dialog id="settings">
-  <div class="dlg-head"><h3>SYSTEM SETTINGS</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
+  <div class="dlg-head"><h3 id="settingsTitle">SYSTEM SETTINGS</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
   <div class="dlg-body">
-    <div class="field">
+    <div class="field lo">
       <label for="cfgWorker">UPLINK URL (CLOUDFLARE WORKER)</label>
       <input type="url" id="cfgWorker" placeholder="https://tars-uplink.yourname.workers.dev">
     </div>
-    <div class="field">
+    <div class="field lo">
       <label for="cfgCode">ACCESS CODE</label>
       <input type="password" id="cfgCode" placeholder="The ACCESS_CODE you set in Cloudflare">
       <div class="note">Saved only in this browser. Enter it once on each device you use.</div>
@@ -551,7 +575,7 @@
       <input type="text" id="cfgVoice">
       <div class="note">The modelId from the voice's Fish Audio link. Changing it rebuilds the voice library.</div>
     </div>
-    <div class="row"><button class="btn primary" id="testBtn">TEST UPLINK</button><span class="progress" id="testOut"></span></div>
+    <div class="row lo"><button class="btn primary" id="testBtn">TEST UPLINK</button><span class="progress" id="testOut"></span></div>
     <hr>
     <label class="check"><input type="checkbox" id="cfgVoiceOn"> Speak replies out loud</label>
     <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
@@ -572,7 +596,7 @@
       <input type="file" id="soundFile" accept="audio/*" hidden>
     </div>
     <label class="check" style="margin-top:8px"><input type="checkbox" id="cfgPanel"> Panel mode on this device (stays on next time)</label>
-    <div class="row"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
+    <div class="row lo"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
     <hr>
     <div class="field">
       <label>VOICE LIBRARY</label>
@@ -616,7 +640,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.6.1";
+const VERSION = "2.7.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -658,7 +682,7 @@ const space = (() => {
   let W = 0, H = 0, DPR = 1, cx = 0, cy = 0, R = 60, stars = [], parts = [], running = false, last = 0, raf = 0;
   const TILT = 0.17, ROT = -0.05;               // how edge-on the disk is, and a slight roll
   const cosR = Math.cos(ROT), sinR = Math.sin(ROT);
-  function enabled() { return cfg.bg && document.documentElement.dataset.theme !== "light"; }
+  function enabled() { return cfg.bg && document.documentElement.dataset.theme !== "light" && !document.documentElement.classList.contains("lights-only"); }
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 1.5);
     let rb = document.getElementById("robot").getBoundingClientRect();
@@ -822,14 +846,20 @@ async function pingUplink() {
     const r = await api("/ping");
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setUplink("bad", r.status === 401 ? "CODE?" : "ERROR"); return { ok: false, msg: j.error || ("HTTP " + r.status) }; }
+    if (j.role === "lights") {        // House Lights code: lights, scenes and routine songs only
+      setUplink("ok", "OK");
+      Object.assign(feat, { role: "lights", memory: false, push: false, live: false, logs: !!j.logs, home: !!j.home, calendars: [], vapidPublicKey: "" });
+      store.set("feat", feat); applyRole();
+      return { ok: true, msg: j.home ? "Connected. This code controls the lights." : "Connected, but the house isn't linked to the uplink yet." };
+    }
     const missing = [!j.claude && "ANTHROPIC_API_KEY", !j.fish && "FISH_API_KEY"].filter(Boolean);
     if (missing.length) { setUplink("bad", "KEYS?"); return { ok: false, msg: "Worker is missing: " + missing.join(", ") }; }
     setUplink("ok", "OK");
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
     fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
-    Object.assign(feat, { memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
-    store.set("feat", feat);
+    Object.assign(feat, { role: "full", memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
+    store.set("feat", feat); applyRole();
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
   } catch (e) { setUplink("bad", "OFFLINE"); return { ok: false, msg: "Can't reach the worker: " + e.message }; }
@@ -1948,7 +1978,7 @@ function spaceIsForTyping() {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || $("settings").open || $("setView").classList.contains("open");
 }
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || spaceIsForTyping()) return;
+  if (e.code !== "Space" || spaceIsForTyping() || isLightsOnly()) return;
   e.preventDefault();                      // every Space press, including auto-repeats: no page scroll
   if (e.repeat || spaceHeld) return;
   if (lateStopTap()) return;
@@ -1983,6 +2013,7 @@ function openSettings() {
   $("cfgPanelRoom").innerHTML = ""; for (const r of rooms) { const o = document.createElement("option"); o.value = o.textContent = r; $("cfgPanelRoom").appendChild(o); }
   $("cfgPanelRoom").value = cfg.panelRoom;
   if (!$("settings").open) $("settings").showModal();
+  if (isLightsOnly()) { if (feat.home) refreshHome(); return; }   // House Lights: just the uplink and panel rows
   loadServerPanels();
   renderSounds(); if (feat.home) refreshHome().then(renderSounds);
 }
@@ -2004,6 +2035,7 @@ $("closeSettings").onclick = () => $("settings").close();
 $("settings").addEventListener("close", async () => {
   saveCfg();
   const res = await pingUplink();
+  if (res.ok && isLightsOnly()) { startLights(); return; }
   if (res.ok && store.get("cacheVoice", "") !== voiceSig()) {
     logSys("Building the voice library in the background (one time, about forty short lines).");
     buildCache(true);
@@ -2014,7 +2046,7 @@ $("settings").addEventListener("close", async () => {
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
   const res = await pingUplink(); $("testOut").textContent = res.msg;
-  if (res.ok) { initAudio(); speak("Uplink confirmed. Ready when you are."); }
+  if (res.ok && !isLightsOnly()) { initAudio(); speak("Uplink confirmed. Ready when you are."); }
 };
 $("buildCache").onclick = () => { saveCfg(); buildCache(true); };
 $("clearCache").onclick = async () => {
@@ -2471,6 +2503,29 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
+/* ---------------- House Lights (lights-only code) ---------------- */
+function isLightsOnly() { return feat.role === "lights"; }
+function applyRole() {
+  const L = isLightsOnly();
+  document.documentElement.classList.toggle("lights-only", L);
+  document.title = L ? "House Lights" : "TARS";
+  $("manifestLink").href = L ? "manifest-lights.webmanifest" : "manifest.webmanifest";
+  $("iconLink").href = L ? "icons/lights-192.png" : "icons/icon-192.png";
+  $("appleIconLink").href = L ? "icons/lights-apple-touch.png" : "icons/apple-touch-icon.png";
+  $("brandName").textContent = L ? "HOUSE LIGHTS" : "TARS";
+  $("bootName").textContent = L ? "HOUSE LIGHTS" : "TARS";
+  $("bootHint").textContent = L ? "TAP TO START" : "TAP TO POWER ON";
+  $("settingsTitle").textContent = L ? "HOUSE LIGHTS SETTINGS" : "SYSTEM SETTINGS";
+  $("cfgCode").placeholder = L ? "The House Lights code" : "The ACCESS_CODE you set in Cloudflare";
+  if (L && !cfg.panel) { cfg.panel = true; store.set("cfg", cfg); }
+  if (window.tarsSpace) { window.tarsSpace.update(); }
+}
+// House Lights only ever shows the panel: no TARS voice, calendar, memory or credit checks.
+function startLights() {
+  cfg.panel = true; store.set("cfg", cfg);
+  panel.apply(); history_replace(); refreshHome();
+}
+applyRole();
 function history_replace() { try { window.history.replaceState(null, "", location.pathname + (cfg.panel ? "?panel=1" : "")); } catch {} }
 /* ---------------- power on ---------------- */
 $("boot").addEventListener("click", async () => {
@@ -2482,7 +2537,8 @@ $("boot").addEventListener("click", async () => {
     openSettings();
     return;
   }
-  if (!res.ok) { logSys("Uplink problem: " + res.msg); return; }
+  if (!res.ok) { logSys("Uplink problem: " + res.msg); if (isLightsOnly()) { cfg.panel = true; panel.apply(); $("homeStat").textContent = "CAN'T REACH THE UPLINK: " + res.msg.toUpperCase(); } return; }
+  if (isLightsOnly()) { startLights(); return; }
   refreshWeather(); refreshCalendar(); refreshMemory(); refreshHome();
   if (cfg.panel) panel.apply();
   const fromBriefing = new URLSearchParams(location.search).get("briefing");

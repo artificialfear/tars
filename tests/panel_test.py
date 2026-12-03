@@ -165,6 +165,58 @@ try:
         check(not page.locator("#home").is_visible() and "panel=1" not in page.url and page.locator("#robot").is_visible() and page.locator("#typeInput").is_visible(), "💡 button turns the panel off, TARS and the type box come back")
         page.click("#settingsBtn"); page.click("#panelOpen"); page.wait_for_timeout(500)
         check(page.locator("#home").is_visible() and not page.evaluate("document.getElementById('settings').open") and "panel=1" in page.url, "OPEN LIGHT PANEL in settings opens it and closes settings")
+        # ---- House Lights: a fresh phone set up from the ?lights=1 link with the lights-only code
+        ctx2 = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+        p2 = ctx2.new_page(); p2.set_default_timeout(8000)
+        hits = []; lposts = []
+        def handle2(route):
+            req = route.request; path = req.url.replace(WORKER, "").split("?")[0]; hits.append(req.method + " " + path)
+            if req.headers.get("x-access-code") != "lights-abc123":
+                return route.fulfill(status=401, content_type="application/json", body='{"error":"Access code rejected."}')
+            if path == "/ping":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "version": "2.4", "role": "lights", "home": True, "logs": True}))
+            if path == "/home":
+                if req.post_data: lposts.append(json.loads(req.post_data))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": False,
+                    "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
+            if path == "/media" and req.method == "GET":
+                return route.fulfill(status=200, body=(ROOT / "tests" / "routine.mp3").read_bytes(), content_type="audio/mpeg")
+            if path == "/log": return route.fulfill(status=200, content_type="application/json", body='{"ok":true}')
+            route.fulfill(status=403, content_type="application/json", body='{"error":"This code only controls the lights."}')
+        p2.route(WORKER + "/**", handle2)
+        p2.route("https://api.open-meteo.com/**", lambda r: (hits.append("weather"), r.fulfill(status=503, body="")))
+        err2 = []; p2.on("pageerror", lambda e: err2.append(str(e)))
+        p2.goto("http://localhost:8002/index.html?panel=1&lights=1")
+        check(p2.title() == "House Lights" and p2.text_content("#bootName") == "HOUSE LIGHTS", "setup link shows House Lights before any code")
+        check(p2.evaluate("document.getElementById('manifestLink').getAttribute('href')") == "manifest-lights.webmanifest", "House Lights install name and icon")
+        p2.click("#boot"); p2.wait_for_timeout(600)
+        check(p2.evaluate("document.getElementById('settings').open"), "first run opens settings")
+        vis = p2.evaluate("[...document.querySelectorAll('#settings .dlg-body > *')].filter(e => e.offsetParent !== null).length")
+        check(vis == 4 and p2.locator("#cfgWorker").is_visible() and p2.locator("#cfgCode").is_visible() and not p2.locator("#cfgVoice").is_visible(), "settings show only the uplink, code, test and room rows (%s visible)" % vis)
+        p2.screenshot(path=str(SHOTS / "24-lights-setup.png"))
+        p2.fill("#cfgWorker", WORKER); p2.fill("#cfgCode", "lights-abc123"); p2.click("#closeSettings"); p2.wait_for_timeout(1500)
+        check(p2.locator("#home").is_visible() and p2.locator(".tile").count() == len(LIGHTS), "House Lights opens straight to the panel")
+        check(not p2.locator("#talk").is_visible() and not p2.locator("#robot").is_visible() and not p2.locator("#panelBtn").is_visible(), "no TARS, no mic, no panel switch")
+        check(p2.text_content("#brandName") == "HOUSE LIGHTS" and "lights=1" not in p2.url, "header says House Lights")
+        p2.screenshot(path=str(SHOTS / "25-lights-phone.png"), full_page=True)
+        p2.locator(".tile[data-id='light.movie_ambient']").click(); p2.wait_for_timeout(400)
+        check(lposts and lposts[-1] == {"ids": ["light.movie_ambient"], "on": True}, "House Lights switches a light")
+        p2.locator(".scene-btn", has_text="Rip and Tear").click(); p2.wait_for_timeout(1200)
+        check(lposts[-1] == {"scene": "script.rip_and_tear"} and p2.evaluate("routineSound.for") == "script.rip_and_tear", "routine and its song play in House Lights")
+        p2.click("#standBtn"); p2.wait_for_timeout(500)
+        check(lposts[-1] == {"scene": "script.stand_down"}, "Stand Down from House Lights")
+        bad = [h for h in hits if not any(h.endswith(x) for x in (" /ping", " /home", " /media", " /log"))]
+        check(not bad, "House Lights never calls TARS routes, weather or voice: %s" % bad)
+        p2.reload(); p2.wait_for_timeout(300)
+        check(p2.title() == "House Lights" and p2.text_content("#bootHint") == "TAP TO START", "remembered as House Lights next time")
+        p2.click("#boot"); p2.wait_for_timeout(1200)
+        check(p2.locator(".tile").count() == len(LIGHTS) and not p2.evaluate("document.getElementById('settings').open"), "next start goes straight to the lights")
+        p2.set_viewport_size({"width": 1280, "height": 800}); p2.wait_for_timeout(400)
+        hb = p2.locator("#home").bounding_box()
+        check(hb["x"] < 40 and hb["width"] > 1150, "tablet: lights use the full width (%s)" % hb)
+        p2.screenshot(path=str(SHOTS / "26-lights-tablet.png"))
+        check(not err2, "no House Lights page errors " + "; ".join(err2))
+        ctx2.close()
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:
