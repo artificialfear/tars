@@ -392,6 +392,7 @@
     </div>
     <div class="spacer"></div>
     <span class="pill" id="uplink">UPLINK: —</span>
+    <button class="icon-btn" id="panelBtn" title="Light panel" aria-label="Open the light panel">💡</button>
     <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">◐</button>
     <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
   </header>
@@ -496,7 +497,12 @@
     <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
     <label class="check"><input type="checkbox" id="cfgSearch"> Allow web search for news, scores, and other live info (about a penny per search)</label>
     <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
-    <label class="check"><input type="checkbox" id="cfgPanel"> Panel mode on this device: light controls beside TARS, screen stays on, dims when idle (for a wall tablet)</label>
+    <div class="field">
+      <label>LIGHT PANEL</label>
+      <div class="note">Light controls beside TARS: a card per room with switches, sliders and colors, plus scene buttons. On a wall tablet it keeps the screen on and dims to a clock when idle. The 💡 button at the top switches it on and off.</div>
+    </div>
+    <div class="row"><button class="btn primary" id="panelOpen">OPEN LIGHT PANEL</button></div>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="cfgPanel"> Panel mode on this device (stays on next time)</label>
     <div class="row"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
     <hr>
     <div class="field">
@@ -541,7 +547,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.3.0";
+const VERSION = "2.3.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2161,6 +2167,13 @@ const panel = {
   },
 };
 if (cfg.panel) document.body.classList.add("panel");   // layout right away; controls start at power-on
+function setPanel(on) {
+  cfg.panel = on; store.set("cfg", cfg); $("cfgPanel").checked = on;
+  panel.apply(); history_replace();
+  if (on && feat.home && Date.now() - homeCache.at > 3000) refreshHome();
+}
+$("panelBtn").onclick = () => setPanel(!cfg.panel);
+$("panelOpen").onclick = () => { setPanel(true); $("settings").close(); };
 // Pause re-renders while a brightness slider is being dragged.
 document.addEventListener("pointerdown", (e) => { if (e.target.matches && e.target.matches(".lt input[type=range]")) panel.sliding = true; }, true);
 document.addEventListener("pointerup", () => { if (panel.sliding) { panel.sliding = false; setTimeout(() => panel.render(), 400); } }, true);

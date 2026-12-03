@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.1 — 2026-12-02
+- 💡 button at the top switches the light panel on and off on any device; Settings has an OPEN LIGHT PANEL button too.
+
 ## v2.3.0 — 2026-12-02
 - **Panel mode** for a wall tablet (made for the Galaxy tablet in the movie room): TARS on one side, the house on the other. Big scene buttons, a card per room (your room first and full width) with on/off switches, brightness sliders, colors and warm/cool white, and ALL ON / ALL OFF per room. Outlets sit in their own card and stay out of ALL ON / ALL OFF; computer and audio outlets need a second tap to turn off. The screen stays on, dims to a clock after a few idle minutes, and a tap wakes it. Turn it on in Settings ("Panel mode on this device") or open the app with ?panel=1.
 

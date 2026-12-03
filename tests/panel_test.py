@@ -99,9 +99,11 @@ try:
         page.screenshot(path=str(SHOTS / "22-panel-portrait.png"))
         r2 = page.locator("#robot").bounding_box(); h2 = page.locator("#home").bounding_box()
         check(r2["y"] < h2["y"], "portrait: TARS above the house controls")
-        # panel off = normal layout
-        page.evaluate("cfg.panel = false; panel.apply()")
-        check(not page.locator("#home").is_visible(), "panel hidden when panel mode is off")
+        # panel off/on from the header button and settings
+        page.click("#panelBtn"); page.wait_for_timeout(300)
+        check(not page.locator("#home").is_visible() and "panel=1" not in page.url, "💡 button turns the panel off")
+        page.click("#settingsBtn"); page.click("#panelOpen"); page.wait_for_timeout(500)
+        check(page.locator("#home").is_visible() and not page.evaluate("document.getElementById('settings').open") and "panel=1" in page.url, "OPEN LIGHT PANEL in settings opens it and closes settings")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:
