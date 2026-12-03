@@ -68,7 +68,8 @@ try:
             if path == "/home":
                 if body: state["posts"].append((path, body))
                 lights = [{"id": "light.back_deck_light", "name": "Back Deck Light", "area": "Back Deck", "on": False, "offline": False, "brightness": None, "dims": True, "color": False, "temp": False},
-                          {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True}]
+                          {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True},
+                          {"id": "switch.daw_outlet", "name": "DAW Outlet", "area": "Studio", "on": True, "offline": False, "brightness": None, "dims": False, "color": False, "temp": False}]
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights}))
             if path == "/chat":
                 state["chat"].append(body)
@@ -126,7 +127,7 @@ try:
         check("<remember>" in sp and '<change ref="e3"' in sp and 'calendar="family"' in sp, "prompt explains memory, changes, family calendar")
 
         # 1b. lights
-        check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0, "status lists lights by room with ids")
+        check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0 and "DAW Outlet: on (outlet)" in sys0, "status lists lights by room with ids, outlets marked")
         check('<lights ref="l1 l4" power="off"/>' in sp, "prompt explains the lights tag")
         state["replies"].append(['<lights ref="l2" power="on" brightness="30" color="blue"/>', "Movie room's blue."])
         page.fill("#typeInput", "make the movie room blue at 30"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
