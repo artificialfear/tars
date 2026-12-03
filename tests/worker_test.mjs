@@ -5,12 +5,13 @@ let fail = 0;
 const check = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fail++; };
 
 // --- fake KV
+let kvBusy = 0;   // >0: the next memory writes are refused as too fast, like real KV
 const store = new Map();
 const meta = new Map();
 const KV = {
   async get(k, type) { const v = store.get(k); return v === undefined ? null : type === "json" ? JSON.parse(v) : v; },
   async getWithMetadata(k) { return { value: store.has(k) ? store.get(k) : null, metadata: meta.get(k) || null }; },
-  async put(k, v, o) { store.set(k, v); if (o && o.metadata) meta.set(k, o.metadata); },
+  async put(k, v, o) { if (kvBusy > 0 && k === "memory") { kvBusy--; throw new Error("KV PUT failed: 429 Too Many Requests"); } store.set(k, v); if (o && o.metadata) meta.set(k, o.metadata); },
   async delete(k) { store.delete(k); meta.delete(k); },
   async list({ prefix, limit }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((name) => ({ name, metadata: meta.get(name) })) }; },
 };
@@ -107,6 +108,9 @@ r = await call("/memory", { action: "forget", text: "the dentist Patel" });
 check(r.j.items.length === 1 && /concert/.test(r.j.items[0].text), "forget removes the matching memory only");
 r = await call("/memory", { action: "delete", id: r.j.items[0].id });
 check(r.j.items.length === 0, "delete by id");
+kvBusy = 1; r = await call("/memory", { action: "add", text: "Mat's car is a 2013 Corolla." });
+check(r.j.ok && r.j.items.some((m) => m.text.includes("Corolla")) && kvBusy === 0, "memory save refused once for speed is retried, not lost");
+r = await call("/memory", { action: "delete", id: r.j.items[0].id });
 await call("/memory", { action: "add", text: "Coffee: black, no sugar." });
 
 // chat metering + cut-off log

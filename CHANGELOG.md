@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.12.1 — 2026-12-03 (worker v2.6)
+- **Memory saves no longer get lost.** Cloudflare's storage only takes about one write per second to TARS's memory, so when he saved several things from one reply, the extras could fail. Saves now wait their turn (a little over a second apart), a refused save is retried twice, and the uplink itself waits and retries if it's told it's going too fast.
+
 ## v2.12.0 — 2026-12-03
 - **Conversation mode** (on by default): tap once and keep talking. After TARS answers, he listens again on his own. The conversation ends when you stay quiet, say something like "that's all" or "thanks", tap HUSH while he's talking, or type.
 - **Wake word** (off by default; turn it on in Settings): say "Hey TARS" and he starts listening, or say it all in one breath ("Hey TARS, turn on the deck lights"). It only works while his page is open and the screen is on, and it pauses while he's listening or talking. The mic button glows softly while he's waiting for it.

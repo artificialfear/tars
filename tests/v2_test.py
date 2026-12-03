@@ -52,7 +52,12 @@ try:
             if path.startswith("/calendar/"):
                 state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "calendar": "Family" if body.get("calendar") == "family" else "Mine"}))
             if path == "/memory":
-                if body.get("action") == "add": state["memory"].append({"id": "m%d" % len(state["memory"]), "text": body["text"]})
+                if body.get("action") == "add":
+                    state.setdefault("mem_times", []).append(time.time())
+                    if state.get("mem_fail", 0) > 0:
+                        state["mem_fail"] -= 1
+                        return route.fulfill(status=500, content_type="application/json", body='{"error":"KV PUT failed: 429 Too Many Requests"}')
+                    state["memory"].append({"id": "m%d" % len(state["memory"]), "text": body["text"]})
                 if body.get("action") == "delete": state["memory"] = [m for m in state["memory"] if m["id"] != body["id"]]
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": state["memory"]}))
             if path == "/log":
@@ -200,6 +205,20 @@ try:
         page.evaluate("navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
         check(page.evaluate("ctx.state") == "running", "audio engine still running after an output change")
 
+        # 3d. several saves from one reply are spaced out, and a refused one is retried
+        state["mem_times"] = []; state["mem_fail"] = 0; before = len(state["memory"])
+        state["replies"].append(["<remember>Note one.</remember><remember>Note two.</remember>", "<remember>Note three.</remember>Noted."])
+        page.evaluate("setTimeout(() => {}, 0)"); state["mem_fail"] = 0
+        def fail_second():
+            state["mem_fail"] = 0
+        page.fill("#typeInput", "remember three things"); page.press("#typeInput", "Enter")
+        page.wait_for_timeout(600); state["mem_fail"] = 1     # the second save gets refused once
+        page.wait_for_function("memCache.items.filter(m => /^Note (one|two|three)\\.$/.test(m.text)).length === 3", timeout=15000)
+        texts = [m["text"] for m in state["memory"][before:]]
+        gaps = [b2 - a2 for a2, b2 in zip(state["mem_times"], state["mem_times"][1:])]
+        check(texts == ["Note one.", "Note two.", "Note three."], "all three notes saved, in order, despite a refusal: %s" % texts)
+        check(gaps and min(gaps) >= 1.0, "saves spaced at least a second apart: %s" % [round(g, 2) for g in gaps])
+
         # 3c. humor cue light: on for a tagged joke, hidden from speech and log, off after he finishes
         check(not page.evaluate("document.body.classList.contains('joking')"), "cue light off by default")
         state["replies"].append(["Copy that. ", "<cu", "e/>I'd tell you a UDP joke, but you might not get it."])
@@ -217,8 +236,9 @@ try:
         page.click("#settingsBtn"); page.wait_for_timeout(800)
         check("Fish Audio credit: $0.80" in page.inner_text("#usageOut") and "57 replies" in page.inner_text("#usageOut"), "credits panel shows usage")
         check("Dr. Patel" in page.inner_text("#memList"), "memory list shows saved notes")
-        page.locator("#memList button").first.click(); page.wait_for_timeout(400)
-        check(not state["memory"] and "Nothing saved" in page.inner_text("#memList"), "memory note deleted from settings")
+        n_mem = len(state["memory"])
+        page.locator("#memList button").first.click(); page.wait_for_timeout(1600)
+        check(len(state["memory"]) == n_mem - 1 and "Dr. Patel" not in page.inner_text("#memList"), "memory note deleted from settings")
         check(page.input_value("#briefTime") == "06:15" and page.input_value("#briefDays") == "weekdays", "briefing schedule loaded")
         page.select_option("#briefDays", "daily"); page.wait_for_timeout(900)
         sets = [b for (pth, b) in state["posts"] if pth == "/settings" and b]
