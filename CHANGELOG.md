@@ -1,5 +1,8 @@
 # Changelog
 
+## worker v2.9.1 — 2026-12-03
+- Fixed: routine songs are cast to `media_player.movie_room_tv`, the 4K Streamer's real entity ID in Home Assistant (it was looking for `media_player.4k_streamer`, so songs always fell back to the phone).
+
 ## v2.16.0 — 2026-12-03 (worker v2.9)
 - **Routine songs on the movie room speakers.** When the 4K Streamer is on, Rip and Tear's song is cast to it and comes out of the surround system over HDMI (the receiver must be on). When the streamer is off, it plays on the device that started the routine, as before. Setting: "Play routine songs on the movie room speakers when the 4K Streamer is on" (on by default).
 - The streamer fetches the song from a signed link (`/media/cast`, good for 3 hours, no access code in it).
