@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.9.1 — 2026-12-03 (worker v2.5)
+- **Fades:** lights that can fade (the six Kasa lamps) now glide on, off and between levels over 1.5 seconds when TARS, the panel or House Lights changes them, including scenes and undo. Tuya and Govee lights can't fade, so they still switch instantly. Dragging a tile uses a quick 0.4-second fade so the lamp keeps up with your finger.
+
 ## v2.9.0 — 2026-12-03
 - **Car audio and Bluetooth:** TARS's voice now plays through the phone's media player, the same way YouTube does, so it should follow Android Auto and Bluetooth speakers instead of staying on the speaker that was active when he powered on. The player only runs while he's thinking or talking, so it doesn't hold up your music the rest of the time.
 - If a speaker or the car connects or drops while TARS is open, his audio re-attaches to the new output.

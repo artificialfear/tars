@@ -92,7 +92,7 @@ try:
         check(page.evaluate("panel.sliding") and "60%" in T("light.lower_movie_screen").inner_text(), "tile shows the level while dragging")
         page.mouse.move(x0 + bb["width"] * 0.2, y, steps=4); page.mouse.up(); page.wait_for_timeout(700)
         new = posts[n:]
-        check(new == [{"ids": ["light.lower_movie_screen"], "on": True, "brightness": 70}], "drag dims once on release, no toggle: %s" % new)
+        check(new == [{"ids": ["light.lower_movie_screen"], "on": True, "brightness": 70, "transition": 0.4}], "drag dims once on release, no toggle: %s" % new)
         check("70%" in T("light.lower_movie_screen").inner_text(), "tile kept at 70%")
         # drag all the way left turns it off
         bb = T("light.basement_corner").bounding_box(); y = bb["y"] + bb["height"] / 2; x0 = bb["x"] + bb["width"] * 0.6
@@ -104,7 +104,7 @@ try:
         check(len(posts) == n, "vertical drag sends nothing")
         # keyboard
         T("light.movie_ceiling").focus(); page.keyboard.press("ArrowRight"); page.wait_for_timeout(600)
-        check(posts[-1] == {"ids": ["light.movie_ceiling"], "on": True, "brightness": 90}, "arrow key dims by 10: %s" % posts[-1])
+        check(posts[-1] == {"ids": ["light.movie_ceiling"], "on": True, "brightness": 90, "transition": 0.4}, "arrow key dims by 10: %s" % posts[-1])
         # colors in a drawer
         T("light.lower_movie_screen").locator(".pal").click(); page.wait_for_timeout(200)
         dr = page.locator(".drawer")
