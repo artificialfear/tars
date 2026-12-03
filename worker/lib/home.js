@@ -63,7 +63,7 @@ export async function listHome(env) {
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-// body: { scene: "scene.x" } or { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
+// body: { scene: "scene.x" }, { undo: true }, or { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
 export async function setLights(env, body) {
   if (body.scene) {
     const id = String(body.scene);
@@ -72,11 +72,20 @@ export async function setLights(env, body) {
     await ha(env, "/services/" + m[1] + "/turn_on", { entity_id: id });
     return { ok: true, scene: id };
   }
+  if (body.undo) {
+    // Put back whatever the last light change replaced (see the snapshot below).
+    const r = await ha(env, "/template", { template: "{{ states.scene.tars_undo is not none }}" });
+    if ((await r.text()).trim() !== "True") throw new Error("Nothing to undo.");
+    await ha(env, "/services/scene/turn_on", { entity_id: "scene.tars_undo" });
+    return { ok: true, undone: true };
+  }
   const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).filter((id) => /^(light|switch)\.[a-z0-9_]+$/.test(id));
   if (!ids.length) throw new Error("No lights named.");
   const lights = ids.filter((id) => id.startsWith("light."));
   const switches = ids.filter((id) => id.startsWith("switch."));
   const on = body.on !== false;
+  // Save how these lights are right now, so "undo" can put them back (one step).
+  await ha(env, "/services/scene/create", { scene_id: "tars_undo", snapshot_entities: ids });
   const jobs = [];
   if (lights.length) {
     const data = { entity_id: lights };

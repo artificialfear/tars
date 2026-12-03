@@ -139,6 +139,10 @@ try:
         page.fill("#typeInput", "all lights off"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check(hm[-1] == {"ids": ["light.back_deck_light", "light.lower_movie_screen_lights"], "on": False}, "several lights switched off in one call")
+        state["replies"].append(['<undo/>', "Put back."])
+        page.fill("#typeInput", "undo that"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1000)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(hm[-1] == {"undo": True} and "Undid the last light change" in page.text_content("#log") and "<undo" not in page.text_content("#log"), "undo tag restores the last change")
         state["replies"].append(['<scene ref="s1"/>', "Showtime."])
         page.fill("#typeInput", "it's showtime"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]

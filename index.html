@@ -325,6 +325,7 @@
   .home { flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 2px 12px; -webkit-overflow-scrolling: touch; }
   .home-head { display: flex; align-items: baseline; gap: 12px; }
   .home-head .clock { font-size: 34px; letter-spacing: .06em; }
+  .undo-btn { height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; letter-spacing: .1em; font-size: 12px; touch-action: manipulation; }
   .home-head .hstat { color: var(--muted); font-size: 12px; letter-spacing: .12em; flex: 1; }
   .scenes { display: flex; flex-wrap: wrap; gap: 10px; }
   .scene-btn { flex: 1 1 180px; min-height: 64px; border-radius: 14px; border: 1px solid var(--accent); background: var(--accent-dim);
@@ -456,7 +457,7 @@
   </div>
 
   <section class="home" id="home" aria-label="House controls">
-    <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span></div>
+    <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span><button class="undo-btn" id="undoBtn" type="button" aria-label="Undo the last light change">↶ UNDO</button></div>
     <div class="scenes" id="scenes"></div>
     <div class="rooms" id="rooms"></div>
   </section>
@@ -567,7 +568,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.4.0";
+const VERSION = "2.5.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1387,10 +1388,22 @@ const routineSound = {
   render() { if (typeof panel !== "undefined") panel.render(); },
 };
 
+// One step of undo: the worker saves the lights it's about to change; this puts them back.
+async function undoLights() {
+  try {
+    const r = await api("/home", { method: "POST", body: JSON.stringify({ undo: true }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    setHomeLights(j.lights, j.scenes); logSys("Undid the last light change.");
+    setTimeout(() => refreshHome(), 1500);
+    return true;
+  } catch (e) { logSys("Couldn't undo: " + e.message); return false; }
+}
 let homeChain = Promise.resolve();
 function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
 async function homeTagNow(a) {
   if (!feat.home) { logSys("Light control isn't connected on the uplink yet."); return; }
+  if (a.undo) { await undoLights(); return; }
   if (a.scene) {
     const id = homeRefs[String(a.scene).toLowerCase()];
     const sc = homeCache.scenes.find((x) => x.id === id);
@@ -1462,7 +1475,7 @@ ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat aske
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
-${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes and routines in the status ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when Mat says one's name or clearly asks for it, output <scene ref="s1"/>. If it plays a song, reply with at most three or four words so you don't talk over the music. "Stand down" (or "stop the music", "lights back to normal") means the Stand Down routine, which stops the song and puts the lights back. If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
+${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes and routines in the status ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when Mat says one's name or clearly asks for it, output <scene ref="s1"/>. If it plays a song, reply with at most three or four words so you don't talk over the music. "Stand down" (or "stop the music", "lights back to normal") means the Stand Down routine, which stops the song and puts the lights back. "Undo that", "put it back" or "change it back" right after a light change means output <undo/>: it restores the lights your last light tag changed (one step only; it doesn't undo scenes or routines). If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
@@ -1491,7 +1504,7 @@ function liveContext() {
 /* ---------------- calendar actions (confirm card) ---------------- */
 function hideTags(t) {
   return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 function parseAttrs(str) {
@@ -1690,6 +1703,7 @@ async function ask(userText) {
       return "";
     });
     pending = pending.replace(/<lights\b([^>]*)\/?>/gi, (_, attrs) => { homeTag(parseAttrs(attrs)); return ""; });
+    pending = pending.replace(/<undo\s*\/?>/gi, () => { homeTag({ undo: true }); return ""; });
     pending = pending.replace(/<scene\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); homeTag({ scene: a.ref || a.scene || "" }); return ""; });
     pending = pending.replace(/<(remember|forget)>([\s\S]*?)<\/\1>/gi, (_, kind, t) => {
       memoryTag(kind.toLowerCase(), t.trim());
@@ -2291,6 +2305,7 @@ document.addEventListener("pointerup", () => { if (panel.sliding) { panel.slidin
 document.addEventListener("pointercancel", () => { panel.sliding = false; }, true);
 // Any touch keeps the panel awake; a tap on the dark cover only wakes it.
 document.addEventListener("pointerdown", () => { if (cfg.panel && !document.body.classList.contains("idle")) panel.poke(); }, true);
+$("undoBtn").onclick = async () => { $("undoBtn").disabled = true; const ok = await undoLights(); if (!ok) $("homeStat").textContent = "NOTHING TO UNDO"; $("undoBtn").disabled = false; };
 $("idleCover").addEventListener("click", (e) => { e.stopPropagation(); panel.wake(); });
 document.addEventListener("visibilitychange", () => { if (cfg.panel && !document.hidden) { panel.keepAwake(); refreshHome(); } });
 

@@ -91,6 +91,8 @@ try:
         # scene
         page.locator(".scene-btn", has_text="It's Showtime").click(); page.wait_for_timeout(400)
         check(posts[-1] == {"scene": "scene.its_showtime"}, "scene button runs the scene")
+        page.click("#undoBtn"); page.wait_for_timeout(400)
+        check(posts[-1] == {"undo": True}, "panel UNDO button")
         # routine with a sound: plays here, Stand Down stops it and restores
         page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
         check(posts[-1] == {"scene": "script.rip_and_tear"} and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs and its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
