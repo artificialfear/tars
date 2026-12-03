@@ -289,6 +289,71 @@
   .boot .small { color: var(--muted); font-size: 12px; letter-spacing: .3em; margin-top: 16px; }
   .boot.hidden { display: none; }
 
+
+  /* --- panel mode (wall tablet): TARS on the left, the house on the right --- */
+  .home { display: none; }
+  body.panel .home { display: flex; }
+  body.panel .wrap { max-width: none; padding: 10px 18px 12px; height: 100dvh;
+    display: grid; grid-template-columns: minmax(260px, 34%) 1fr; grid-template-rows: auto 1fr auto; column-gap: 22px; }
+  body.panel header { grid-column: 1 / -1; }
+  body.panel .robot { grid-column: 1; grid-row: 2; align-self: center; margin: 8px auto;
+    width: min(100%, calc((100dvh - 250px) / 2.05)); }
+  body.panel .dock { grid-column: 1; grid-row: 3; }
+  body.panel .dock .hint { display: none; }
+  body.panel .dock .talk-row { margin: 4px 0 8px; }
+  body.panel .home { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
+  @media (orientation: portrait), (max-width: 820px) {
+    body.panel .wrap { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; height: auto; min-height: 100dvh; }
+    body.panel .robot { grid-row: 2; width: min(50vw, calc(30dvh / 2.05)); }
+    body.panel .dock { grid-row: 3; }
+    body.panel .home { grid-column: 1; grid-row: 4; }
+  }
+  .home { flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 2px 12px; -webkit-overflow-scrolling: touch; }
+  .home-head { display: flex; align-items: baseline; gap: 12px; }
+  .home-head .clock { font-size: 34px; letter-spacing: .06em; }
+  .home-head .hstat { color: var(--muted); font-size: 12px; letter-spacing: .12em; flex: 1; }
+  .scenes { display: flex; flex-wrap: wrap; gap: 10px; }
+  .scene-btn { flex: 1 1 180px; min-height: 64px; border-radius: 14px; border: 1px solid var(--accent); background: var(--accent-dim);
+    color: var(--accent); font-size: 18px; letter-spacing: .1em; cursor: pointer; touch-action: manipulation; text-transform: uppercase; }
+  .scene-btn:active, .scene-btn.busy { background: var(--accent); color: #000; }
+  .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+  .room { border: 1px solid var(--line); border-radius: 14px; background: rgba(18, 20, 24, .78); padding: 10px 12px 6px;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  [data-theme="light"] .room { background: rgba(241, 242, 244, .9); }
+  .room-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .room-head h4 { margin: 0; flex: 1; font-size: 15px; letter-spacing: .16em; text-transform: uppercase; }
+  .room-head button { min-width: 62px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
+    cursor: pointer; letter-spacing: .1em; font-size: 12px; touch-action: manipulation; }
+  .lt { padding: 8px 0; border-top: 1px dashed var(--line); }
+  .lt:first-of-type { border-top: 0; }
+  .lt-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  .lt-name { flex: 1; font-size: 15px; line-height: 1.2; }
+  .lt-name small { display: block; color: var(--muted); font-size: 11px; letter-spacing: .08em; }
+  .lt.off .lt-name { color: var(--muted); }
+  .lt.offline { opacity: .45; }
+  .sw { width: 64px; height: 36px; border-radius: 18px; border: 1px solid var(--line); background: var(--bg); position: relative; cursor: pointer;
+    flex: none; touch-action: manipulation; padding: 0; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: var(--muted); transition: left .15s, background .15s; }
+  .sw.on { background: var(--accent-dim); border-color: var(--accent); }
+  .sw.on::after { left: 31px; background: var(--accent); }
+  .sw.confirm { border-color: var(--danger); }
+  .lt input[type=range] { width: 100%; height: 34px; margin: 2px 0 0; accent-color: var(--accent); touch-action: pan-y; }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; touch-action: manipulation; }
+  .swatch.wht { font-size: 9px; color: #222; letter-spacing: 0; }
+  .room.outlets { border-style: dashed; }
+  /* The panel's own room gets the full width, its lights side by side. */
+  .room.featured { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .room.featured .lts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 18px; }
+  .room.featured .lt { border-top: 1px dashed var(--line); }
+  .swatch { width: 30px; height: 30px; }
+  .swatches { gap: 6px; }
+  .home .note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .idle-cover { position: fixed; inset: 0; z-index: 45; background: #000; display: none; place-items: center; text-align: center; cursor: pointer; }
+  body.idle .idle-cover { display: grid; }
+  .idle-cover .clock { font-size: 96px; color: #3a3f46; letter-spacing: .08em; }
+  .idle-cover .small { color: #2a2e34; letter-spacing: .3em; font-size: 12px; margin-top: 8px; }
+
   @media (max-width: 560px) {
     /* Phones: TARS is a bit stockier and sized to the screen height so the
        talk button and type box (one row, pinned to the bottom) are always visible. */
@@ -374,6 +439,12 @@
       <div class="sethint">Drag a bar or tap − / +. TARS confirms the change out loud.</div>
     </div>
   </div>
+
+  <section class="home" id="home" aria-label="House controls">
+    <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span></div>
+    <div class="scenes" id="scenes"></div>
+    <div class="rooms" id="rooms"></div>
+  </section>
   <span id="sub" hidden></span>
 
   <div class="dock">
@@ -396,6 +467,8 @@
   </div>
 
 </div>
+
+<div class="idle-cover" id="idleCover" aria-label="Tap to wake"><div><div class="clock" id="idleClock"></div><div class="small">TAP TO WAKE</div></div></div>
 
 <dialog id="settings">
   <div class="dlg-head"><h3>SYSTEM SETTINGS</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
@@ -423,6 +496,8 @@
     <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
     <label class="check"><input type="checkbox" id="cfgSearch"> Allow web search for news, scores, and other live info (about a penny per search)</label>
     <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
+    <label class="check"><input type="checkbox" id="cfgPanel"> Panel mode on this device: light controls beside TARS, screen stays on, dims when idle (for a wall tablet)</label>
+    <div class="row"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
     <hr>
     <div class="field">
       <label>VOICE LIBRARY</label>
@@ -466,7 +541,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -479,7 +554,10 @@ const store = {
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
   voiceOn: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true,
+  panel: false, panelRoom: "Movie Room", panelDim: 5,
 }, store.get("cfg", {}));
+// ?panel=1 in the address turns panel mode on for this device (handy for a home-screen shortcut).
+if (new URLSearchParams(location.search).get("panel") === "1") { cfg.panel = true; store.set("cfg", cfg); }
 // What the uplink can do (from /ping), remembered between visits.
 const feat = Object.assign({ memory: false, push: false, live: false, logs: false, home: false, calendars: [], vapidPublicKey: "" }, store.get("feat", {}));
 const settings = Object.assign({ humor: 75, honesty: 90, discretion: 80 }, store.get("settings", {}));
@@ -1191,6 +1269,10 @@ async function refreshCalendar() {
 /* ---------------- home: lights through Home Assistant ---------------- */
 const homeCache = { at: 0, lights: [], scenes: [], text: "" };
 let homeRefs = {};       // l1, l2… → light entity id, s1, s2… → scene entity id, from the latest status
+// A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
+function isOutlet(l) { return l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name)); }
+// Outlets that sound like they power a computer or audio gear need a second tap.
+function isRiskyOutlet(l) { return isOutlet(l) && /pc|daw|mix|computer|server|sub ?woofer|speaker|amp/i.test(l.name); }
 function homeText() {
   if (!homeCache.lights.length && !homeCache.scenes.length) return "";
   homeRefs = {}; let n = 0; const byArea = new Map();
@@ -1199,8 +1281,7 @@ function homeText() {
     const area = l.area || "No room";
     if (!byArea.has(area)) byArea.set(area, []);
     const st = l.offline ? "offline" : l.on ? "on" + (l.brightness != null ? " " + l.brightness + "%" : "") : "off";
-    // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
-    const outlet = l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name));
+    const outlet = isOutlet(l);
     const can = [outlet && "outlet", l.dims && "dims", l.color && "color", l.temp && "white temp"].filter(Boolean).join(", ");
     byArea.get(area).push(`- [${ref}] ${l.name}: ${st}${can ? " (" + can + ")" : ""}`);
   }
@@ -1212,14 +1293,17 @@ function homeText() {
   }
   return t;
 }
-function setHomeLights(lights, scenes) { homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; homeCache.at = Date.now(); homeCache.text = homeText(); }
+function setHomeLights(lights, scenes) {
+  homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; homeCache.at = Date.now(); homeCache.text = homeText();
+  homeCache.error = ""; if (typeof panel !== "undefined") panel.render();
+}
 async function refreshHome() {
   if (!feat.home || !uplinkReady()) return;
   try {
     const r = await api("/home"); const j = await r.json();
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     setHomeLights(j.lights, j.scenes);
-  } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); }
+  } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); if (typeof panel !== "undefined") panel.render(); }
 }
 let homeChain = Promise.resolve();
 function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
@@ -1751,6 +1835,11 @@ function openSettings() {
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
   $("cfgLive").checked = cfg.liveVoice; $("cfgAutoMem").checked = cfg.autoMemory;
+  $("cfgPanel").checked = cfg.panel; $("cfgPanelDim").value = String(cfg.panelDim);
+  const rooms = [...new Set(homeCache.lights.map((l) => l.area).filter(Boolean))];
+  if (!rooms.includes(cfg.panelRoom)) rooms.unshift(cfg.panelRoom);
+  $("cfgPanelRoom").innerHTML = ""; for (const r of rooms) { const o = document.createElement("option"); o.value = o.textContent = r; $("cfgPanelRoom").appendChild(o); }
+  $("cfgPanelRoom").value = cfg.panelRoom;
   if (!$("settings").open) $("settings").showModal();
   loadServerPanels();
 }
@@ -1762,7 +1851,10 @@ function saveCfg() {
   if (cfg.bg !== $("cfgBg").checked) { cfg.bg = $("cfgBg").checked; space.update(); }
   if (cfg.deviceLoc !== $("cfgDeviceLoc").checked) { cfg.deviceLoc = $("cfgDeviceLoc").checked; weatherCache.at = 0; if (cfg.deviceLoc) refreshWeather(); }
   cfg.filterAmt = +$("cfgFilterAmt").value; $("out-filter").textContent = cfg.filterAmt + "%";
+  const panelWas = cfg.panel;
+  cfg.panel = $("cfgPanel").checked; cfg.panelDim = +$("cfgPanelDim").value; cfg.panelRoom = $("cfgPanelRoom").value || cfg.panelRoom;
   store.set("cfg", cfg); applyFilter();
+  if (panelWas !== cfg.panel) panel.apply(); else panel.render();
 }
 $("settingsBtn").onclick = openSettings;
 $("closeSettings").onclick = () => $("settings").close();
@@ -1774,7 +1866,7 @@ $("settings").addEventListener("close", async () => {
     buildCache(true);
   }
 });
-["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem"].forEach((id) =>
+["cfgWorker", "cfgCode", "cfgVoice", "cfgVoiceOn", "cfgFilter", "cfgFilterAmt", "cfgFillers", "cfgDeviceLoc", "cfgSearch", "cfgBg", "cfgLive", "cfgAutoMem", "cfgPanel", "cfgPanelRoom", "cfgPanelDim"].forEach((id) =>
   $(id).addEventListener("input", () => saveCfg()));
 $("testBtn").onclick = async () => {
   saveCfg(); $("testOut").textContent = "Testing…";
@@ -1905,12 +1997,185 @@ $("logsBtn").onclick = async () => {
   } catch (e) { pre.textContent = "Couldn't load: " + e.message; }
 };
 
+
+/* ---------------- panel mode: touch controls for the lights ---------------- */
+const SWATCHES = [["red", "#ff3b30"], ["orange", "#ff9500"], ["yellow", "#ffd60a"], ["green", "#34c759"], ["cyan", "#32d2f0"],
+  ["blue", "#0a6cff"], ["purple", "#8e44ff"], ["magenta", "#ff2d95"]];
+const panel = {
+  timer: null, idleTimer: null, lock: null, armed: {}, sending: new Set(),
+  apply() {
+    document.body.classList.toggle("panel", !!cfg.panel);
+    clearInterval(this.timer); this.timer = null;
+    if (cfg.panel) {
+      this.render(); this.tick();
+      this.timer = setInterval(() => this.tick(), 1000);
+      this.keepAwake(); this.poke();
+    } else { this.release(); document.body.classList.remove("idle"); }
+  },
+  // Every second: clock; every 8 seconds while visible and awake: fresh light states.
+  tick() {
+    const t = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    $("homeClock").textContent = t; $("idleClock").textContent = t;
+    if (!document.hidden && feat.home && uplinkReady() && Date.now() - homeCache.at > (document.body.classList.contains("idle") ? 60000 : 8000) && !this.sending.size) refreshHome();
+  },
+  async keepAwake() {
+    try { if ("wakeLock" in navigator && !this.lock) { this.lock = await navigator.wakeLock.request("screen"); this.lock.addEventListener("release", () => { this.lock = null; }); } } catch {}
+  },
+  release() { try { this.lock && this.lock.release(); } catch {} this.lock = null; },
+  poke() {
+    clearTimeout(this.idleTimer);
+    if (cfg.panel && cfg.panelDim > 0) this.idleTimer = setTimeout(() => { if (mode === "standby") document.body.classList.add("idle"); else this.poke(); }, cfg.panelDim * 60000);
+  },
+  wake() { document.body.classList.remove("idle"); this.poke(); this.keepAwake(); if (Date.now() - homeCache.at > 3000) refreshHome(); },
+  async send(body, ids) {
+    ids.forEach((id) => this.sending.add(id));
+    try {
+      const r = await api("/home", { method: "POST", body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      ids.forEach((id) => this.sending.delete(id));
+      // Keep what was just set on screen; Home Assistant can report the old state for a moment.
+      const keep = new Map(homeCache.lights.filter((l) => ids.includes(l.id)).map((l) => [l.id, l]));
+      setHomeLights((j.lights || []).map((l) => keep.has(l.id) && !l.offline ? { ...l, on: keep.get(l.id).on, brightness: keep.get(l.id).brightness ?? l.brightness } : l), j.scenes);
+    } catch (e) {
+      ids.forEach((id) => this.sending.delete(id));
+      $("homeStat").textContent = "THE HOUSE DIDN'T ANSWER: " + e.message.toUpperCase();
+      reportProblem("home", "panel: " + e.message); homeCache.at = 0; refreshHome();
+    }
+  },
+  setLocal(ids, on, extra = {}) {
+    for (const l of homeCache.lights) if (ids.includes(l.id)) { l.on = on; if (extra.brightness != null) l.brightness = extra.brightness; }
+    this.render();
+  },
+  toggle(l) {
+    if (l.offline) return;
+    if (l.on && isRiskyOutlet(l) && !this.armed[l.id]) {
+      this.armed[l.id] = true; this.render();
+      setTimeout(() => { delete this.armed[l.id]; this.render(); }, 4000);
+      return;
+    }
+    delete this.armed[l.id];
+    const on = !l.on; this.setLocal([l.id], on); this.send({ ids: [l.id], on }, [l.id]);
+  },
+  room(area, on) {
+    const ids = homeCache.lights.filter((l) => l.area === area && !isOutlet(l) && !l.offline).map((l) => l.id);
+    if (!ids.length) return;
+    this.setLocal(ids, on); this.send({ ids, on }, ids);
+  },
+  dimTimers: {},
+  dim(l, v, final) {
+    v = +v; const on = v > 0;
+    l.on = on; if (on) l.brightness = v;
+    clearTimeout(this.dimTimers[l.id]);
+    const go = () => this.send(on ? { ids: [l.id], on: true, brightness: v } : { ids: [l.id], on: false }, [l.id]);
+    if (final) go(); else this.dimTimers[l.id] = setTimeout(go, 350);
+  },
+  color(l, c) {
+    const body = { ids: [l.id], on: true }; if (c.kelvin) body.kelvin = c.kelvin; else body.color = c.name;
+    this.setLocal([l.id], true); this.send(body, [l.id]);
+  },
+  async scene(sc, btn) {
+    btn.classList.add("busy");
+    try {
+      const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      setHomeLights(j.lights, j.scenes); logSys("Scene: " + sc.name);
+    } catch (e) { $("homeStat").textContent = "SCENE FAILED: " + e.message.toUpperCase(); reportProblem("home", "panel scene: " + e.message); }
+    btn.classList.remove("busy");
+  },
+  lightRow(l) {
+    const row = document.createElement("div");
+    row.className = "lt" + (l.on ? "" : " off") + (l.offline ? " offline" : "");
+    const top = document.createElement("div"); top.className = "lt-row";
+    const name = document.createElement("div"); name.className = "lt-name"; name.textContent = l.name;
+    const sub = document.createElement("small");
+    sub.textContent = l.offline ? "OFFLINE" : this.armed[l.id] ? "TAP AGAIN TO CUT POWER" : l.on ? (l.brightness != null ? l.brightness + "%" : "ON") : "OFF";
+    name.appendChild(sub);
+    const sw = document.createElement("button"); sw.type = "button";
+    sw.className = "sw" + (l.on ? " on" : "") + (this.armed[l.id] ? " confirm" : "");
+    sw.setAttribute("aria-label", (l.on ? "Turn off " : "Turn on ") + l.name); sw.disabled = !!l.offline;
+    sw.onclick = () => this.toggle(l);
+    top.append(name, sw); row.appendChild(top);
+    if (l.dims && !l.offline) {
+      const r = document.createElement("input"); r.type = "range"; r.min = 0; r.max = 100; r.step = 1;
+      r.value = l.on ? (l.brightness ?? 100) : 0; r.setAttribute("aria-label", "Brightness of " + l.name);
+      r.oninput = () => { sub.textContent = +r.value ? r.value + "%" : "OFF"; this.dim(l, r.value, false); };
+      r.onchange = () => this.dim(l, r.value, true);
+      row.appendChild(r);
+    }
+    if ((l.color || l.temp) && !l.offline) {
+      const sw2 = document.createElement("div"); sw2.className = "swatches";
+      const list = (l.color ? SWATCHES.map(([n, hex]) => ({ name: n, hex })) : []).concat(l.temp || l.color ? [{ name: "warm", kelvin: 2700, hex: "#ffc27a" }, { name: "cool", kelvin: 5000, hex: "#e6efff" }] : []);
+      for (const c of list) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (c.kelvin ? " wht" : "");
+        b.style.background = c.hex; b.title = c.name; b.setAttribute("aria-label", "Set " + l.name + " to " + c.name);
+        if (c.kelvin) b.textContent = c.name === "warm" ? "W" : "C";
+        b.onclick = () => this.color(l, c);
+        sw2.appendChild(b);
+      }
+      row.appendChild(sw2);
+    }
+    return row;
+  },
+  render() {
+    if (!cfg.panel) return;
+    if (this.sliding) return;            // don't rebuild under a finger mid-drag
+    const stat = $("homeStat"), scenes = $("scenes"), rooms = $("rooms");
+    if (!feat.home) { stat.textContent = "LIGHT CONTROL ISN'T CONNECTED ON THE UPLINK"; scenes.innerHTML = rooms.innerHTML = ""; return; }
+    if (homeCache.error && !homeCache.lights.length) { stat.textContent = "CAN'T REACH THE HOUSE: " + homeCache.error.toUpperCase(); return; }
+    if (!homeCache.lights.length) { stat.textContent = "CONNECTING TO THE HOUSE…"; return; }
+    const lights = homeCache.lights.filter((l) => !isOutlet(l));
+    const onCount = lights.filter((l) => l.on).length;
+    stat.textContent = homeCache.error ? "HOUSE LINK FLAKY: " + homeCache.error.toUpperCase() : onCount + " OF " + lights.length + " LIGHTS ON";
+    scenes.innerHTML = "";
+    for (const sc of homeCache.scenes) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "scene-btn"; b.textContent = sc.name;
+      b.onclick = () => this.scene(sc, b); scenes.appendChild(b);
+    }
+    const areas = [...new Set(lights.map((l) => l.area || "Other"))]
+      .sort((a, b) => (a === cfg.panelRoom ? -1 : b === cfg.panelRoom ? 1 : a.localeCompare(b)));
+    rooms.innerHTML = "";
+    for (const area of areas) {
+      const card = document.createElement("div"); card.className = "room";
+      const head = document.createElement("div"); head.className = "room-head";
+      const h = document.createElement("h4"); h.textContent = area;
+      const on = document.createElement("button"); on.type = "button"; on.textContent = "ALL ON"; on.onclick = () => this.room(area, true);
+      const off = document.createElement("button"); off.type = "button"; off.textContent = "ALL OFF"; off.onclick = () => this.room(area, false);
+      head.append(h, on, off); card.appendChild(head);
+      const list = document.createElement("div"); list.className = "lts";
+      if (area === cfg.panelRoom) card.classList.add("featured");
+      for (const l of lights.filter((x) => (x.area || "Other") === area)) list.appendChild(this.lightRow(l));
+      card.appendChild(list);
+      rooms.appendChild(card);
+    }
+    const outlets = homeCache.lights.filter(isOutlet);
+    if (outlets.length) {
+      const card = document.createElement("div"); card.className = "room outlets";
+      const head = document.createElement("div"); head.className = "room-head";
+      const h = document.createElement("h4"); h.textContent = "Outlets"; head.appendChild(h); card.appendChild(head);
+      const n = document.createElement("div"); n.className = "note"; n.textContent = "Not included in ALL ON / ALL OFF. Computer and audio outlets need a second tap to turn off.";
+      card.appendChild(n);
+      for (const l of outlets) { const row = this.lightRow(l); row.querySelector(".lt-name small").textContent = (l.area ? l.area.toUpperCase() + " · " : "") + row.querySelector(".lt-name small").textContent; card.appendChild(row); }
+      rooms.appendChild(card);
+    }
+  },
+};
+if (cfg.panel) document.body.classList.add("panel");   // layout right away; controls start at power-on
+// Pause re-renders while a brightness slider is being dragged.
+document.addEventListener("pointerdown", (e) => { if (e.target.matches && e.target.matches(".lt input[type=range]")) panel.sliding = true; }, true);
+document.addEventListener("pointerup", () => { if (panel.sliding) { panel.sliding = false; setTimeout(() => panel.render(), 400); } }, true);
+document.addEventListener("pointercancel", () => { panel.sliding = false; }, true);
+// Any touch keeps the panel awake; a tap on the dark cover only wakes it.
+document.addEventListener("pointerdown", () => { if (cfg.panel && !document.body.classList.contains("idle")) panel.poke(); }, true);
+$("idleCover").addEventListener("click", (e) => { e.stopPropagation(); panel.wake(); });
+document.addEventListener("visibilitychange", () => { if (cfg.panel && !document.hidden) { panel.keepAwake(); refreshHome(); } });
+
 /* ---------------- installable app ---------------- */
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-function history_replace() { try { window.history.replaceState(null, "", location.pathname); } catch {} }
+function history_replace() { try { window.history.replaceState(null, "", location.pathname + (cfg.panel ? "?panel=1" : "")); } catch {} }
 /* ---------------- power on ---------------- */
 $("boot").addEventListener("click", async () => {
   $("boot").classList.add("hidden");
@@ -1922,7 +2187,8 @@ $("boot").addEventListener("click", async () => {
     return;
   }
   if (!res.ok) { logSys("Uplink problem: " + res.msg); return; }
-  refreshWeather(); refreshCalendar(); refreshMemory();
+  refreshWeather(); refreshCalendar(); refreshMemory(); refreshHome();
+  if (cfg.panel) panel.apply();
   const fromBriefing = new URLSearchParams(location.search).get("briefing");
   if (fromBriefing) history_replace();
   addMsg("tars", "TARS", LINES.boot);

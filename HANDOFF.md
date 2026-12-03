@@ -81,6 +81,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Scenes: the template also returns scene.* (Settings > Automations & scenes > Scenes in HA). Status lists them as [s1]…; tag `<scene ref="s1"/>`; POST /home {scene}. Back Deck Light (Smart Life bulb) is powered by the Kasa wall switch Back Deck Lights; the prompt prefers a room's switch when its bulb is offline.
 - Client: LIGHTS status section with refs [l1]…, refreshed every 20 s before a question; tag `<lights ref="l1 l2" power="on|off" brightness kelvin color/>` runs immediately (no card), logged in the mission log; failures go to the problem log.
 
+## v2.3 (2026-12-02): panel mode
+- `cfg.panel` (per device; ?panel=1 sets it), `cfg.panelRoom` (default "Movie Room", shown first and full width), `cfg.panelDim` minutes (0 = never). body.panel switches .wrap to a two-column grid (TARS + dock left, #home right; stacked in portrait).
+- `panel` object: polls /home every 8 s (60 s while dimmed), Wake Lock to keep the screen on, idle cover with clock, optimistic updates, slider sends 350 ms after the last move and on release, re-render paused while a slider is held. isOutlet()/isRiskyOutlet() shared with the voice prompt: outlets excluded from room ALL ON/OFF; risky outlets (pc/daw/mix/computer/speaker/amp/subwoofer) need a second tap within 4 s to turn off.
+- Test: tests/panel_test.py (port 8002).
+
 ## Testing
 `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
