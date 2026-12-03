@@ -675,7 +675,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.9.1";
+const VERSION = "2.10.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -844,6 +844,7 @@ const LINES = {
   noUplink: "I've lost the uplink. Check my settings.",
   noHear: "I didn't catch that. Try again.",
   added: "Copy that. It's on the calendar.",
+  addFailed: "Calendar didn't take it. Details are on screen.",
   cancelled: "Scrubbed.",
   changed: "Done. The calendar is updated.",
   deleted: "Gone. It's off the calendar.",
@@ -1312,7 +1313,7 @@ function renderMini() {
     const body = (m.querySelector(".body") || m).textContent.trim();
     d.className = m.classList.contains("me") ? "me" : m.classList.contains("sys") ? "sys" : "tars";
     d.textContent = (d.className === "me" ? "> " : d.className === "sys" ? "* " : "") + (body || "…");
-    if (m.querySelector(".action-card")) d.textContent += "  [tap to confirm]";
+    if (m.querySelector(".action-card:not(.receipt)")) d.textContent += "  [tap to confirm]";
     box.appendChild(d);
   }
   const sub = $("sub").textContent.trim();
@@ -1668,7 +1669,7 @@ How you speak (everything you write is read aloud by a text-to-speech voice):
 - Never say you're an AI language model or mention Claude, Anthropic, prompts, status blocks, or settings tags. You are TARS.
 - Live data: the status blocks give you the weather and Mat's calendar. Use them whenever they're relevant (plans, clothing, timing, "what's my day look like"), but don't recite them unprompted. Say times naturally ("four thirty"). Only report events that are actually listed; never invent one.
 ${cfg.search ? `- Web search: you have a web_search tool. Use it only for current information you can't know otherwise: news, sports scores and schedules, business hours, prices, recent releases, anything about today. Never search for the weather or Mat's calendar (you already have both) or for general knowledge you already know. Before searching, say one very short in-character line like "Checking." Then give the answer in one to three spoken sentences. No URLs, no source lists; you may name a source in passing ("according to ESPN"). If results are unclear or conflicting, say so instead of guessing.` : `- You can't browse the internet right now (web search is switched off in your settings). For news, scores, or other live information, say plainly that your search uplink is offline instead of guessing.`}
-${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app shows Mat an Add/Cancel card, so after the tag, read back the key details in one short sentence and tell him to confirm on screen. Never claim it's already added. You can only add events, not edit or delete them.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
+${calWrite ? `- Adding to Mat's calendar: when Mat asks you to add, schedule, or put something on his calendar, output exactly one tag like <event title="Dentist" start="2026-12-03T15:00" end="2026-12-03T16:00" location="Smile Dental" alert="30"/> and for an all-day event use allday="true" with start="2026-12-05" (end optional, inclusive). When he asks you to remind him of something at a time, output <reminder text="Call Mom" at="2026-12-02T18:30"/>. Rules: work out real dates from the current date in the latest status ("Thursday" means the next Thursday); times are Mat's local time in 24-hour form; if he gives no end, leave end out (it defaults to one hour); alert is minutes before (default 10, use 0 for "at the time"); omit attributes you don't know; never put double quotes inside a value. If the day or time is genuinely unclear, ask instead of guessing. The app adds it right away, with no confirm step, so after the tag confirm it in one short sentence with the key details, in character ("Dentist, Thursday at three. It's on the calendar."). If the app can't add it, it will tell Mat itself.` : `- You can't add things to Mat's calendar yet (Google sign-in isn't set up). If he asks, say so briefly.`}
 ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat asked you to keep. Use them whenever they're relevant, without announcing that you're remembering. Save a note when Mat explicitly asks you to ("remember that…", "don't forget…", "make a note…"): start your reply with <remember>the note as one short third-person sentence, like Mat's dentist is Dr. Patel</remember> and confirm briefly.${cfg.autoMemory ? ` You may also save notes on your own, without announcing it, when Mat mentions something durable about himself that would help you later: people in his life and who they are, preferences and dislikes, routines, recurring commitments, ongoing projects, important upcoming dates. Don't save small talk, one-off moods, things already in MEMORY or on his calendar, anything you looked up, or sensitive details (health, money, passwords, other people's private matters) unless he asks you to. When a saved note is out of date, output <forget>key words of the old note</forget> followed by <remember>the corrected note</remember>. At most one or two notes per reply.` : ` Don't save anything he didn't ask you to.`} When he asks you to forget something, start with <forget>a few key words from that note</forget>. If he asks what you remember, sum up the notes briefly. Never claim to remember anything that isn't in MEMORY.` : ""}
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
@@ -1722,6 +1723,8 @@ function niceWhen(start, end, allDay) {
   if (end) { const e = new Date(end); if (!isNaN(e)) s += " to " + e.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }
   return s;
 }
+// <event …/> and <reminder …/> are added right away (Mat's choice, v2.10): TARS confirms out loud, and the
+// log shows a small receipt with UNDO (deletes what was just added). Moves and deletes still get a card.
 function actionCard(kind, a, anchor) {
   let ev;
   if (kind === "reminder") {
@@ -1737,38 +1740,54 @@ function actionCard(kind, a, anchor) {
   }
   const calInfo = feat.calendars.find((c) => c.key === String(a.calendar || "mine").toLowerCase());
   if (calInfo && calInfo.key !== "mine") ev.calendar = calInfo.key;
-  const card = document.createElement("div"); card.className = "action-card";
+  const card = document.createElement("div"); card.className = "action-card receipt";
   const valid = ev.start && /^\d{4}-\d{2}-\d{2}/.test(ev.start) && (ev.allDay || /T\d{2}:\d{2}/.test(ev.start));
   const alertTxt = ev.allDay ? "" : ev.alertMinutes === 0 ? "Alert at the time" : "Alert " + ev.alertMinutes + " min before";
-  card.innerHTML = `<div class="kind">${kind === "reminder" ? "ADD REMINDER" : ev.calendar ? "ADD TO " + calInfo.label.toUpperCase() + " CALENDAR" : "ADD TO CALENDAR"}</div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
-    <div class="row"><button class="btn primary add">ADD</button> <button class="btn cancel">CANCEL</button> <span class="status"></span></div>`;
+  const where = kind === "reminder" ? "REMINDER" : ev.calendar ? calInfo.label.toUpperCase() + " CALENDAR" : "CALENDAR";
+  card.innerHTML = `<div class="kind"></div><div class="ttl"></div><div class="when"></div><div class="loc"></div><div class="alrt"></div>
+    <div class="row"><span class="status"></span> <button class="btn undo" hidden>UNDO</button> <button class="btn retry" hidden>TRY AGAIN</button></div>`;
+  const kindEl = card.querySelector(".kind"), st = card.querySelector(".status"), undoB = card.querySelector(".undo"), retryB = card.querySelector(".retry");
+  kindEl.textContent = "ADDING TO " + where;
   card.querySelector(".ttl").textContent = ev.title;
-  card.querySelector(".when").textContent = valid ? niceWhen(ev.start, kind === "reminder" ? "" : ev.end, ev.allDay) : "Couldn't read the date/time. Cancel and try again.";
+  card.querySelector(".when").textContent = valid ? niceWhen(ev.start, kind === "reminder" ? "" : ev.end, ev.allDay) : "Couldn't read the date or time, so nothing was added.";
   card.querySelector(".loc").textContent = ev.location ? "At " + ev.location : "";
   card.querySelector(".alrt").textContent = alertTxt;
-  const addB = card.querySelector(".add"), canB = card.querySelector(".cancel"), st = card.querySelector(".status");
-  if (!valid) addB.disabled = true;
-  addB.onclick = async () => {
-    addB.disabled = canB.disabled = true; st.textContent = "Adding…"; st.className = "status";
+  (anchor || $("log")).appendChild(card);
+  $("log").scrollTop = $("log").scrollHeight;
+  const failed = (msg) => {
+    kindEl.textContent = "NOT ADDED"; st.textContent = msg; st.className = "status err";
+    openLog(); $("log").scrollTop = $("log").scrollHeight;
+    initAudio(); speak(LINES.addFailed);
+  };
+  if (!valid) { failed("Ask again with the day and time."); reportProblem("calendar-add", "unreadable date: " + JSON.stringify(a)); return; }
+  let added = null;
+  const add = async () => {
+    retryB.hidden = true; st.textContent = "Adding…"; st.className = "status";
     try {
       const r = await api("/calendar/add", { method: "POST", body: JSON.stringify(ev) });
       const j = await r.json();
       if (!r.ok) throw new Error((j.error || "HTTP " + r.status) + (j.detail ? " (" + j.detail + ")" : ""));
-      st.textContent = "✓ Added to " + (j.calendar && j.calendar !== "Mine" ? j.calendar + " calendar" : "Google Calendar"); st.className = "status done";
-      calCache.at = 0;
-      initAudio(); speak(LINES.added, { cache: true });
+      added = j; calCache.at = 0;
+      kindEl.textContent = (kind === "reminder" ? "REMINDER SET" : "ADDED TO " + where);
+      st.textContent = "✓ " + (j.calendar && j.calendar !== "Mine" ? j.calendar + " calendar" : "Google Calendar"); st.className = "status done";
+      undoB.hidden = !j.id;
     } catch (e) {
-      st.textContent = "Failed: " + e.message; st.className = "status err"; addB.disabled = canB.disabled = false;
+      retryB.hidden = false; failed("Failed: " + e.message);
       reportProblem("calendar-add", e.message);
     }
   };
-  canB.onclick = () => {
-    addB.disabled = canB.disabled = true; st.textContent = "Cancelled"; st.className = "status";
-    initAudio(); speak(LINES.cancelled, { cache: true });
+  retryB.onclick = () => add();
+  undoB.onclick = async () => {
+    undoB.disabled = true; st.textContent = "Removing…"; st.className = "status";
+    try {
+      const r = await api("/calendar/delete", { method: "POST", body: JSON.stringify({ calendar: ev.calendar || "mine", id: added.id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      kindEl.textContent = "REMOVED"; st.textContent = "Taken back off the calendar"; undoB.hidden = true; calCache.at = 0;
+      initAudio(); speak(LINES.cancelled, { cache: true });
+    } catch (e) { st.textContent = "Couldn't remove it: " + e.message; st.className = "status err"; undoB.disabled = false; reportProblem("calendar-undo", e.message); }
   };
-  (anchor || $("log")).appendChild(card);
-  openLog();   // confirm cards need the full-size log
-  $("log").scrollTop = $("log").scrollHeight;
+  add();
 }
 
 // Confirm card for moving/editing (<change ref="e3" …/>) or deleting (<cancel ref="e3"/>) an event.

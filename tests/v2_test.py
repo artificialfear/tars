@@ -172,8 +172,7 @@ try:
         state["replies"].append(['<event title="Dinner at Mom\'s" start="%sT18:00" calendar="family"/>' % d(5), "On the family calendar. Confirm on screen."])
         page.fill("#typeInput", "add dinner at mom's to the family calendar"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         card = page.locator(".action-card").last
-        check("ADD TO FAMILY CALENDAR" in card.inner_text(), "family add card labelled")
-        card.locator(".add").click(); page.wait_for_timeout(500)
+        check("ADDED TO FAMILY CALENDAR" in card.inner_text().upper(), "family add receipt labelled")
         add = [b for (pth, b) in state["posts"] if pth == "/calendar/add"]
         check(add and add[-1].get("calendar") == "family", "add goes to the family calendar")
         page.screenshot(path=str(SHOTS / "10-v2-cards.png"))

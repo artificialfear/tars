@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.10.0 — 2026-12-03
+- **Calendar adds happen right away:** when you ask TARS to add an event or set a reminder, he adds it straight away and confirms out loud. No more ADD/CANCEL card to tap.
+- The log keeps a small receipt for each one, with an **UNDO** button that takes it back off the calendar. Open the log by tapping TARS's left screen.
+- If Google refuses it, TARS says so, the log opens on the error, and **TRY AGAIN** retries.
+- Moving or deleting an event still asks for a tap on screen.
+
 ## v2.9.1 — 2026-12-03 (worker v2.5)
 - **Fades:** lights that can fade (the six Kasa lamps) now glide on, off and between levels over 1.5 seconds when TARS, the panel or House Lights changes them, including scenes and undo. Tuya and Govee lights can't fade, so they still switch instantly. Dragging a tile uses a quick 0.4-second fade so the lamp keeps up with your finger.
 
