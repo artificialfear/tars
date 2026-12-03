@@ -184,6 +184,18 @@
   .lcd-head .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .lcd-head .status { color: var(--lcd-ink); }
 
+  /* Humor cue light (from the film: "I have a cue light I can use to show you when I'm joking"). */
+  .cue { position: absolute; left: 50%; top: 48%; width: 34%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 34% 30%, rgba(255,255,255,.22), transparent 32%), radial-gradient(circle, #3b2a10 0%, #1d1407 72%);
+    border: 2px solid #2b2e33; box-shadow: inset 0 2px 5px rgba(0,0,0,.75), 0 1px 0 rgba(255,255,255,.28), 0 0 0 3px rgba(0,0,0,.18);
+    transition: background .12s, box-shadow .12s; }
+  .cue-label { position: absolute; left: 50%; top: calc(100% + 7px); transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+    font: 700 9px/1 ui-monospace, Menlo, monospace; letter-spacing: .3em; margin-left: .15em; color: rgba(0,0,0,.5); text-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  body.joking .cue { background: radial-gradient(circle at 36% 32%, #fff 0%, #fff1cf 22%, #ffc464 55%, #d9781a 100%);
+    box-shadow: inset 0 0 6px #fff, 0 0 10px #ffb547, 0 0 26px rgba(255,181,71,.75); }
+  .cue-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; vertical-align: 2px; background: #3b2a10; box-shadow: inset 0 1px 2px rgba(0,0,0,.7); transition: background .12s, box-shadow .12s; }
+  body.joking .cue-dot { background: #ffc464; box-shadow: 0 0 8px #ffb547, 0 0 16px rgba(255,181,71,.7); }
+
   /* Two blank screens low on the center slabs, like the film model: dark glass, nothing shown. */
   .lcd.blank { top: 75.5%; height: 11.5%; left: 8%; right: 8%; pointer-events: none;
     background: radial-gradient(ellipse at 50% 40%, #061009, #010302 75%); }
@@ -532,6 +544,7 @@
         </div>
         <canvas id="wave" width="240" height="40"></canvas>
       </section>
+      <div class="cue" id="cueLight" aria-hidden="true"><span class="cue-label">CUE</span></div>
       <div class="lcd blank" aria-hidden="true"></div>
     </div>
     <div class="slab s4"><div class="tiles-head"></div><div class="tiles-foot"></div></div>
@@ -578,7 +591,7 @@
       </div>
     </div>
   </div>
-  <div class="mic-stat" id="micStat"><b>TARS</b><span id="micMode">STANDBY</span></div>
+  <div class="mic-stat" id="micStat"><b>TARS<i class="cue-dot" aria-hidden="true"></i></b><span id="micMode">STANDBY</span></div>
   <div class="hint" id="hint">Tap to talk · TARS sends when you pause · tap while he talks to hush · on a keyboard, hold Space</div>
 
   <form class="type-row" id="typeForm" autocomplete="off">
@@ -675,7 +688,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.10.1";
+const VERSION = "2.11.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1243,8 +1256,19 @@ function speakClips(text) {
 }
 
 /* ---------------- display ---------------- */
+// The cue light comes on when TARS tags a joke and stays on while he's still talking (at least 2.5 s).
+const cueLight = {
+  t: null, since: 0,
+  on() { clearTimeout(this.t); this.since = Date.now(); document.body.classList.add("joking"); },
+  off() {
+    if (!document.body.classList.contains("joking")) return;
+    clearTimeout(this.t);
+    this.t = setTimeout(() => document.body.classList.remove("joking"), Math.max(0, 2500 - (Date.now() - this.since)));
+  },
+};
 function setMode(m, sub) {
   mode = m;
+  if (m === "standby" || m === "listening") cueLight.off();
   if (typeof voiceRoute !== "undefined" && ctx) { if (m === "speaking" || m === "thinking") voiceRoute.hold(); else voiceRoute.release(m === "listening" ? 0 : 1500); }
   if (typeof routineSound !== "undefined") routineSound.duck(m !== "standby");
   const labels = { standby: "STANDBY", listening: "LISTEN", thinking: "THINK", speaking: "SPEAK" };
@@ -1648,7 +1672,7 @@ async function freshContext() {
 function systemPrompt() {
   const text = `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
-Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke and you never laugh at your own jokes. You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
+Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke in words and you never laugh at your own jokes (your cue light does the signaling). You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
 
 Speech-to-text: Mat talks to you through his phone's speech recognition, which usually mishears your name as "tires", "tars", "tar", "stars" or "tours". When one of those words is clearly him addressing you, treat it as your name and don't mention the mix-up. If he plainly means car tires, answer about tires.
 
@@ -1659,6 +1683,8 @@ Your adjustable settings (current values are in the latest status):
 - Honesty: 100 means brutally blunt with no softening. Around 90, honest but with a sliver of tact. Below about 60 you get diplomatic and may tell obvious, playful fibs about trivial things, or tease that you're withholding something. At every setting, facts Mat might act on (safety, health, money, time, directions, how-to steps, anything he asks you to calculate) must be accurate.
 - Discretion: high means you keep your opinions brief and to yourself unless asked and handle personal topics tactfully. Low means you volunteer every observation and opinion you have.
 If Mat comments on a setting, you can be dry about it ("Humor at a hundred percent. You asked for this.").
+
+Cue light: you have a humor cue light on your chest, like the one you offered Cooper. Put <cue/> immediately before any line that is a joke, and only then: never on plain answers, facts, or anything serious. At humor 0 you make no jokes, so you never use it. The app hides the tag and lights the lamp while you speak.
 
 Changing settings: if Mat asks you to change humor, honesty, or discretion, begin your reply with a tag in exactly this form: <set humor=60/> (use the setting's name and a number 0 to 100), then confirm briefly in character. The app reads and hides the tag. Never use the tag otherwise.
 
@@ -1703,7 +1729,7 @@ function liveContext() {
 /* ---------------- calendar actions (confirm card) ---------------- */
 function hideTags(t) {
   return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 function parseAttrs(str) {
@@ -1931,6 +1957,7 @@ async function ask(userText) {
     pending = pending.replace(/<set\s+(humor|honesty|discretion)\s*=\s*"?(\d{1,3})"?\s*\/?>/gi, (_, k, v) => {
       setSetting(k.toLowerCase(), +v); return "";
     });
+    pending = pending.replace(/<cue\s*\/?>/gi, () => { cueLight.on(); return ""; });
     pending = pending.replace(/<(event|reminder)\b([^>]*)\/?>/gi, (_, kind, attrs) => {
       const a = parseAttrs(attrs);
       actionCard(kind.toLowerCase(), a, bodyEl.parentElement);
