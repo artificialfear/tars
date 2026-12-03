@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.4.0 — 2026-12-02 (worker v2.2)
+- **Routines with music:** say "Rip and Tear" and every light in the Basement, Movie Room and Studio goes red at full brightness while your song plays on the device you asked from (phone or the panel tablet). Say "stand down", tap STAND DOWN, or let the song finish, and the lights go back to how they were. The music ducks while TARS listens or talks.
+- Routines are Home Assistant scripts; any script shows up in TARS and on the panel (♪ marks one with a song). Add or replace a routine's song in Settings → ROUTINE SOUNDS (kept privately on your uplink, up to 20 MB).
+
 ## v2.3.2 — 2026-12-02
 - Light panel on a phone: no TARS figure, one column that fits the screen (no zooming out). Tablets keep TARS beside the controls.
 

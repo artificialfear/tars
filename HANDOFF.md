@@ -86,6 +86,12 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - `panel` object: polls /home every 8 s (60 s while dimmed), Wake Lock to keep the screen on, idle cover with clock, optimistic updates, slider sends 350 ms after the last move and on release, re-render paused while a slider is held. isOutlet()/isRiskyOutlet() shared with the voice prompt: outlets excluded from room ALL ON/OFF; risky outlets (pc/daw/mix/computer/speaker/amp/subwoofer) need a second tap within 4 s to turn off.
 - Test: tests/panel_test.py (port 8002).
 
+## v2.4 (2026-12-02): routines with music
+- HA scripts created through the config API: `script.rip_and_tear` (if no `scene.rip_and_tear_restore` exists, snapshot every light.* in areas basement/movie_room/studio with scene.create; then light.turn_on those areas red 100%) and `script.stand_down` (scene.turn_on the snapshot, then scene.delete it). Edit them in HA → Settings → Automations & scenes → Scripts.
+- Worker: template also returns script.*; POST /home {scene} runs scene.* or script.*. /media (GET list, GET ?for=, POST ?for= raw audio ≤20 MB with X-File-Name, POST ?for=&delete=1) stores audio in KV `media:<entity>` with metadata; /home also returns `media`.
+- Client: runRoutine() for voice and panel; routineSound plays the KV audio (cached in Cache Storage "tars-media", object URL), ducks to 15% when mode isn't standby, and on end runs the script named Stand Down. Running Stand Down stops the song. Settings → ROUTINE SOUNDS lists scripts (except Stand Down) with ADD/REPLACE, PLAY, REMOVE.
+- Mat's song: "The Only Thing They Fear Is You" (6.6 MB MP3), uploaded by Mat in Settings (Chrome's upload tool caps at 3.8 MB).
+
 ## Testing
 `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 

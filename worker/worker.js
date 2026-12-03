@@ -16,6 +16,7 @@
 //   POST /push/subscribe | /push/unsubscribe | /push/test
 //   GET  /briefing            latest briefing; POST /briefing makes a new one now
 //   GET  /home                lights in Home Assistant with rooms and state; POST /home switches them
+//   GET/POST /media           routine sounds (audio kept in KV, played by the app)
 //   GET  /google/connect?code=ACCESS_CODE, /google/callback   one-time Google sign-in (no header)
 // Scheduled (cron, every 15 min): morning briefing / evening preview pushes, daily credit check.
 //
@@ -61,7 +62,7 @@ export default {
     const cors = {
       "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0],
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, X-Access-Code",
+      "Access-Control-Allow-Headers": "Content-Type, X-Access-Code, X-File-Name",
       "Access-Control-Max-Age": "86400",
       "Access-Control-Expose-Headers": "X-Search",
       "Vary": "Origin",
@@ -83,6 +84,8 @@ export default {
 
     const code = request.headers.get("X-Access-Code") || "";
     if (!env.ACCESS_CODE || code !== env.ACCESS_CODE) return json({ error: "Access code rejected." }, 401);
+    // Routine sounds: audio files kept in KV (private; needs the access code), played by the app.
+    if (url.pathname === "/media") return media(request, url, env, cors, json);
     const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
     const tz = tzOf(env);
 
@@ -193,7 +196,7 @@ export default {
           if (!homeReady(env)) return json({ error: "Home Assistant isn't connected to the uplink yet." }, 400);
           try {
             if (request.method === "POST") await setLights(env, body);
-            return json({ ok: true, ...(await listHome(env)) });
+            return json({ ok: true, ...(await listHome(env)), media: await mediaList(env) });
           } catch (e) { log("home", e.message); return json({ error: e.message }, 502); }
         }
 
@@ -216,6 +219,39 @@ export default {
     ctx.waitUntil(runSchedule(env).catch((e) => writeLog(env, "schedule", e.message)));
   },
 };
+
+/* ------------------------------------------------------------------ routine sounds */
+// GET  /media                 list: [{ for, name, size, type }]
+// GET  /media?for=script.x    the audio file
+// POST /media?for=script.x    upload (raw audio body, up to 20 MB; X-File-Name header)
+// POST /media?for=script.x&delete=1
+const MEDIA_MAX = 20 * 1024 * 1024;
+async function mediaList(env) {
+  if (!env.KV) return [];
+  const list = await env.KV.list({ prefix: "media:" });
+  return list.keys.map((k) => ({ for: k.name.slice(6), ...(k.metadata || {}) }));
+}
+async function media(request, url, env, cors, json) {
+  if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
+  const target = url.searchParams.get("for") || "";
+  if (!target) return json({ items: await mediaList(env) });
+  if (!/^(scene|script)\.[a-z0-9_]+$/.test(target)) return json({ error: "Bad routine id." }, 400);
+  const key = "media:" + target;
+  if (request.method === "POST") {
+    if (url.searchParams.get("delete")) { await env.KV.delete(key); return json({ ok: true, items: await mediaList(env) }); }
+    const type = (request.headers.get("Content-Type") || "").split(";")[0];
+    if (!/^audio\//.test(type)) return json({ error: "That isn't an audio file." }, 400);
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength) return json({ error: "Empty file." }, 400);
+    if (buf.byteLength > MEDIA_MAX) return json({ error: "Too big (limit 20 MB)." }, 413);
+    const name = decodeURIComponent(request.headers.get("X-File-Name") || "sound").slice(0, 120);
+    await env.KV.put(key, buf, { metadata: { name, size: buf.byteLength, type, at: new Date().toISOString().slice(0, 10) } });
+    return json({ ok: true, items: await mediaList(env) });
+  }
+  const { value, metadata } = await env.KV.getWithMetadata(key, "arrayBuffer");
+  if (!value) return json({ error: "No sound for that routine." }, 404);
+  return new Response(value, { headers: { ...cors, "Content-Type": (metadata && metadata.type) || "audio/mpeg", "Cache-Control": "private, max-age=0" } });
+}
 
 /* ------------------------------------------------------------------ chat */
 
