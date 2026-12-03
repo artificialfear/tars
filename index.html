@@ -361,7 +361,7 @@
   .room .note { color: var(--muted); font-size: 11px; line-height: 1.4; margin: -4px 2px 8px; }
 
   /* A light is one tile: tap to switch, drag sideways to dim. The fill is the brightness, tinted with its color. */
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; }
   .room.featured .tiles { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
   .tile { position: relative; overflow: hidden; height: 56px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel);
     display: flex; align-items: center; gap: 9px; padding: 0 6px 0 12px; cursor: pointer; user-select: none; -webkit-user-select: none;
@@ -616,7 +616,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.6.0";
+const VERSION = "2.6.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
