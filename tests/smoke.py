@@ -44,7 +44,7 @@ try:
             ["<set hum", "or=40/>Copy that. Humor at forty", " percent. Dr. Brand would approve. ", "Anything else?"],
             ["The answer is 3", ".5 miles. ", "Don't make me ", "repeat it."],
             None,
-            ['<event title="Dentist" start="2026-12-03T15:00" loc', 'ation="Smile Dental" alert="30"/>Dentist, Thursday at three. On the calendar now.'],
+            ['<event title="Dentist" start="2026-12-03T15:00" loc', 'ation="Smile Dental" alert="30"/>'],
             ['<reminder text="Call Mom" at="2026-12-02T18:30"/>Reminder at six thirty tomorrow. Done.'],
             ['<event title="Winter concert" start="2026-12-05" allday="true"/>All-day concert Saturday. On the calendar.'],
             ['<event title="Dentist" start="2026-12-03T15:00"/>Dentist, Thursday at three. On the calendar.'],
@@ -194,7 +194,7 @@ try:
         page.fill("#typeInput", "add dentist thursday at 3"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1200)
         sysp = chat_bodies[3]["system"][0]["text"]
-        check("Adding to Mat's calendar" in sysp and "adds it right away" in sysp and "confirm on screen" not in sysp.split("Adding to Mat's calendar")[1].split("- ")[0], "prompt: calendar adds happen right away")
+        check("Adding to Mat's calendar" in sysp and "adds it right away" in sysp and "don't confirm or repeat the details yourself" in sysp and "confirm on screen" not in sysp.split("Adding to Mat's calendar")[1].split("- ")[0], "prompt: calendar adds happen right away")
         cards = page.locator(".action-card")
         check(cards.count() == 1, "event tag shows a receipt")
         ctext = cards.nth(0).inner_text()
@@ -203,6 +203,8 @@ try:
         check("<event" not in page.text_content("#log"), "event tag hidden from log")
         check(len(added) == 1 and added[0]["start"] == "2026-12-03T15:00" and added[0]["alertMinutes"] == 30 and added[0]["location"] == "Smile Dental", "event added without a tap")
         check("ADDED TO CALENDAR" in ctext.upper() and "Google Calendar" in ctext and cards.nth(0).locator(".add").count() == 0, "receipt says added, no ADD button")
+        said = [x for x in tts_texts if "Dentist" in x]
+        check(said and said[-1].startswith("Dentist, ") and said[-1].endswith(" at 3 PM. It's on the calendar."), "TARS says the details once Google has it (reply was just the tag): %s" % said)
         check("[tap to confirm]" not in page.text_content("#miniLog") if page.locator("#miniLog").count() else True, "mini log doesn't ask for a tap")
         # reminder
         page.fill("#typeInput", "remind me to call mom tomorrow at 6:30pm"); page.press("#typeInput", "Enter")
@@ -211,6 +213,7 @@ try:
         rtext = rc.inner_text(); print("   card:", rtext.replace("\n", " | "))
         check("Reminder: Call Mom" in rtext and "6:30 PM" in rtext and "Alert at the time" in rtext and "REMINDER SET" in rtext.upper(), "reminder set without a tap")
         check(len(added) == 2 and added[1]["end"] == "2026-12-02T18:45" and added[1]["alertMinutes"] == 0, "reminder sent as 15-min event with alert at time")
+        check(any(x.startswith("Reminder set. Call Mom, ") and "6:30 PM" in x for x in tts_texts), "reminder confirmed out loud: %s" % tts_texts[-2:])
         # all-day, then UNDO takes it back off
         page.fill("#typeInput", "put the winter concert on saturday"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1200)
