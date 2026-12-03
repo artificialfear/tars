@@ -8,7 +8,7 @@
 // a room, so side toggles like a plug's "LED" or a switch's "Motion sensor" setting stay out.
 const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- for s in states.light -%}
-{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.get("brightness"), "modes": s.attributes.get("supported_color_modes") or []}] -%}
+{%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.get("brightness"), "modes": s.attributes.get("supported_color_modes") or [], "cm": s.attributes.get("color_mode"), "rgb": s.attributes.get("rgb_color"), "k": s.attributes.get("color_temp_kelvin")}] -%}
 {%- endfor -%}
 {%- for s in states.switch -%}
 {%- set dev = device_id(s.entity_id) -%}
@@ -40,10 +40,16 @@ async function ha(env, path, body) {
 }
 
 // Lights plus scenes and scripts (routines built in Home Assistant: Settings > Automations & scenes).
+// Scenes TARS and the routines make for themselves (scene.tars_undo, scene.rip_and_tear_restore…)
+// aren't listed; restorePending says a routine's "put it back" scene is waiting for Stand Down.
+const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id);
+
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
   const raw = JSON.parse(await r.text());
-  const scenes = (raw.scenes || []).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const all = raw.scenes || [];
+  const restorePending = all.some((x) => /_restore$/.test(x.id) && internalScene(x.id));
+  const scenes = all.filter((x) => !internalScene(x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name));
   const lights = (raw.lights || [])
     .filter((x) => x.state !== "unavailable" || x.area)
     .map((x) => ({
@@ -56,9 +62,12 @@ export async function listHome(env) {
       dims: x.id.startsWith("light.") && !(x.modes.length === 1 && x.modes[0] === "onoff"),
       color: x.modes.some((m) => ["hs", "rgb", "rgbw", "rgbww", "xy"].includes(m)),
       temp: x.modes.includes("color_temp"),
+      // What it's showing now: an RGB color, or a white temperature (null when unknown or plain white).
+      rgb: x.state === "on" && Array.isArray(x.rgb) && x.rgb.length === 3 && !["color_temp", "white", "brightness", "onoff"].includes(x.cm) ? x.rgb.map((n) => Math.round(n)) : null,
+      kelvin: x.state === "on" && x.cm === "color_temp" && typeof x.k === "number" ? Math.round(x.k) : null,
     }))
     .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
-  return { lights, scenes };
+  return { lights, scenes, restorePending };
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
