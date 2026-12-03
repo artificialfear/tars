@@ -1,4 +1,4 @@
-// TARS uplink — Cloudflare Worker (v2.5)
+// TARS uplink — Cloudflare Worker (v2.6)
 // Holds the API keys so they never appear in the public GitHub repo. Deployed automatically from
 // GitHub by Cloudflare Workers Builds (see wrangler.toml); don't edit it in the Cloudflare dashboard.
 //
@@ -38,7 +38,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights } from "./lib/home.js";
 
-const VERSION = "2.5";
+const VERSION = "2.6";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -153,7 +153,7 @@ export default {
             } else if (body.action === "clear") {
               items = [];
             }
-            await env.KV.put("memory", JSON.stringify(items));
+            await kvPutRetry(env, "memory", JSON.stringify(items));
           }
           return json({ ok: true, items });
         }
@@ -474,6 +474,14 @@ async function readAllCalendars(env, tz, days) {
 }
 
 /* ------------------------------------------------------------------ storage helpers */
+
+// KV allows about one write per second to the same key; wait and try again instead of failing.
+async function kvPutRetry(env, key, value, tries = 3) {
+  for (let i = 0; ; i++) {
+    try { return await env.KV.put(key, value); }
+    catch (e) { if (i >= tries - 1 || !/429|too many/i.test(String(e && e.message))) throw e; await new Promise((r) => setTimeout(r, 1100 * (i + 1))); }
+  }
+}
 
 async function kvGet(env, key, fallback) {
   if (!env.KV) return fallback;

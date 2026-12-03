@@ -692,7 +692,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.12.0";
+const VERSION = "2.12.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1432,12 +1432,24 @@ async function refreshMemory() {
   if (!feat.memory || !uplinkReady()) return;
   try { const r = await api("/memory"); const j = await r.json(); if (r.ok) { memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList(); } } catch {}
 }
+// Cloudflare's storage takes about one write per second to the memory list, so saves are spaced
+// out and a refused one is tried again (twice) instead of being lost.
+let memLastWrite = 0;
 async function memoryPost(body) {
-  const r = await api("/memory", { method: "POST", body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-  memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList();
-  return j;
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const wait = Math.max(attempt ? 1500 * attempt : 0, memLastWrite + 1100 - Date.now());
+    if (wait > 0) await sleep(wait);
+    memLastWrite = Date.now();
+    try {
+      const r = await api("/memory", { method: "POST", body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { lastErr = new Error(j.error || "HTTP " + r.status); if (r.status >= 400 && r.status < 500 && r.status !== 429) break; continue; }
+      memCache.items = j.items || []; store.set("memory", memCache.items); renderMemList();
+      return j;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
 }
 // Tags run one at a time, so "<forget>old</forget><remember>new</remember>" can't remove the new note.
 let memChain = Promise.resolve();
