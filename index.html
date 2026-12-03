@@ -709,7 +709,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.15.1";
+const VERSION = "2.15.2";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2217,6 +2217,8 @@ function startListening(opts = {}) {
   if (!SR) { $("typeInput").focus(); return; }
   initAudio();
   stopSpeaking();
+  // Phones won't open a second mic session until the wake listener's has fully closed, so wait for it.
+  if (wake.r || wake.closing) { const released = wake.pause(); setMode("listening", "…"); released.then(() => startListening(opts)); return; }
   wake.pause();
   if (!opts.convo) convo.start();      // a fresh tap or wake word starts a conversation
   recText = ""; recCancelled = false;
@@ -2271,7 +2273,7 @@ var convo = {   // var, not const: setMode() checks it with typeof before this l
 // "Hey TARS, turn on the lights" goes straight through. It pauses while he listens or talks.
 const WAKE_RE = new RegExp("\\b(?:hey|hay|hi|okay|ok)[\\s,.!]+" + NAME_RE + "\\b[\\s,.!?]*(.*)$", "i");
 var wake = {
-  r: null, on: false, t: null, fails: 0,
+  r: null, on: false, t: null, fails: 0, closing: null,
   // What the wake listener is doing, shown under its setting so problems on a phone can be seen.
   st: { state: "off", heard: "", error: "", starts: 0, why: "" },
   reported: {},
@@ -2296,13 +2298,14 @@ var wake = {
   },
   wanted() { return !!(SR && cfg.wake && !isLightsOnly() && !document.hidden && $("boot").classList.contains("hidden") && mode === "standby" && !rec && !convo.active); },
   show() { $("talk").classList.toggle("wake", !!(this.on && cfg.wake)); if (this.on && cfg.wake && mode === "standby") $("micMode").textContent = "SAY HEY TARS"; },
-  resume(delay = 700) {
+  resume(delay = 2000) {
     clearTimeout(this.t);
     if (!cfg.wake) return;
     this.t = setTimeout(() => this.begin(), delay);
   },
   begin() {
     if (this.r) return;
+    if (this.closing) { this.closing.then(() => this.resume(300)); return; }
     if (!this.wanted()) { this.status({ state: "waiting", why: this.whyNot() }); return; }
     const r = new SR(); this.r = r; r.lang = "en-US"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     let heard = "", fired = false;
@@ -2328,6 +2331,8 @@ var wake = {
       else if (e.error !== "no-speech" && e.error !== "aborted") this.fails++;
     };
     r.onend = () => {
+      if (r.__done) { r.__done(); return; }          // we stopped it on purpose (TALK, TARS talking…)
+      if (this.r !== r) return;
       this.r = null; this.on = false; this.show();
       if (this.st.state === "listening") this.status({ state: "restarting" });
       if (fired) return;
@@ -2335,7 +2340,12 @@ var wake = {
       if (this.wanted()) this.resume(this.fails ? Math.min(30000, 1000 * 2 ** this.fails) : 250);
     };
     try { r.start(); this.on = true; this.st.starts++; this.status({ state: "listening", why: "" }); this.show(); }
-    catch (e) { this.r = null; this.status({ state: "couldn't start", error: e.name || String(e) }); this.report("start " + (e.name || e.message)); this.resume(3000); }
+    catch (e) {
+      this.r = null;
+      this.status({ state: "couldn't start", error: e.name || String(e) });
+      if (e.name !== "InvalidStateError") this.report("start " + (e.name || e.message));
+      this.resume(e.name === "InvalidStateError" ? 800 : 3000);      // mic still busy: try again shortly
+    }
   },
   fire(rest) {
     this.stop(true);
@@ -2345,7 +2355,19 @@ var wake = {
       handleUtterance(fixName(rest));
     } else startListening();
   },
-  pause() { clearTimeout(this.t); if (this.r) { const r = this.r; this.r = null; this.on = false; try { r.abort(); } catch {} } if (cfg.wake) this.status({ state: "paused", why: this.whyNot() }); this.show(); },
+  // Stop listening; the promise settles once the phone has actually released the mic (or after 1 s).
+  pause() {
+    clearTimeout(this.t);
+    if (this.r) {
+      const r = this.r; this.r = null; this.on = false;
+      const closing = new Promise((res) => { let done = false; r.__done = () => { if (!done) { done = true; res(); } }; setTimeout(r.__done, 1000); });
+      this.closing = closing; closing.then(() => { if (this.closing === closing) this.closing = null; });
+      try { r.abort(); } catch { r.__done(); }
+    }
+    if (cfg.wake) this.status({ state: "paused", why: this.whyNot() });
+    this.show();
+    return this.closing || Promise.resolve();
+  },
   stop() { this.pause(); },
 };
 document.addEventListener("visibilitychange", () => { if (document.hidden) { wake.pause(); convo.end(); } else if (mode === "standby") wake.resume(); });
