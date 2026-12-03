@@ -105,6 +105,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.11 (2026-12-03): humor cue light
+- `.cue` lens (with `.cue-label` "CUE") at 48% on `.s3`, and `.cue-dot` in #micStat for panel mode; both light while `body.joking`.
+- TARS writes `<cue/>` right before a joke (prompt section "Cue light"; persona line now says the light does the signaling). applyTags() turns it into `cueLight.on()`; setMode("standby"|"listening") calls `cueLight.off()`, which keeps it lit at least 2.5 s. hideTags() hides `cue`. The light covers the rest of that reply, not just the joke sentence.
+- Test: tests/v2_test.py section 3c.
+
 ## v2.10 (2026-12-03): calendar adds without a confirm card
 - Mat's choice: `<event>` / `<reminder>` are added immediately by actionCard() (now a receipt: ADDING → ADDED TO … / REMINDER SET, with UNDO → /calendar/delete {calendar, id} and TRY AGAIN on failure). Receipts don't open the full log; a failure does, and TARS says LINES.addFailed. The prompt tells TARS the add happens right away and to confirm in one sentence. changeCard() (moves and deletes) still needs a tap. Mini log shows "[tap to confirm]" only for non-receipt cards. v2.10.1: after a successful add the app speaks confirmLine() (title, spokenWhen() = today/tomorrow/weekday/date + time, which calendar); the prompt tells TARS not to confirm or repeat the details himself.
 

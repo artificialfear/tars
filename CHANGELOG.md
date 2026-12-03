@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.11.0 — 2026-12-03
+- **Humor cue light:** a round amber lamp on TARS's right center slab, stamped "CUE", like the one he offers Cooper in the film. It lights up when he's joking and goes out about a second after he finishes talking. In panel mode a small dot next to "TARS" under the mic lights up instead.
+- TARS decides when he's joking. He marks only actual jokes, and at humor 0 the light never comes on.
+
 ## v2.10.1 — 2026-12-03
 - TARS now always says the event or reminder out loud once Google has it ("Dentist, Thursday at 3 PM. It's on the calendar." / "Reminder set. Call Mom, tomorrow at 6:30 PM."). Before, he only confirmed if his reply happened to include a sentence, and he said it before the add had actually gone through.
 

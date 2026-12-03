@@ -200,6 +200,19 @@ try:
         page.evaluate("navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
         check(page.evaluate("ctx.state") == "running", "audio engine still running after an output change")
 
+        # 3c. humor cue light: on for a tagged joke, hidden from speech and log, off after he finishes
+        check(not page.evaluate("document.body.classList.contains('joking')"), "cue light off by default")
+        state["replies"].append(["Copy that. ", "<cu", "e/>I'd tell you a UDP joke, but you might not get it."])
+        page.fill("#typeInput", "tell me a joke"); page.press("#typeInput", "Enter")
+        page.wait_for_function("document.body.classList.contains('joking')", timeout=9000)
+        check(True, "cue light comes on for a joke")
+        page.wait_for_function("mode === 'standby'", timeout=15000)
+        logt = page.text_content("#log")
+        check("<cu" not in logt and "UDP joke" in logt and not any("<cu" in x or "cue/>" in x for x in state["tts"] + [str(w) for w in state["ws_texts"]]), "cue tag never shown or spoken")
+        page.wait_for_timeout(2800)
+        check(not page.evaluate("document.body.classList.contains('joking')"), "cue light off after he's done")
+        check("Put <cue/> immediately before any line that is a joke" in state["chat"][-1]["system"][0]["text"], "prompt teaches the cue light")
+
         # 4. settings panels
         page.click("#settingsBtn"); page.wait_for_timeout(800)
         check("Fish Audio credit: $0.80" in page.inner_text("#usageOut") and "57 replies" in page.inner_text("#usageOut"), "credits panel shows usage")
