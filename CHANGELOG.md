@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.6.0 — 2026-12-02 (worker v2.3)
+- **New light panel look**, more compact and easier to read across the room:
+  - Each light is one tile. Tap it to switch it on or off; drag sideways across it to dim (the fill is the brightness, tinted with the color the light is showing now). Arrow keys dim too.
+  - Colors and warm/cool white open from the palette button on a tile, one light at a time, instead of showing every swatch for every light.
+  - One power button per room (turns the room off if anything's on, on if everything's off). Outlets still stay out of it.
+  - Your room stays on top and full width; the other rooms sit in two tighter columns.
+  - Scene and routine buttons are bigger and warmer, with an icon each, so they stand out.
+  - STAND DOWN only appears (top right, in red) while a routine's song is playing or there are lights waiting to be put back.
+  - On the tablet the TARS figure is replaced by the mic button and his status, so the lights get the room; the black hole sits behind the mic. In portrait and on phones the mic is pinned to the bottom. The type box is hidden in panel mode.
+- Lights in a room's card drop the room from their name ("Movie Room Ceiling" shows as "Ceiling").
+- TARS's own helper scenes (the undo snapshot and the Rip and Tear restore) no longer show up as scenes for him or on the panel.
+
 ## v2.5.1 — 2026-12-02
 - **Record cue:** "TARS, I'm putting on a record" (or "spin one up", "record time", "vinyl night") runs the Late Night Vinyl scene in the basement, and TARS keeps it to a couple of words.
 

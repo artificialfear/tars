@@ -95,11 +95,20 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 ## v2.5 (2026-12-02): undo
 - Every POST /home light change first runs scene.create scene_id `tars_undo` with the affected entities; POST /home {undo:true} turns that scene on (error "Nothing to undo." if it doesn't exist). Tag `<undo/>`; panel ↶ UNDO button. Caveat: restores what HA *reported*; the Tuya light bar (Batman Bookshelf, light.light_bar) has reported "white" when it was blue.
 
+## v2.6 (2026-12-02): panel redesign (worker v2.3)
+- Layout: body.panel hides .robot, .hint and .type-row; .wrap is a 128px mic column (#talk + #micStat, which setMode updates) beside #home. Portrait / ≤820px: one column, dock sticky at the bottom. The black hole (`tarsSpace.resize()`, called from panel.apply) centers on #talk when #robot has no size.
+- Lights are `.tile`s built by panel.tile(): tap (pointerup without movement) → toggle(); horizontal drag past 10px → relative dim (v0 + dx/width·100), pointer capture, `panel.sliding` pauses render() and polling, dim() debounced 350 ms plus a final send on release; vertical movement is left to scrolling (touch-action: pan-y). Enter/Space toggle, ←/→ ±10%. `--tint` = lightTint(l) from the worker's `rgb` / `kelvin`.
+- Colors: the `.pal` button sets panel.colorFor; roomCard() adds one `.drawer` (8 colors if l.color, then warm/cool). panel.color() updates rgb/kelvin locally; send() keeps local color over HA's stale report for the lights just changed.
+- Rooms: roomCard() with one `.rpow` button → panel.room(area) (off if any on, else on; outlets and offline bulbs skipped). Featured room (cfg.panelRoom) goes straight into #rooms; the rest and Outlets go into `.room-cols` (CSS columns). shortName() drops a leading room name unless only "Light/Lamp/Bulb" would be left.
+- Scenes: grid of `.scene-btn`s with sceneIcon() (music if it has a sound, then vinyl/movie/night by name, else bolt for scripts, sparkle for scenes). Stand Down is never a scene button: `#standBtn` shows while routineSound.for is set or `homeCache.restorePending`.
+- Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
+- HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
+
 ## Scenes built for Mat (HA config API, editable in HA → Scenes)
 - `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
 
 ## Testing
-`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
+`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
 ## Decisions (Mat)
 - Option B (custom web app) over ElevenLabs Agents. Version 1 = conversation + settings dials, push-to-talk.

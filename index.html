@@ -290,80 +290,125 @@
   .boot.hidden { display: none; }
 
 
-  /* --- panel mode (wall tablet): TARS on the left, the house on the right --- */
+  /* --- panel mode (wall tablet): a mic on the left, the house on the right --- */
   .home { display: none; }
+  .mic-stat { display: none; }
   body.panel .home { display: flex; }
-  body.panel .wrap { max-width: none; padding: 10px 18px 12px; height: 100dvh;
-    display: grid; grid-template-columns: minmax(260px, 34%) 1fr; grid-template-rows: auto 1fr auto; column-gap: 22px; }
+  body.panel .robot, body.panel .dock .hint, body.panel .dock .type-row { display: none; }
+  body.panel .wrap { max-width: none; padding: 10px 18px 0; height: 100dvh;
+    display: grid; grid-template-columns: 128px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 18px; }
   body.panel header { grid-column: 1 / -1; }
-  body.panel .robot { grid-column: 1; grid-row: 2; align-self: center; margin: 8px auto;
-    width: min(100%, calc((100dvh - 250px) / 2.05)); }
-  body.panel .dock { grid-column: 1; grid-row: 3; }
-  body.panel .dock .hint { display: none; }
-  body.panel .dock .talk-row { margin: 4px 0 8px; }
-  body.panel .home { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
+  body.panel .dock { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-bottom: 40px; }
+  body.panel .dock .talk-row { margin: 0; }
+  body.panel .mic-stat { display: block; color: var(--muted); font-size: 11px; letter-spacing: .3em; text-align: center; margin-left: .3em; }
+  body.panel .mic-stat b { display: block; color: var(--text); font-size: 13px; letter-spacing: .5em; margin-bottom: 4px; font-weight: 700; }
+  body.panel .home { grid-column: 2; grid-row: 2; min-height: 0; }
+  /* Portrait tablets and phones: controls on top, the mic pinned to the bottom. */
   @media (orientation: portrait), (max-width: 820px) {
-    body.panel .wrap { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; height: auto; min-height: 100dvh; }
-    body.panel .robot { grid-row: 2; width: min(50vw, calc(30dvh / 2.05)); }
-    body.panel .dock { grid-row: 3; }
-    body.panel .home { grid-column: 1; grid-row: 4; }
+    body.panel .wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; height: auto; min-height: 100dvh; padding: 10px 14px 0; }
+    body.panel .home { grid-column: 1; grid-row: 2; overflow: visible; }
+    body.panel .dock { grid-column: 1; grid-row: 3; position: sticky; bottom: 0; z-index: 5; flex-direction: row; gap: 14px;
+      margin: 0 -14px; padding: 14px 14px calc(10px + env(safe-area-inset-bottom));
+      background: linear-gradient(to bottom, transparent, rgba(0,0,0,.65) 45%); }
+    body.panel .dock .talk { width: 72px; height: 72px; font-size: 9px; }
+    body.panel .dock .talk svg { width: 26px; height: 26px; }
+    body.panel .mic-stat { text-align: left; }
   }
-  /* Phones: the panel is just the controls (no TARS figure), one column, no sideways scrolling. */
-  @media (max-width: 560px) {
-    body.panel .robot { display: none; }
-    body.panel .wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; height: auto; min-height: 100dvh; padding: 10px 12px 0; column-gap: 0; }
-    body.panel .home { grid-column: 1; grid-row: 2; overflow: visible; padding-bottom: 8px; }
-    body.panel .dock { grid-column: 1; grid-row: 3; margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
-    body.panel .rooms, body.panel .room.featured .lts { grid-template-columns: minmax(0, 1fr); }
-    body.panel .scene-btn { flex-basis: 140px; min-height: 56px; font-size: 16px; }
-    body.panel .room { padding: 10px 10px 6px; }
-    body.panel .room-head button { min-width: 0; padding: 0 8px; }
-    body.panel .home-head .clock { font-size: 28px; }
-    body.panel .swatch { width: 27px; height: 27px; }
-    body.panel .swatches { gap: 5px; }
-  }
-  .home { flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 2px 12px; -webkit-overflow-scrolling: touch; }
-  .home-head { display: flex; align-items: baseline; gap: 12px; }
-  .home-head .clock { font-size: 34px; letter-spacing: .06em; }
-  .undo-btn { height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; letter-spacing: .1em; font-size: 12px; touch-action: manipulation; }
-  .home-head .hstat { color: var(--muted); font-size: 12px; letter-spacing: .12em; flex: 1; }
-  .scenes { display: flex; flex-wrap: wrap; gap: 10px; }
-  .scene-btn { flex: 1 1 180px; min-height: 64px; border-radius: 14px; border: 1px solid var(--accent); background: var(--accent-dim);
-    color: var(--accent); font-size: 18px; letter-spacing: .1em; cursor: pointer; touch-action: manipulation; text-transform: uppercase; }
-  .scene-btn:active, .scene-btn.busy { background: var(--accent); color: #000; }
-  .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
-  .room { border: 1px solid var(--line); border-radius: 14px; background: rgba(18, 20, 24, .78); padding: 10px 12px 6px;
+
+  .home { flex-direction: column; gap: 14px; overflow-y: auto; padding: 2px 2px 16px; -webkit-overflow-scrolling: touch; }
+  .home-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .home-head .clock { font-size: 34px; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+  .home-head .hstat { color: var(--muted); font-size: 12px; letter-spacing: .14em; flex: 1; min-width: 120px; }
+  .hbtn { height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer; letter-spacing: .12em; font-size: 12px; touch-action: manipulation; }
+  .hbtn svg { width: 16px; height: 16px; flex: none; }
+  .hbtn.stand { border-color: var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent);
+    animation: standpulse 2.4s ease-in-out infinite; }
+  .hbtn.stand[hidden] { display: none; }
+  @keyframes standpulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--danger) 16%, transparent); } }
+
+  /* Scenes and routines: the big, warm buttons. */
+  .scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .scene-btn { min-height: 78px; border-radius: 16px; padding: 11px 14px; cursor: pointer; touch-action: manipulation; text-align: left;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 8px; color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+    background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 7%, transparent));
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 12%, transparent); transition: transform .1s, background .15s; }
+  .scene-btn svg { width: 22px; height: 22px; color: var(--accent); }
+  .scene-btn .nm { font-size: 14px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; line-height: 1.25; }
+  .scene-btn:active { transform: scale(.97); }
+  .scene-btn:active, .scene-btn.busy { background: var(--accent); color: #111; }
+  .scene-btn:active svg, .scene-btn.busy svg { color: #111; }
+  body.has-space .scene-btn { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+
+  /* Rooms: the panel's own room on top, the rest in columns. */
+  .rooms { display: flex; flex-direction: column; gap: 12px; }
+  .room-cols { columns: 2 300px; column-gap: 12px; }
+  .room-cols > .room { break-inside: avoid; margin-bottom: 12px; }
+  .room { border: 1px solid var(--line); border-radius: 14px; background: rgba(18, 20, 24, .78); padding: 10px;
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-  [data-theme="light"] .room { background: rgba(241, 242, 244, .9); }
-  .room-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-  .room-head h4 { margin: 0; flex: 1; font-size: 15px; letter-spacing: .16em; text-transform: uppercase; }
-  .room-head button { min-width: 62px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
-    cursor: pointer; letter-spacing: .1em; font-size: 12px; touch-action: manipulation; }
-  .lt { padding: 8px 0; border-top: 1px dashed var(--line); }
-  .lt:first-of-type { border-top: 0; }
-  .lt-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-  .lt-name { flex: 1; font-size: 15px; line-height: 1.2; }
-  .lt-name small { display: block; color: var(--muted); font-size: 11px; letter-spacing: .08em; }
-  .lt.off .lt-name { color: var(--muted); }
-  .lt.offline { opacity: .45; }
-  .sw { width: 64px; height: 36px; border-radius: 18px; border: 1px solid var(--line); background: var(--bg); position: relative; cursor: pointer;
-    flex: none; touch-action: manipulation; padding: 0; }
-  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: var(--muted); transition: left .15s, background .15s; }
-  .sw.on { background: var(--accent-dim); border-color: var(--accent); }
-  .sw.on::after { left: 31px; background: var(--accent); }
-  .sw.confirm { border-color: var(--danger); }
-  .lt input[type=range] { width: 100%; height: 34px; margin: 2px 0 0; accent-color: var(--accent); touch-action: pan-y; }
-  .swatches { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); cursor: pointer; padding: 0; touch-action: manipulation; }
-  .swatch.wht { font-size: 9px; color: #222; letter-spacing: 0; }
+  [data-theme="light"] .room { background: rgba(241, 242, 244, .92); }
+  .room-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; min-height: 32px; }
+  .room-head h4 { margin: 0; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
+  .room-head .cnt { flex: 1; color: var(--muted); font-size: 11px; letter-spacing: .1em; }
+  .rpow { width: 36px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+    display: grid; place-items: center; cursor: pointer; touch-action: manipulation; padding: 0; }
+  .rpow svg { width: 17px; height: 17px; }
+  .rpow.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  .room.featured { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); padding: 12px; }
+  .room.featured .room-head h4 { font-size: 13px; }
   .room.outlets { border-style: dashed; }
-  /* The panel's own room gets the full width, its lights side by side. */
-  .room.featured { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-  .room.featured .lts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); column-gap: 18px; }
-  .room.featured .lt { border-top: 1px dashed var(--line); }
-  .swatch { width: 30px; height: 30px; }
-  .swatches { gap: 6px; }
+  .room .note { color: var(--muted); font-size: 11px; line-height: 1.4; margin: -4px 2px 8px; }
+
+  /* A light is one tile: tap to switch, drag sideways to dim. The fill is the brightness, tinted with its color. */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .room.featured .tiles { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .tile { position: relative; overflow: hidden; height: 56px; border-radius: 11px; border: 1px solid var(--line); background: var(--panel);
+    display: flex; align-items: center; gap: 9px; padding: 0 6px 0 12px; cursor: pointer; user-select: none; -webkit-user-select: none;
+    touch-action: pan-y; outline: none; -webkit-tap-highlight-color: transparent; }
+  .room.featured .tile { height: 66px; }
+  .room.featured .tile .nm { font-size: 15px; }
+  .tile .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--tint) 34%, transparent);
+    border-right: 2px solid color-mix(in srgb, var(--tint) 75%, transparent); transition: width .18s; pointer-events: none; }
+  .tile.sliding .fill { transition: none; }
+  .tile.off .fill { border-right-width: 0; }
+  .tile > :not(.fill) { position: relative; }
+  .tile .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; background: var(--line); }
+  .tile.on .dot { background: var(--tint); box-shadow: 0 0 8px var(--tint); }
+  .tile .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .tile .nm { font-size: 14px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .val { font-size: 10px; letter-spacing: .14em; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tile.on .val { color: var(--text); }
+  .tile.off .nm { color: var(--muted); }
+  .tile.on { border-color: color-mix(in srgb, var(--tint) 45%, var(--line)); }
+  .tile.offline { opacity: .42; cursor: default; }
+  .tile.armed { border-color: var(--danger); }
+  .tile.armed .val { color: var(--danger); }
+  .tile:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .tile .pal { width: 34px; height: 34px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); padding: 0;
+    display: grid; place-items: center; cursor: pointer; flex: none; touch-action: manipulation; }
+  .tile .pal svg { width: 18px; height: 18px; }
+  .tile .pal.open { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+  .drawer { margin-top: 8px; border: 1px solid var(--line); border-radius: 11px; padding: 8px 8px 8px 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .drawer .lbl { font-size: 11px; letter-spacing: .12em; color: var(--muted); margin-right: 4px; text-transform: uppercase; }
+  .drawer .sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+  .drawer .x { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; padding: 0; font-size: 15px; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); cursor: pointer; padding: 0; touch-action: manipulation; }
+  .swatch.wht { font-size: 10px; color: #222; letter-spacing: 0; font-weight: 700; }
   .home .note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  @media (max-width: 560px) {
+    .home-head .clock { font-size: 28px; }
+    .scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scenes { gap: 8px; }
+    .scene-btn { min-height: 54px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; padding: 8px 12px; }
+    .scene-btn svg { width: 20px; height: 20px; flex: none; }
+    .scene-btn .nm { font-size: 12px; letter-spacing: .06em; }
+    .tiles, .room.featured .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile, .room.featured .tile { padding-left: 10px; gap: 7px; height: 58px; }
+    .tile .nm, .room.featured .tile .nm { font-size: 13px; }
+    .tile .pal { width: 26px; }
+    .swatch { width: 30px; height: 30px; }
+  }
   .idle-cover { position: fixed; inset: 0; z-index: 45; background: #000; display: none; place-items: center; text-align: center; cursor: pointer; }
   body.idle .idle-cover { display: grid; }
   .idle-cover .clock { font-size: 96px; color: #3a3f46; letter-spacing: .08em; }
@@ -457,7 +502,9 @@
   </div>
 
   <section class="home" id="home" aria-label="House controls">
-    <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span><button class="undo-btn" id="undoBtn" type="button" aria-label="Undo the last light change">↶ UNDO</button></div>
+    <div class="home-head"><span class="clock" id="homeClock"></span><span class="hstat" id="homeStat">CONNECTING TO THE HOUSE…</span>
+      <button class="hbtn stand" id="standBtn" type="button" hidden aria-label="Stand down: put the lights back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-3 7.4-7 9-4-1.6-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>STAND DOWN</button>
+      <button class="hbtn" id="undoBtn" type="button" aria-label="Undo the last light change"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>UNDO</button></div>
     <div class="scenes" id="scenes"></div>
     <div class="rooms" id="rooms"></div>
   </section>
@@ -474,6 +521,7 @@
       </div>
     </div>
   </div>
+  <div class="mic-stat" id="micStat"><b>TARS</b><span id="micMode">STANDBY</span></div>
   <div class="hint" id="hint">Tap to talk · TARS sends when you pause · tap while he talks to hush · on a keyboard, hold Space</div>
 
   <form class="type-row" id="typeForm" autocomplete="off">
@@ -568,7 +616,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.5.1";
+const VERSION = "2.6.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -613,7 +661,8 @@ const space = (() => {
   function enabled() { return cfg.bg && document.documentElement.dataset.theme !== "light"; }
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 1.5);
-    const rb = document.getElementById("robot").getBoundingClientRect();
+    let rb = document.getElementById("robot").getBoundingClientRect();
+    if (!rb.width) rb = document.getElementById("talk").getBoundingClientRect();   // panel mode: the mic sits in the black hole
     W = document.documentElement.clientWidth;
     cx = rb.left + rb.width / 2; cy = rb.top + window.scrollY + rb.height / 2;
     R = Math.max(110, Math.min(rb.height * 0.6, 200));          // shadow peeks out above and below TARS
@@ -695,7 +744,7 @@ const space = (() => {
   window.addEventListener("load", resize);
   document.addEventListener("visibilitychange", update);
   resize();
-  return { update };
+  return { update, resize: () => { resize(); if (enabled()) { stop(); start(); } } };
 })();
 window.tarsSpace = space;
 space.update();
@@ -1057,6 +1106,7 @@ function setMode(m, sub) {
   $("robot").className = "robot " + m;
   const t = $("talk"); t.classList.toggle("listening", m === "listening"); t.classList.toggle("speaking", m === "speaking");
   $("talkLabel").textContent = m === "listening" ? "STOP" : (m === "speaking" || m === "thinking") ? "HUSH" : "TALK";
+  $("micMode").textContent = { standby: "STANDBY", listening: "LISTENING", thinking: "THINKING", speaking: "SPEAKING" }[m] || "";
 }
 const canvas = $("wave"), g = canvas.getContext("2d");
 let scan = 0;
@@ -1295,7 +1345,7 @@ async function refreshCalendar() {
   } catch (e) { console.warn("Calendar failed:", e); }
 }
 /* ---------------- home: lights through Home Assistant ---------------- */
-const homeCache = { at: 0, lights: [], scenes: [], media: [], text: "" };
+const homeCache = { at: 0, lights: [], scenes: [], media: [], text: "", restorePending: false };
 let homeRefs = {};       // l1, l2… → light entity id, s1, s2… → scene entity id, from the latest status
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 function isOutlet(l) { return l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name)); }
@@ -1325,8 +1375,9 @@ function homeText() {
   return t;
 }
 const hasSound = (id) => homeCache.media.some((m) => m.for === id);
-function setHomeLights(lights, scenes, media) {
+function setHomeLights(lights, scenes, media, restorePending) {
   homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; if (media) homeCache.media = media;
+  if (restorePending !== undefined) homeCache.restorePending = !!restorePending;
   homeCache.at = Date.now(); homeCache.text = homeText();
   homeCache.error = ""; if (typeof panel !== "undefined") panel.render();
 }
@@ -1335,7 +1386,7 @@ async function refreshHome() {
   try {
     const r = await api("/home"); const j = await r.json();
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    setHomeLights(j.lights, j.scenes, j.media);
+    setHomeLights(j.lights, j.scenes, j.media, j.restorePending);
   } catch (e) { homeCache.at = Date.now(); homeCache.error = e.message; console.warn("Home failed:", e); if (typeof panel !== "undefined") panel.render(); }
 }
 /* Scenes and scripts. A routine with a sound plays it on this device; when the song ends (or Stand
@@ -1347,7 +1398,7 @@ async function runRoutine(sc, fromSoundEnd = false) {
     const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    setHomeLights(j.lights, j.scenes); logSys((sc.id.startsWith("script.") ? "Routine: " : "Scene: ") + sc.name);
+    setHomeLights(j.lights, j.scenes, undefined, j.restorePending); logSys((sc.id.startsWith("script.") ? "Routine: " : "Scene: ") + sc.name);
     if (hasSound(sc.id)) routineSound.play(sc);
     else if (!standDown) routineSound.stop();
     setTimeout(() => refreshHome(), 1500);
@@ -1394,7 +1445,7 @@ async function undoLights() {
     const r = await api("/home", { method: "POST", body: JSON.stringify({ undo: true }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    setHomeLights(j.lights, j.scenes); logSys("Undid the last light change.");
+    setHomeLights(j.lights, j.scenes, undefined, j.restorePending); logSys("Undid the last light change.");
     setTimeout(() => refreshHome(), 1500);
     return true;
   } catch (e) { logSys("Couldn't undo: " + e.message); return false; }
@@ -1425,7 +1476,7 @@ async function homeTagNow(a) {
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     // Home Assistant may report the old state for a moment; show what was asked for.
     for (const l of j.lights || []) if (ids.includes(l.id) && !l.offline) { l.on = on; if (on && body.brightness) l.brightness = body.brightness; }
-    setHomeLights(j.lights, j.scenes);
+    setHomeLights(j.lights, j.scenes, undefined, j.restorePending);
     logSys((on ? "Lights on: " : "Lights off: ") + names + (on && body.brightness ? " at " + body.brightness + "%" : "") + (on && body.color ? ", " + body.color : ""));
   } catch (e) {
     logSys("Lights didn't respond (" + names + "): " + e.message);
@@ -2134,8 +2185,44 @@ $("logsBtn").onclick = async () => {
 /* ---------------- panel mode: touch controls for the lights ---------------- */
 const SWATCHES = [["red", "#ff3b30"], ["orange", "#ff9500"], ["yellow", "#ffd60a"], ["green", "#34c759"], ["cyan", "#32d2f0"],
   ["blue", "#0a6cff"], ["purple", "#8e44ff"], ["magenta", "#ff2d95"]];
+const WHITES = [{ name: "warm", kelvin: 2700, hex: "#ffc27a" }, { name: "cool", kelvin: 5000, hex: "#e6efff" }];
+const svgIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  power: '<path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3a9 9 0 0 1 9 9"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>',
+};
+function sceneIcon(sc) {
+  if (hasSound(sc.id)) return ICONS.music;
+  if (/vinyl|record/i.test(sc.name)) return ICONS.disc;
+  if (/movie|show|cinema|film/i.test(sc.name)) return ICONS.film;
+  if (/night|sleep|bed/i.test(sc.name)) return ICONS.moon;
+  return sc.id.startsWith("script.") ? ICONS.bolt : ICONS.sparkle;
+}
+// What a light is showing now, as a CSS color (for its dot and the tint of its fill).
+function lightTint(l) {
+  if (Array.isArray(l.rgb)) return `rgb(${l.rgb.join(",")})`;
+  if (l.kelvin) return l.kelvin < 3500 ? "#ffc27a" : l.kelvin < 4800 ? "#ffe2b8" : "#e6efff";
+  if (l.color || l.temp) return "#ffe6c4";
+  return "var(--accent)";
+}
+// Inside its room's card a light doesn't need the room in its name ("Movie Room Ceiling" → "Ceiling"),
+// unless that would leave just "Light" or "Lamp". Outlets keep theirs (their card mixes rooms).
+function shortName(l) {
+  const a = l.area || "";
+  if (!a || isOutlet(l) || !l.name.toLowerCase().startsWith(a.toLowerCase() + " ")) return l.name;
+  const rest = l.name.slice(a.length + 1).trim();
+  return /^(lights?|lamps?|bulbs?)$/i.test(rest) || !rest ? l.name : rest;
+}
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const isStandDown = (sc) => /stand ?down/i.test(sc.name);
 const panel = {
-  timer: null, idleTimer: null, lock: null, armed: {}, sending: new Set(),
+  timer: null, idleTimer: null, lock: null, armed: {}, sending: new Set(), colorFor: "",
   apply() {
     document.body.classList.toggle("panel", !!cfg.panel);
     clearInterval(this.timer); this.timer = null;
@@ -2144,12 +2231,13 @@ const panel = {
       this.timer = setInterval(() => this.tick(), 1000);
       this.keepAwake(); this.poke();
     } else { this.release(); document.body.classList.remove("idle"); }
+    requestAnimationFrame(() => window.tarsSpace && window.tarsSpace.resize());   // the black hole follows TARS or the mic
   },
   // Every second: clock; every 8 seconds while visible and awake: fresh light states.
   tick() {
     const t = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     $("homeClock").textContent = t; $("idleClock").textContent = t;
-    if (!document.hidden && feat.home && uplinkReady() && Date.now() - homeCache.at > (document.body.classList.contains("idle") ? 60000 : 8000) && !this.sending.size) refreshHome();
+    if (!document.hidden && feat.home && uplinkReady() && Date.now() - homeCache.at > (document.body.classList.contains("idle") ? 60000 : 8000) && !this.sending.size && !this.sliding) refreshHome();
   },
   async keepAwake() {
     try { if ("wakeLock" in navigator && !this.lock) { this.lock = await navigator.wakeLock.request("screen"); this.lock.addEventListener("release", () => { this.lock = null; }); } } catch {}
@@ -2169,7 +2257,11 @@ const panel = {
       ids.forEach((id) => this.sending.delete(id));
       // Keep what was just set on screen; Home Assistant can report the old state for a moment.
       const keep = new Map(homeCache.lights.filter((l) => ids.includes(l.id)).map((l) => [l.id, l]));
-      setHomeLights((j.lights || []).map((l) => keep.has(l.id) && !l.offline ? { ...l, on: keep.get(l.id).on, brightness: keep.get(l.id).brightness ?? l.brightness } : l), j.scenes);
+      setHomeLights((j.lights || []).map((l) => {
+        const k = keep.get(l.id);
+        if (!k || l.offline) return l;
+        return { ...l, on: k.on, brightness: k.brightness ?? l.brightness, rgb: body.color || body.kelvin ? k.rgb : l.rgb ?? k.rgb, kelvin: body.color || body.kelvin ? k.kelvin : l.kelvin ?? k.kelvin };
+      }), j.scenes, undefined, j.restorePending);
     } catch (e) {
       ids.forEach((id) => this.sending.delete(id));
       $("homeStat").textContent = "THE HOUSE DIDN'T ANSWER: " + e.message.toUpperCase();
@@ -2190,14 +2282,16 @@ const panel = {
     delete this.armed[l.id];
     const on = !l.on; this.setLocal([l.id], on); this.send({ ids: [l.id], on }, [l.id]);
   },
-  room(area, on) {
-    const ids = homeCache.lights.filter((l) => l.area === area && !isOutlet(l) && !l.offline).map((l) => l.id);
-    if (!ids.length) return;
+  // One power button per room: anything on → all off; all off → all on. Outlets and offline bulbs are left alone.
+  room(area) {
+    const ls = homeCache.lights.filter((l) => (l.area || "Other") === area && !isOutlet(l) && !l.offline);
+    if (!ls.length) return;
+    const on = !ls.some((l) => l.on), ids = ls.map((l) => l.id);
     this.setLocal(ids, on); this.send({ ids, on }, ids);
   },
   dimTimers: {},
   dim(l, v, final) {
-    v = +v; const on = v > 0;
+    v = Math.round(+v); const on = v > 0;
     l.on = on; if (on) l.brightness = v;
     clearTimeout(this.dimTimers[l.id]);
     const go = () => this.send(on ? { ids: [l.id], on: true, brightness: v } : { ids: [l.id], on: false }, [l.id]);
@@ -2205,6 +2299,7 @@ const panel = {
   },
   color(l, c) {
     const body = { ids: [l.id], on: true }; if (c.kelvin) body.kelvin = c.kelvin; else body.color = c.name;
+    if (c.kelvin) { l.kelvin = c.kelvin; l.rgb = null; } else { l.rgb = hexRgb(c.hex); l.kelvin = null; }
     this.setLocal([l.id], true); this.send(body, [l.id]);
   },
   async scene(sc, btn) {
@@ -2213,44 +2308,121 @@ const panel = {
     if (!ok) $("homeStat").textContent = "COULDN'T RUN " + sc.name.toUpperCase();
     btn.classList.remove("busy");
   },
-  lightRow(l) {
-    const row = document.createElement("div");
-    row.className = "lt" + (l.on ? "" : " off") + (l.offline ? " offline" : "");
-    const top = document.createElement("div"); top.className = "lt-row";
-    const name = document.createElement("div"); name.className = "lt-name"; name.textContent = l.name;
-    const sub = document.createElement("small");
-    sub.textContent = l.offline ? "OFFLINE" : this.armed[l.id] ? "TAP AGAIN TO CUT POWER" : l.on ? (l.brightness != null ? l.brightness + "%" : "ON") : "OFF";
-    name.appendChild(sub);
-    const sw = document.createElement("button"); sw.type = "button";
-    sw.className = "sw" + (l.on ? " on" : "") + (this.armed[l.id] ? " confirm" : "");
-    sw.setAttribute("aria-label", (l.on ? "Turn off " : "Turn on ") + l.name); sw.disabled = !!l.offline;
-    sw.onclick = () => this.toggle(l);
-    top.append(name, sw); row.appendChild(top);
-    if (l.dims && !l.offline) {
-      const r = document.createElement("input"); r.type = "range"; r.min = 0; r.max = 100; r.step = 1;
-      r.value = l.on ? (l.brightness ?? 100) : 0; r.setAttribute("aria-label", "Brightness of " + l.name);
-      r.oninput = () => { sub.textContent = +r.value ? r.value + "%" : "OFF"; this.dim(l, r.value, false); };
-      r.onchange = () => this.dim(l, r.value, true);
-      row.appendChild(r);
-    }
+  showFill(t, l, v) {
+    const on = v > 0;
+    t.querySelector(".fill").style.width = (on ? v : 0) + "%";
+    t.querySelector(".val").textContent = on ? v + "%" : "OFF";
+    t.classList.toggle("on", on); t.classList.toggle("off", !on);
+  },
+  tile(l) {
+    const t = document.createElement("div");
+    const armed = !!this.armed[l.id];
+    t.className = "tile " + (l.on ? "on" : "off") + (l.offline ? " offline" : "") + (armed ? " armed" : "");
+    t.dataset.id = l.id; t.style.setProperty("--tint", lightTint(l));
+    t.setAttribute("role", "button"); t.tabIndex = l.offline ? -1 : 0;
+    t.setAttribute("aria-pressed", l.on ? "true" : "false");
+    t.setAttribute("aria-label", l.name + (l.dims && !l.offline ? ". Tap to switch, drag sideways or use the arrow keys to dim." : ""));
+    const level = l.on ? (l.dims ? (l.brightness ?? 100) : 100) : 0;
+    const fill = document.createElement("div"); fill.className = "fill"; fill.style.width = level + "%";
+    const dot = document.createElement("span"); dot.className = "dot";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = shortName(l);
+    const val = document.createElement("span"); val.className = "val";
+    val.textContent = l.offline ? "OFFLINE" : armed ? "TAP AGAIN" : l.on ? (l.dims && l.brightness != null ? l.brightness + "%" : "ON") : "OFF";
+    const txt = document.createElement("span"); txt.className = "txt"; txt.append(nm, val);
+    t.append(fill, dot, txt);
     if ((l.color || l.temp) && !l.offline) {
-      const sw2 = document.createElement("div"); sw2.className = "swatches";
-      const list = (l.color ? SWATCHES.map(([n, hex]) => ({ name: n, hex })) : []).concat(l.temp || l.color ? [{ name: "warm", kelvin: 2700, hex: "#ffc27a" }, { name: "cool", kelvin: 5000, hex: "#e6efff" }] : []);
-      for (const c of list) {
-        const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (c.kelvin ? " wht" : "");
-        b.style.background = c.hex; b.title = c.name; b.setAttribute("aria-label", "Set " + l.name + " to " + c.name);
-        if (c.kelvin) b.textContent = c.name === "warm" ? "W" : "C";
-        b.onclick = () => this.color(l, c);
-        sw2.appendChild(b);
-      }
-      row.appendChild(sw2);
+      const pal = document.createElement("button"); pal.type = "button"; pal.className = "pal" + (this.colorFor === l.id ? " open" : "");
+      pal.innerHTML = svgIcon(ICONS.palette); pal.setAttribute("aria-label", "Colors for " + l.name);
+      pal.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pal.onclick = (e) => { e.stopPropagation(); this.colorFor = this.colorFor === l.id ? "" : l.id; this.render(); };
+      t.appendChild(pal);
     }
-    return row;
+    if (l.offline) return t;
+    // Tap switches it; a sideways drag dims it (relative to where it was); a vertical move is left to scrolling.
+    let st = null;
+    t.addEventListener("pointerdown", (e) => {
+      if (e.button > 0) return;
+      st = { x: e.clientX, y: e.clientY, id: e.pointerId, slide: false, cancel: false, w: t.getBoundingClientRect().width, v0: level, v: level };
+    });
+    t.addEventListener("pointermove", (e) => {
+      if (!st || st.cancel) return;
+      const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.slide) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st.cancel = true; return; }
+        if (l.dims && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          st.slide = true; this.sliding = true; t.classList.add("sliding");
+          try { t.setPointerCapture(st.id); } catch {}
+        }
+      }
+      if (st.slide) {
+        st.v = Math.max(0, Math.min(100, Math.round(st.v0 + (dx / st.w) * 100)));
+        this.showFill(t, l, st.v); this.dim(l, st.v, false);
+      }
+    });
+    const end = (e) => {
+      if (!st) return;
+      const s = st; st = null;
+      if (s.slide) {
+        t.classList.remove("sliding"); this.dim(l, s.v, true);
+        setTimeout(() => { this.sliding = false; this.render(); }, 400);
+      } else if (!s.cancel && e.type === "pointerup") this.toggle(l);
+    };
+    t.addEventListener("pointerup", end);
+    t.addEventListener("pointercancel", end);
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.toggle(l); }
+      else if (l.dims && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        e.preventDefault();
+        const v = Math.max(0, Math.min(100, (l.on ? l.brightness ?? 100 : 0) + (e.key === "ArrowRight" ? 10 : -10)));
+        this.dim(l, v, false); this.render();
+        setTimeout(() => { const n = document.querySelector(`.tile[data-id="${l.id}"]`); n && n.focus(); }, 0);
+      }
+    });
+    return t;
+  },
+  drawer(l) {
+    const d = document.createElement("div"); d.className = "drawer";
+    const lbl = document.createElement("span"); lbl.className = "lbl"; lbl.textContent = l.name; d.appendChild(lbl);
+    const add = (c) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (c.kelvin ? " wht" : "");
+      b.style.background = c.hex; b.title = c.name; b.setAttribute("aria-label", "Set " + l.name + " to " + c.name);
+      if (c.kelvin) b.textContent = c.name === "warm" ? "W" : "C";
+      b.onclick = () => this.color(l, c); d.appendChild(b);
+    };
+    if (l.color) SWATCHES.forEach(([name, hex]) => add({ name, hex }));
+    if (l.color) { const sep = document.createElement("span"); sep.className = "sep"; d.appendChild(sep); }
+    WHITES.forEach(add);
+    const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.textContent = "✕"; x.setAttribute("aria-label", "Close colors");
+    x.onclick = () => { this.colorFor = ""; this.render(); }; d.appendChild(x);
+    return d;
+  },
+  roomCard(title, ls, opts = {}) {
+    const card = document.createElement("div"); card.className = "room" + (opts.cls ? " " + opts.cls : "");
+    const head = document.createElement("div"); head.className = "room-head";
+    const h = document.createElement("h4"); h.textContent = title;
+    const live = ls.filter((l) => !l.offline), onN = live.filter((l) => l.on).length;
+    const cnt = document.createElement("span"); cnt.className = "cnt"; cnt.textContent = onN ? onN + " OF " + ls.length + " ON" : "ALL OFF";
+    head.append(h, cnt);
+    if (!opts.noPower) {
+      const p = document.createElement("button"); p.type = "button"; p.className = "rpow" + (onN ? " on" : "");
+      p.innerHTML = svgIcon(ICONS.power); p.setAttribute("aria-label", (onN ? "Turn off " : "Turn on ") + title);
+      p.onclick = () => this.room(title); head.appendChild(p);
+    }
+    card.appendChild(head);
+    if (opts.note) { const n = document.createElement("div"); n.className = "note"; n.textContent = opts.note; card.appendChild(n); }
+    const grid = document.createElement("div"); grid.className = "tiles";
+    for (const l of ls) grid.appendChild(this.tile(l));
+    card.appendChild(grid);
+    const open = ls.find((l) => l.id === this.colorFor && !l.offline);
+    if (open) card.appendChild(this.drawer(open));
+    return card;
   },
   render() {
     if (!cfg.panel) return;
     if (this.sliding) return;            // don't rebuild under a finger mid-drag
     const stat = $("homeStat"), scenes = $("scenes"), rooms = $("rooms");
+    const sd = homeCache.scenes.find(isStandDown);
+    $("standBtn").hidden = !(sd && (routineSound.for || homeCache.restorePending));
     if (!feat.home) { stat.textContent = "LIGHT CONTROL ISN'T CONNECTED ON THE UPLINK"; scenes.innerHTML = rooms.innerHTML = ""; return; }
     if (homeCache.error && !homeCache.lights.length) { stat.textContent = "CAN'T REACH THE HOUSE: " + homeCache.error.toUpperCase(); return; }
     if (!homeCache.lights.length) { stat.textContent = "CONNECTING TO THE HOUSE…"; return; }
@@ -2259,36 +2431,24 @@ const panel = {
     stat.textContent = homeCache.error ? "HOUSE LINK FLAKY: " + homeCache.error.toUpperCase() : onCount + " OF " + lights.length + " LIGHTS ON";
     scenes.innerHTML = "";
     for (const sc of homeCache.scenes) {
+      if (isStandDown(sc)) continue;     // Stand Down shows up top only while there's something to put back
       const b = document.createElement("button"); b.type = "button"; b.className = "scene-btn" + (routineSound.for === sc.id ? " busy" : "");
-      b.textContent = (hasSound(sc.id) ? "♪ " : "") + sc.name;
+      b.innerHTML = svgIcon(sceneIcon(sc)) + `<span class="nm"></span>`; b.querySelector(".nm").textContent = sc.name;
+      b.setAttribute("aria-label", (hasSound(sc.id) ? "Routine with music: " : "") + sc.name);
       b.onclick = () => this.scene(sc, b); scenes.appendChild(b);
     }
     const areas = [...new Set(lights.map((l) => l.area || "Other"))]
       .sort((a, b) => (a === cfg.panelRoom ? -1 : b === cfg.panelRoom ? 1 : a.localeCompare(b)));
     rooms.innerHTML = "";
+    const cols = document.createElement("div"); cols.className = "room-cols";
     for (const area of areas) {
-      const card = document.createElement("div"); card.className = "room";
-      const head = document.createElement("div"); head.className = "room-head";
-      const h = document.createElement("h4"); h.textContent = area;
-      const on = document.createElement("button"); on.type = "button"; on.textContent = "ALL ON"; on.onclick = () => this.room(area, true);
-      const off = document.createElement("button"); off.type = "button"; off.textContent = "ALL OFF"; off.onclick = () => this.room(area, false);
-      head.append(h, on, off); card.appendChild(head);
-      const list = document.createElement("div"); list.className = "lts";
-      if (area === cfg.panelRoom) card.classList.add("featured");
-      for (const l of lights.filter((x) => (x.area || "Other") === area)) list.appendChild(this.lightRow(l));
-      card.appendChild(list);
-      rooms.appendChild(card);
+      const card = this.roomCard(area, lights.filter((x) => (x.area || "Other") === area), { cls: area === cfg.panelRoom ? "featured" : "" });
+      (area === cfg.panelRoom ? rooms : cols).appendChild(card);
     }
     const outlets = homeCache.lights.filter(isOutlet);
-    if (outlets.length) {
-      const card = document.createElement("div"); card.className = "room outlets";
-      const head = document.createElement("div"); head.className = "room-head";
-      const h = document.createElement("h4"); h.textContent = "Outlets"; head.appendChild(h); card.appendChild(head);
-      const n = document.createElement("div"); n.className = "note"; n.textContent = "Not included in ALL ON / ALL OFF. Computer and audio outlets need a second tap to turn off.";
-      card.appendChild(n);
-      for (const l of outlets) { const row = this.lightRow(l); row.querySelector(".lt-name small").textContent = (l.area ? l.area.toUpperCase() + " · " : "") + row.querySelector(".lt-name small").textContent; card.appendChild(row); }
-      rooms.appendChild(card);
-    }
+    if (outlets.length) cols.appendChild(this.roomCard("Outlets", outlets, { cls: "outlets", noPower: true,
+      note: "Never switched with a room or all the lights. Computer and audio outlets need a second tap to turn off." }));
+    rooms.appendChild(cols);
   },
 };
 if (cfg.panel) document.body.classList.add("panel");   // layout right away; controls start at power-on
@@ -2299,13 +2459,10 @@ function setPanel(on) {
 }
 $("panelBtn").onclick = () => setPanel(!cfg.panel);
 $("panelOpen").onclick = () => { setPanel(true); $("settings").close(); };
-// Pause re-renders while a brightness slider is being dragged.
-document.addEventListener("pointerdown", (e) => { if (e.target.matches && e.target.matches(".lt input[type=range]")) panel.sliding = true; }, true);
-document.addEventListener("pointerup", () => { if (panel.sliding) { panel.sliding = false; setTimeout(() => panel.render(), 400); } }, true);
-document.addEventListener("pointercancel", () => { panel.sliding = false; }, true);
 // Any touch keeps the panel awake; a tap on the dark cover only wakes it.
 document.addEventListener("pointerdown", () => { if (cfg.panel && !document.body.classList.contains("idle")) panel.poke(); }, true);
 $("undoBtn").onclick = async () => { $("undoBtn").disabled = true; const ok = await undoLights(); if (!ok) $("homeStat").textContent = "NOTHING TO UNDO"; $("undoBtn").disabled = false; };
+$("standBtn").onclick = async () => { const sd = homeCache.scenes.find(isStandDown); if (!sd) return; $("standBtn").disabled = true; await runRoutine(sd); $("standBtn").disabled = false; };
 $("idleCover").addEventListener("click", (e) => { e.stopPropagation(); panel.wake(); });
 document.addEventListener("visibilitychange", () => { if (cfg.panel && !document.hidden) { panel.keepAwake(); refreshHome(); } });
 

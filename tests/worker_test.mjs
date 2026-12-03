@@ -161,10 +161,11 @@ check(calls.filter((c) => c.url.startsWith("https://push.example") && true).leng
 // --- Home Assistant lights through the VPC binding
 r = await call("/home");
 check(r.status === 400 && /isn't connected/.test(r.j.error), "lights refused until Home Assistant is connected");
-const haCalls = [];
+const haCalls = []; let haExtraScenes = [];
 let haState = [
   { id: "light.back_deck_light", name: "Back Deck Light", area: "Back Deck", state: "off", bri: null, modes: ["brightness"] },
-  { id: "light.lower_movie_screen_lights", name: "Lower Movie Screen Lights", area: "Movie Room", state: "on", bri: 128, modes: ["hs", "color_temp"] },
+  { id: "light.lower_movie_screen_lights", name: "Lower Movie Screen Lights", area: "Movie Room", state: "on", bri: 128, modes: ["hs", "color_temp"], cm: "hs", rgb: [0, 0, 254.6], k: null },
+  { id: "light.movie_ceiling", name: "Movie Room Ceiling", area: "Movie Room", state: "on", bri: 200, modes: ["color_temp"], cm: "color_temp", rgb: [255, 180, 107], k: 2702 },
   { id: "switch.lamp_plug", name: "Lamp Plug", area: "Living Room", state: "on", bri: null, modes: [] },
   { id: "light.old_bulb", name: "Old Bulb", area: "", state: "unavailable", bri: null, modes: ["onoff"] },
 ];
@@ -173,15 +174,23 @@ env.HA = { async fetch(url, opts) {
   haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
-  if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime" }] }));
+  if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime" }, ...haExtraScenes] }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
 r = await call("/ping"); check(r.j.home === true, "ping reports light control");
 r = await call("/home");
-check(r.j.ok && r.j.lights.length === 3 && !r.j.lights.some((l) => l.id === "light.old_bulb"), "lights listed, offline bulb with no room dropped");
+check(r.j.ok && r.j.lights.length === 4 && !r.j.lights.some((l) => l.id === "light.old_bulb"), "lights listed, offline bulb with no room dropped");
+const ceil = r.j.lights.find((l) => l.id === "light.movie_ceiling");
+check(ceil.kelvin === 2702 && ceil.rgb === null, "white light reports its temperature, not an RGB guess");
+check(r.j.lights.find((l) => l.id === "light.back_deck_light").rgb === null && r.j.restorePending === false, "off light has no color; nothing waiting for Stand Down");
 const strip = r.j.lights.find((l) => l.id === "light.lower_movie_screen_lights");
 check(strip.on && strip.brightness === 50 && strip.color && strip.temp && strip.area === "Movie Room", "strip: on, 50%, color + white temp, room");
+check(JSON.stringify(strip.rgb) === "[0,0,255]" && strip.kelvin === null, "strip reports its current color");
+haExtraScenes = [{ id: "scene.tars_undo", name: "tars_undo" }, { id: "scene.rip_and_tear_restore", name: "rip_and_tear_restore" }];
+r = await call("/home");
+check(r.j.scenes.length === 1 && r.j.restorePending === true, "internal scenes hidden; restorePending while a routine's restore scene exists");
+haExtraScenes = [];
 check(/area_name/.test(haCalls[0].body.template) && haCalls[0].url === "http://homeassistant/api/template", "one template call through the binding");
 haCalls.length = 0;
 r = await call("/home", { ids: ["light.lower_movie_screen_lights", "switch.lamp_plug", "bad id; rm"], on: true, brightness: 140, color: "Warm Red!" });
