@@ -99,6 +99,13 @@ try:
         page.screenshot(path=str(SHOTS / "22-panel-portrait.png"))
         r2 = page.locator("#robot").bounding_box(); h2 = page.locator("#home").bounding_box()
         check(r2["y"] < h2["y"], "portrait: TARS above the house controls")
+        # phone: no TARS figure, nothing wider than the screen
+        page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(400)
+        page.screenshot(path=str(SHOTS / "23-panel-phone.png"), full_page=True)
+        check(not page.locator("#robot").is_visible(), "phone: TARS figure hidden in panel mode")
+        sw = page.evaluate("document.documentElement.scrollWidth")
+        check(sw <= 390, "phone: no sideways overflow (page width %s)" % sw)
+        check(page.locator("#talk").is_visible(), "phone: talk button still there")
         # panel off/on from the header button and settings
         page.click("#panelBtn"); page.wait_for_timeout(300)
         check(not page.locator("#home").is_visible() and "panel=1" not in page.url, "💡 button turns the panel off")

@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.2 — 2026-12-02
+- Light panel on a phone: no TARS figure, one column that fits the screen (no zooming out). Tablets keep TARS beside the controls.
+
 ## v2.3.1 — 2026-12-02
 - 💡 button at the top switches the light panel on and off on any device; Settings has an OPEN LIGHT PANEL button too.
 

@@ -308,6 +308,20 @@
     body.panel .dock { grid-row: 3; }
     body.panel .home { grid-column: 1; grid-row: 4; }
   }
+  /* Phones: the panel is just the controls (no TARS figure), one column, no sideways scrolling. */
+  @media (max-width: 560px) {
+    body.panel .robot { display: none; }
+    body.panel .wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; height: auto; min-height: 100dvh; padding: 10px 12px 0; column-gap: 0; }
+    body.panel .home { grid-column: 1; grid-row: 2; overflow: visible; padding-bottom: 8px; }
+    body.panel .dock { grid-column: 1; grid-row: 3; margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
+    body.panel .rooms, body.panel .room.featured .lts { grid-template-columns: minmax(0, 1fr); }
+    body.panel .scene-btn { flex-basis: 140px; min-height: 56px; font-size: 16px; }
+    body.panel .room { padding: 10px 10px 6px; }
+    body.panel .room-head button { min-width: 0; padding: 0 8px; }
+    body.panel .home-head .clock { font-size: 28px; }
+    body.panel .swatch { width: 27px; height: 27px; }
+    body.panel .swatches { gap: 5px; }
+  }
   .home { flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 2px 12px; -webkit-overflow-scrolling: touch; }
   .home-head { display: flex; align-items: baseline; gap: 12px; }
   .home-head .clock { font-size: 34px; letter-spacing: .06em; }
@@ -547,7 +561,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.3.1";
+const VERSION = "2.3.2";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
