@@ -30,7 +30,7 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Gotcha: the element id "space" creates `window.space`, so the renderer is exposed as `window.tarsSpace`.
 
 ## Adding calendar events (v1.5)
-- Mat's choices: full Google sign-in, an Add/Cancel confirm card, and reminders as calendar alerts.
+- Mat's choices: full Google sign-in, an immediate add with an UNDO receipt (v2.10; was an Add/Cancel card), and reminders as calendar alerts.
 - Worker: `/google/connect?code=ACCESS_CODE` redirects to Google OAuth (scope calendar.events, offline, prompt=consent) with state `nonce.HMAC(ACCESS_CODE, nonce)`. `/google/callback` exchanges the code and **shows the refresh token once** for Mat to save as the secret `GOOGLE_REFRESH_TOKEN`. Claude never handles it. `POST /calendar/add` refreshes the access token (cached in memory) and inserts into `primary` with timeZone America/New_York and a popup alert override.
 - The OAuth app must be **published** (In production), or refresh tokens expire after 7 days.
 - Page: Claude emits `<event title start end location alert allday/>` or `<reminder text at/>`. `applyTags` turns them into `.action-card`s. Reminders become 15-minute events titled "Reminder: …" with alert 0. Nothing is added until Mat taps ADD. The prompt includes the write rules only when `/ping` reports `calendarWrite`.
@@ -104,6 +104,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Scenes: grid of `.scene-btn`s with sceneIcon() (music if it has a sound, then vinyl/movie/night by name, else bolt for scripts, sparkle for scenes). Stand Down is never a scene button: `#standBtn` shows while routineSound.for is set or `homeCache.restorePending`.
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
+
+## v2.10 (2026-12-03): calendar adds without a confirm card
+- Mat's choice: `<event>` / `<reminder>` are added immediately by actionCard() (now a receipt: ADDING → ADDED TO … / REMINDER SET, with UNDO → /calendar/delete {calendar, id} and TRY AGAIN on failure). Receipts don't open the full log; a failure does, and TARS says LINES.addFailed. The prompt tells TARS the add happens right away and to confirm in one sentence. changeCard() (moves and deletes) still needs a tap. Mini log shows "[tap to confirm]" only for non-receipt cards.
 
 ## v2.9.1 (2026-12-03): fades (worker v2.5)
 - worker/lib/home.js `fadeFor(body)`: `transition` seconds on light.turn_on/turn_off, scene.turn_on (scenes and undo); default `FADE` 1.5, body.transition overrides (clamped 0–10, 0 = none). Not sent to scripts or switches. Home Assistant drops it for lights without the transition feature (Tuya, Govee); checked live on 2026-12-03.
