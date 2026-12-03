@@ -4,14 +4,15 @@
 // token Mat created in Home Assistant (Profile > Security).
 
 // One template call returns every light (and plug/switch that runs a lamp) with its room.
-// Switches are only included when Home Assistant calls them outlets or plain switches and they
-// have a room, so settings toggles like "child lock" stay out.
+// A switch is only included when it's the device's main switch (same name as the device) and has
+// a room, so side toggles like a plug's "LED" or a switch's "Motion sensor" setting stay out.
 const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- for s in states.light -%}
 {%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": s.attributes.get("brightness"), "modes": s.attributes.get("supported_color_modes") or []}] -%}
 {%- endfor -%}
 {%- for s in states.switch -%}
-{%- if (s.attributes.get("device_class") or "outlet") in ["outlet", "switch"] and area_name(s.entity_id) and not s.entity_id.startswith("switch.cloudflared") -%}
+{%- set dev = device_id(s.entity_id) -%}
+{%- if dev and s.name in [device_attr(dev, "name_by_user"), device_attr(dev, "name")] and (s.attributes.get("device_class") or "outlet") in ["outlet", "switch"] and area_name(s.entity_id) -%}
 {%- set ns.o = ns.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "bri": none, "modes": []}] -%}
 {%- endif -%}
 {%- endfor -%}
