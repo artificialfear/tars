@@ -62,6 +62,8 @@ try:
         check(not page.locator("#typeInput").is_visible(), "no type box in panel mode")
         check("1 OF" not in page.text_content("#homeStat") and "LIGHTS ON" in page.text_content("#homeStat"), "status line: " + page.text_content("#homeStat"))
         check(page.locator(".tile").count() == len(LIGHTS), "one tile per light and outlet")
+        order = [x.strip().upper() for x in page.locator(".scene-btn .nm").all_inner_texts()]
+        check(order == ["IT'S SHOWTIME", "MOVIE OVER", "BASEMENT DEFAULT", "LATE NIGHT VINYL", "RIP AND TEAR"], "scene buttons in Mat's order: %s" % order)
         check(page.locator(".tile[data-id='light.lower_movie_screen']").evaluate("t => t.style.getPropertyValue('--tint')") == "rgb(255,0,0)", "tile tinted with the light's current color")
         check(page.locator("#home input[type=range]").count() == 0 and page.locator(".drawer").count() == 0, "no sliders, colors tucked away")
         page.screenshot(path=str(SHOTS / "20-panel.png"))
