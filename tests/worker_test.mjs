@@ -172,6 +172,7 @@ env.HA_TOKEN = "tok";
 env.HA = { async fetch(url, opts) {
   haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
+  if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
   if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime" }] }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
@@ -187,6 +188,10 @@ r = await call("/home", { ids: ["light.lower_movie_screen_lights", "switch.lamp_
 const lOn = haCalls.find((c) => c.url.endsWith("/services/light/turn_on")), sOn = haCalls.find((c) => c.url.endsWith("/services/switch/turn_on"));
 check(r.j.ok && lOn && lOn.body.brightness_pct === 100 && lOn.body.color_name === "warmred" && lOn.body.entity_id.length === 1, "light on: brightness clamped, color cleaned, bad id ignored");
 check(sOn && sOn.body.entity_id[0] === "switch.lamp_plug" && !("brightness_pct" in sOn.body), "plug switched by the switch service");
+const snap = haCalls.findIndex((c) => c.url.endsWith("/services/scene/create")), lIdx = haCalls.indexOf(lOn);
+check(snap !== -1 && snap < lIdx && haCalls[snap].body.scene_id === "tars_undo" && haCalls[snap].body.snapshot_entities.length === 2, "lights saved for undo before changing");
+r = await call("/home", { undo: true });
+check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.tars_undo"), "undo restores the saved lights");
 haCalls.length = 0;
 r = await call("/home", { ids: ["light.back_deck_light"], on: false, brightness: 40 });
 const lOff = haCalls.find((c) => c.url.endsWith("/services/light/turn_off"));

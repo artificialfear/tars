@@ -92,6 +92,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Client: runRoutine() for voice and panel; routineSound plays the KV audio (cached in Cache Storage "tars-media", object URL), ducks to 15% when mode isn't standby, and on end runs the script named Stand Down. Running Stand Down stops the song. Settings → ROUTINE SOUNDS lists scripts (except Stand Down) with ADD/REPLACE, PLAY, REMOVE.
 - Mat's song: "The Only Thing They Fear Is You" (6.6 MB MP3), uploaded by Mat in Settings (Chrome's upload tool caps at 3.8 MB).
 
+## v2.5 (2026-12-02): undo
+- Every POST /home light change first runs scene.create scene_id `tars_undo` with the affected entities; POST /home {undo:true} turns that scene on (error "Nothing to undo." if it doesn't exist). Tag `<undo/>`; panel ↶ UNDO button. Caveat: restores what HA *reported*; the Tuya light bar (Batman Bookshelf, light.light_bar) has reported "white" when it was blue.
+
 ## Testing
 `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
