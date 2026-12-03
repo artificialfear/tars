@@ -105,6 +105,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Worker listHome(): template adds color_mode, rgb_color, color_temp_kelvin → `rgb` ([r,g,b] or null; null in color_temp/white modes) and `kelvin`; drops scene.tars_undo and scene.*_restore from `scenes` and returns `restorePending` (a *_restore scene exists).
 - HA script.stand_down (edited in HA, not in this repo, 2026-12-02): after restoring the scene it waits 1 s and, if light.light_bar is on, sets it to hs [240, 100] (blue), because the Tuya bar can report white when it's blue. Undo (scene.tars_undo) can still restore white.
 
+## v2.15.1 (2026-12-03): wake word diagnostics
+- Mat reports the wake word never worked on his Android phone (setting on, screen on). wake.status() fills `#wakeStat` (state, why not, starts, last heard, last error); wake.report() sends error codes to the problem log (kind "wake", with the phone's user-agent platform), once per code. not-allowed no longer switches cfg.wake off. Next step: read his status line / /logs and fix the real cause.
+
 ## v2.15 (2026-12-03): panel polish (worker v2.8)
 - Active scene: the HA template now returns each scene's `at` (its state = last activation time) and each script's last_triggered. listHome() returns `activeScene` = the latest one (not internal), unless KV "lights:handAt" (written by setLights for anything but {scene}) is later, or it's over 12 h old. (scene.create scenes like tars_undo report "unknown", so they can't be used for this.) Page: homeCache.activeScene via setHomeLights' 5th argument; panel.scene() sets it, setLocal() clears it; `.scene-btn.active`.
 - Compact: `#compactBtn` toggles cfg.panelCompact; roomCard() folds non-featured rooms (`.foldable.collapsed`), panel.peek holds rooms opened this session; the room power button works while folded.
