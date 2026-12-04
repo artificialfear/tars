@@ -44,7 +44,7 @@ async function ha(env, path, body) {
 // aren't listed; restorePending says a routine's "put it back" scene is waiting for Stand Down.
 // script.<scene>_smooth is a scene's helper (fades Kasa bulbs up from off without a flash): hidden
 // from the list, and run in place of the scene when it exists.
-const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.[a-z0-9_]+_smooth$/.test(id);
+const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.([a-z0-9_]+_(smooth|chaos)|end_[a-z0-9_]+)$/.test(id);
 
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
@@ -106,6 +106,9 @@ export async function setLights(env, body) {
     if (m[1] === "scene") {
       const helper = "script." + id.slice(6) + "_smooth";
       const has = await ha(env, "/states/" + helper).then(() => true, (e) => { if (/ 404/.test(e.message)) return false; throw e; });
+      // Another scene takes over from a routine: stop its song if it's playing on the Movie Room TV
+      // (only TARS's own links; never a movie). Home Assistant ends the routine's lights itself.
+      await stopCast(env, castTarget(env)).catch(() => {});
       if (has) { await ha(env, "/services/script/turn_on", { entity_id: helper }); return { ok: true, scene: id, via: helper }; }
     }
     await ha(env, "/services/" + m[1] + "/turn_on", m[1] === "scene" ? { entity_id: id, transition: fadeFor(body) } : { entity_id: id });
