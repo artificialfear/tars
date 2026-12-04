@@ -146,7 +146,7 @@ try:
         check(page.locator(".room.collapsed").count() == 0 and page.evaluate("cfg.panelCompact") is False, "EXPAND opens everything again")
         # routine with a sound: plays here, Stand Down appears, stops it and restores
         page.locator(".scene-btn", has_text="Rip and Tear").click(); page.wait_for_timeout(1200)
-        check({"scene": "script.rip_and_tear"} in posts[-3:] and {"castSound": "script.rip_and_tear"} in posts[-2:] and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs; streamer off, so its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
+        check({"scene": "script.rip_and_tear"} in posts[-3:] and {"castSound": "script.rip_and_tear", "castTitle": "Rip and Tear"} in posts[-2:] and page.evaluate("routineSound.for") == "script.rip_and_tear" and media_hits, "Rip and Tear runs; streamer off, so its song plays on this device: %s %s" % (media_hits, page.text_content("#log")[-300:]))
         check("music" in (page.locator(".scene-btn", has_text="Rip and Tear").get_attribute("aria-label") or ""), "routine with a song marked")
         check(page.locator("#standBtn").is_visible(), "Stand Down shows while the routine runs")
         page.screenshot(path=str(SHOTS / "20c-panel-routine.png"))

@@ -42,7 +42,7 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.9.4";
+const VERSION = "2.9.5";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -232,7 +232,9 @@ export default {
               const meta = (await mediaList(env)).find((x) => x.for === id);
               if (!meta) return json({ ok: true, cast: { ok: false, reason: "no song for that routine" } });
               const link = await castLink(env, url.origin, id);
-              return json({ ok: true, cast: await castSound(env, target, link, meta.name || id, meta.type) });
+              // Words on the projector while it plays: castTitle from the app ("" = blank); else the song's file name.
+              const title = typeof body.castTitle === "string" ? body.castTitle.slice(0, 80) : (meta.name || id);
+              return json({ ok: true, cast: await castSound(env, target, link, title, meta.type) });
             }
             if (request.method === "POST") await setLights(env, body);
             return json({ ok: true, ...(await listHome(env)), media: await mediaList(env) });

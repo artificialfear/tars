@@ -171,7 +171,9 @@ export async function castSound(env, entity, link, title, type) {
     entity_id: entity,
     media_content_id: link,
     media_content_type: type || "audio/mpeg",
-    extra: { metadata: { metadataType: 3, title } },
+    // BUFFERED: a song with a length, so the TV shows a progress bar instead of "LIVE". A blank title is
+    // sent as a space, or the receiver falls back to showing the file name.
+    extra: { stream_type: "BUFFERED", metadata: { metadataType: 3, title: (title || "").trim() || " " } },
   });
   return { ok: true, entity, state };
 }
