@@ -659,6 +659,8 @@
       <label>ROUTINE SOUNDS</label>
       <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). When the 4K Streamer in the movie room is on, it plays there, through the surround system (the receiver needs to be on); otherwise it plays on whichever device starts the routine. When it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
       <label class="check"><input type="checkbox" id="cfgCastSongs"> Play routine songs on the movie room speakers when the 4K Streamer is on</label>
+      <div class="row lo"><span>Projector text while it plays</span><input type="text" id="cfgCastTitle" maxlength="80" placeholder="the routine's name"></div>
+      <label class="check"><input type="checkbox" id="cfgCastBlank"> No text on the projector (just the player's plain screen)</label>
       <ul class="memlist" id="soundList"></ul>
       <input type="file" id="soundFile" accept="audio/*" hidden>
     </div>
@@ -710,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.16.2";
+const VERSION = "2.17.0";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -722,7 +724,7 @@ const store = {
 };
 const cfg = Object.assign({
   worker: "", code: "", voice: DEFAULT_VOICE,
-  voiceOn: true, mediaRoute: true, castSongs: true, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true, convo: true, wake: false,
+  voiceOn: true, mediaRoute: true, castSongs: true, castTitle: "", castBlank: false, filter: true, filterAmt: 45, fillers: true, deviceLoc: false, search: true, bg: true, liveVoice: true, autoMemory: true, convo: true, wake: false,
   panel: false, panelRoom: "Movie Room", panelDim: 5,
 }, store.get("cfg", {}));
 // ?panel=1 in the address turns panel mode on for this device (handy for a home-screen shortcut).
@@ -1684,7 +1686,7 @@ const routineSound = {
   async tryCast(sc) {
     let j = {};
     try {
-      const r = await api("/home", { method: "POST", body: JSON.stringify({ castSound: sc.id }) });
+      const r = await api("/home", { method: "POST", body: JSON.stringify({ castSound: sc.id, castTitle: cfg.castBlank ? "" : ((cfg.castTitle || "").trim() || sc.name) }) });
       j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     } catch (e) { logSys("Movie room speakers didn't answer (" + e.message + "); playing here."); return false; }
@@ -2476,6 +2478,7 @@ function openSettings() {
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
   $("cfgMediaRoute").checked = cfg.mediaRoute !== false;
   $("cfgCastSongs").checked = cfg.castSongs !== false;
+  $("cfgCastTitle").value = cfg.castTitle || ""; $("cfgCastBlank").checked = !!cfg.castBlank;
   $("cfgVoiceOn").checked = cfg.voiceOn; $("cfgFilter").checked = cfg.filter; $("cfgFillers").checked = cfg.fillers;
   $("cfgDeviceLoc").checked = cfg.deviceLoc; $("cfgSearch").checked = cfg.search; $("cfgBg").checked = cfg.bg;
   $("cfgFilterAmt").value = cfg.filterAmt; $("out-filter").textContent = cfg.filterAmt + "%";
@@ -2494,7 +2497,7 @@ function openSettings() {
 function saveCfg() {
   cfg.worker = $("cfgWorker").value.trim(); cfg.code = $("cfgCode").value.trim();
   cfg.voice = $("cfgVoice").value.trim() || DEFAULT_VOICE;
-  cfg.castSongs = $("cfgCastSongs").checked;
+  cfg.castSongs = $("cfgCastSongs").checked; cfg.castTitle = $("cfgCastTitle").value.trim().slice(0, 80); cfg.castBlank = $("cfgCastBlank").checked;
   const routeWas = cfg.mediaRoute; cfg.mediaRoute = $("cfgMediaRoute").checked;
   if (routeWas !== cfg.mediaRoute && ctx) voiceRoute.setup();
   cfg.voiceOn = $("cfgVoiceOn").checked; cfg.filter = $("cfgFilter").checked; cfg.fillers = $("cfgFillers").checked;

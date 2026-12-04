@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.17.0 — 2026-12-03 (worker v2.9.5)
+- Projector text while a routine song plays on the Movie Room TV: the routine's name by default (was the file name), your own words in Settings → Routine sounds, or none. The "LIVE" badge is gone (the song is sent as a normal track with a progress bar).
+
 ## worker v2.9.4 — 2026-12-03
 - Choosing another scene stops a routine song that's playing on the Movie Room TV (only TARS's own songs, never a movie). In Home Assistant, any scene now ends Rip and Tear (chaos off, Godzilla's effect off, Stand Down snapshot cleared).
 - Helper scripts (`…_smooth`, `…_chaos`, `end_…`) are hidden from the scene buttons.
