@@ -42,7 +42,9 @@ async function ha(env, path, body) {
 // Lights plus scenes and scripts (routines built in Home Assistant: Settings > Automations & scenes).
 // Scenes TARS and the routines make for themselves (scene.tars_undo, scene.rip_and_tear_restore…)
 // aren't listed; restorePending says a routine's "put it back" scene is waiting for Stand Down.
-const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id);
+// script.<scene>_smooth is a scene's helper (fades Kasa bulbs up from off without a flash): hidden
+// from the list, and run in place of the scene when it exists.
+const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.[a-z0-9_]+_smooth$/.test(id);
 
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
@@ -91,6 +93,11 @@ export async function setLights(env, body) {
     const id = String(body.scene);
     const m = /^(scene|script)\.[a-z0-9_]+$/.exec(id);
     if (!m) throw new Error("Bad scene id.");
+    if (m[1] === "scene") {
+      const helper = "script." + id.slice(6) + "_smooth";
+      const has = await ha(env, "/states/" + helper).then(() => true, (e) => { if (/ 404/.test(e.message)) return false; throw e; });
+      if (has) { await ha(env, "/services/script/turn_on", { entity_id: helper }); return { ok: true, scene: id, via: helper }; }
+    }
     await ha(env, "/services/" + m[1] + "/turn_on", m[1] === "scene" ? { entity_id: id, transition: fadeFor(body) } : { entity_id: id });
     return { ok: true, scene: id };
   }

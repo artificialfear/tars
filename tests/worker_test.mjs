@@ -208,6 +208,7 @@ env.HA = { async fetch(url, opts) {
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
   if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
   if (url.endsWith("/api/states/media_player.movie_room_tv")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
+  if (url.endsWith("/api/states/script.intermission_smooth")) return new Response(JSON.stringify({ state: "off" }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
@@ -305,6 +306,12 @@ check(haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.e
 haCalls.length = 0;
 r = await call("/home", { scene: "scene.its_showtime" });
 check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") && c.body.entity_id === "scene.its_showtime" && c.body.transition === 1.5), "scene activated with a fade");
+haCalls.length = 0;
+r = await call("/home", { scene: "scene.intermission" });
+check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.entity_id === "script.intermission_smooth") && !haCalls.some((c) => c.url.endsWith("/services/scene/turn_on")), "a scene with a _smooth helper script runs the helper");
+haExtraScenes = [{ id: "script.intermission_smooth", name: "Intermission (smooth)", at: null }];
+r = await call("/home"); check(!r.j.scenes.some((x) => x.id === "script.intermission_smooth"), "_smooth helper scripts aren't listed as buttons");
+haExtraScenes = [];
 r = await call("/home", { scene: "scene.x; drop" });
 check(r.status === 502, "bad scene id refused");
 // House Lights code: lights, scenes and routine songs only

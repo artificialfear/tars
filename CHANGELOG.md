@@ -1,5 +1,8 @@
 # Changelog
 
+## worker v2.9.2 — 2026-12-03
+- A scene with a helper script named `script.<scene>_smooth` in Home Assistant runs that script instead (Intermission uses it to fade Kasa bulbs up from off without a flash). The helpers aren't shown as buttons.
+
 ## v2.16.1 — 2026-12-03
 - Scene buttons: Intermission now sits between It's Showtime and Movie Over (panel and House Lights).
 
