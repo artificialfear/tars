@@ -710,7 +710,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.16.1";
+const VERSION = "2.16.2";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -985,6 +985,7 @@ const voiceRoute = {
     if (this.mode !== "media" || !this.el.paused) return;
     try {
       await this.el.play();
+      this.watch();
       if ("mediaSession" in navigator && !(typeof routineSound !== "undefined" && routineSound.for)) {
         try { navigator.mediaSession.metadata = new MediaMetadata({ title: isLightsOnly() ? "House Lights" : "TARS", artist: "Voice" }); } catch {}
       }
@@ -994,10 +995,38 @@ const voiceRoute = {
       analyser.connect(ctx.destination); this.mode = "direct";     // fall back so he still talks
     }
   },
+  // Some starts on Android "play" without making a sound (about half of app launches, until a refresh).
+  // If the player's clock isn't moving shortly after it starts, send his voice straight to the speaker
+  // for the rest of this session, and log it (reason only) so the cause can be traced.
+  watch() {
+    const el = this.el, t0 = el.currentTime;
+    clearTimeout(this.watchT);
+    this.watchT = setTimeout(() => {
+      if (this.mode !== "media" || el !== this.el) return;
+      if (mode !== "speaking" && mode !== "thinking") return;
+      const stalled = el.paused || el.currentTime <= t0 + 0.05;
+      if (!stalled) return;
+      reportProblem("audio", "media route silent (paused " + el.paused + ", t " + el.currentTime.toFixed(2) + ", ctx " + (ctx && ctx.state) + "); switched to direct");
+      this.direct();
+    }, 900);
+  },
+  direct() {
+    if (!ctx) return;
+    try { analyser.disconnect(); } catch {}
+    analyser.connect(ctx.destination); this.mode = "direct";
+    try { this.el.pause(); } catch {}
+  },
   release(delay = 1500) {
     clearTimeout(this.relT);
     if (this.mode !== "media") return;
     this.relT = setTimeout(() => { if (mode !== "speaking" && mode !== "thinking") this.el.pause(); }, delay);
+  },
+  // At power-on, start the player inside the tap itself (before any network wait), so Android counts it
+  // as started by you; it's paused again a moment later if TARS has nothing to say yet.
+  prime() {
+    if (!ctx || this.mode !== "media" || !this.el.paused) return;
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
+    this.el.play().then(() => this.release(4000)).catch((e) => reportProblem("audio", "prime failed: " + e.message));
   },
   // A speaker or the car connected or dropped: wake the engine and restart the player on the new output.
   rewire() {
@@ -3115,6 +3144,7 @@ function history_replace() { try { window.history.replaceState(null, "", locatio
 $("boot").addEventListener("click", async () => {
   $("boot").classList.add("hidden");
   initAudio();
+  voiceRoute.prime();
   const res = await pingUplink();
   if (!uplinkReady()) {
     logSys("First-time setup: open ⚙ settings and enter your uplink URL and access code (see SETUP.md).");

@@ -313,8 +313,8 @@ check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/scene/turn_on") &&
 haCalls.length = 0;
 r = await call("/home", { scene: "scene.intermission" });
 check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/script/turn_on") && c.body.entity_id === "script.intermission_smooth") && !haCalls.some((c) => c.url.endsWith("/services/scene/turn_on")), "a scene with a _smooth helper script runs the helper");
-haExtraScenes = [{ id: "script.intermission_smooth", name: "Intermission (smooth)", at: null }];
-r = await call("/home"); check(!r.j.scenes.some((x) => x.id === "script.intermission_smooth"), "_smooth helper scripts aren't listed as buttons");
+haExtraScenes = [{ id: "script.intermission_smooth", name: "Intermission (smooth)", at: null }, { id: "script.rip_and_tear_chaos", name: "Rip and Tear Chaos", at: null }, { id: "script.end_rip_and_tear", name: "End Rip and Tear", at: null }];
+r = await call("/home"); check(!r.j.scenes.some((x) => /smooth|chaos|end_rip/.test(x.id)), "helper scripts (_smooth, _chaos, end_…) aren't listed as buttons");
 haExtraScenes = [];
 r = await call("/home", { scene: "scene.x; drop" });
 check(r.status === 502, "bad scene id refused");

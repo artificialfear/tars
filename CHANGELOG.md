@@ -1,5 +1,12 @@
 # Changelog
 
+## worker v2.9.4 — 2026-12-03
+- Choosing another scene stops a routine song that's playing on the Movie Room TV (only TARS's own songs, never a movie). In Home Assistant, any scene now ends Rip and Tear (chaos off, Godzilla's effect off, Stand Down snapshot cleared).
+- Helper scripts (`…_smooth`, `…_chaos`, `end_…`) are hidden from the scene buttons.
+
+## v2.16.2 — 2026-12-03
+- **No voice on some launches (Android):** his voice runs through a media player (for car audio), and on some launches the player "played" without sound until a refresh. The player now starts inside the power-on tap, and if its clock isn't moving shortly after he starts talking, his voice switches straight to the speaker for the rest of that session. Each switch is logged ("media route silent…") so the cause can be traced.
+
 ## worker v2.9.3 — 2026-12-03
 - The Lower Movie Screen Lights have no white LEDs and went dark in white mode. A white (kelvin) request from TARS or the panel now goes to them as the matching RGB color (`RGB_ONLY_LIGHTS` to change the list).
 
