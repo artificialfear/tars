@@ -79,6 +79,16 @@ export async function listHome(env) {
   return { lights, scenes, restorePending, activeScene };
 }
 
+// Lights with no white LEDs (RGB_ONLY_LIGHTS, comma-separated, overrides the default).
+const rgbOnlyLights = (env) => (env.RGB_ONLY_LIGHTS || "light.movie_room_lower_movie_screen_lights").split(",").map((x) => x.trim()).filter(Boolean);
+// Color temperature to an RGB approximation (Tanner Helland's fit), 2000–6500 K.
+export function kelvinToRgb(k) {
+  const t = k / 100, c = (x) => Math.max(0, Math.min(255, Math.round(x)));
+  const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return [c(r), c(g), c(b)];
+}
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 // Fades: lights that can fade (Kasa) glide over this many seconds; Home Assistant drops the fade for
 // lights that can't (Tuya, Govee), so they still switch instantly. body.transition overrides it (0–10 s).
@@ -126,7 +136,17 @@ export async function setLights(env, body) {
       if (body.color) data.color_name = String(body.color).toLowerCase().replace(/[^a-z]/g, "");
       else if (Number.isFinite(Number(body.kelvin)) && body.kelvin !== "") data.color_temp_kelvin = clamp(Math.round(Number(body.kelvin)), 2000, 6500);
     }
-    jobs.push(ha(env, "/services/light/" + (on ? "turn_on" : "turn_off"), data));
+    // RGB-only strips (no white LEDs) go dark in white mode while still reporting "on": give them the
+    // white as an RGB color instead.
+    const rgbOnly = rgbOnlyLights(env);
+    const split = data.color_temp_kelvin ? lights.filter((id) => rgbOnly.includes(id)) : [];
+    if (split.length) {
+      data.entity_id = lights.filter((id) => !split.includes(id));
+      const rgbData = { ...data, entity_id: split, rgb_color: kelvinToRgb(data.color_temp_kelvin) };
+      delete rgbData.color_temp_kelvin;
+      jobs.push(ha(env, "/services/light/turn_on", rgbData));
+    }
+    if (data.entity_id.length) jobs.push(ha(env, "/services/light/" + (on ? "turn_on" : "turn_off"), data));
   }
   if (switches.length) jobs.push(ha(env, "/services/switch/" + (on ? "turn_on" : "turn_off"), { entity_id: switches }));
   await Promise.all(jobs);
