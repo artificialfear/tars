@@ -209,3 +209,4 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - automation.auto_intermission: playing → paused for 5 s, Stremio/Just Player, not during Rip and Tear → scene.intermission (3 s fade).
 - automation.auto_showtime: → playing for 2 s, same conditions → scene.it_s_showtime (3 s fade).
 - Note: HA also has media_player.4k_streamer and media_player.theater_room (Cast, both off); the live 4K Streamer is media_player.movie_room_tv.
+- automation.movie_room_fast_check: every 2 s while media_player.movie_room_tv is on, homeassistant.update_entity on the ADB player. ADB options: get_sources off, screencap_interval 0 (each check ~1–2 s). Auto Intermission waits 3 s paused, Auto Showtime 1 s playing.

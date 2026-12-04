@@ -710,7 +710,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.16.0";
+const VERSION = "2.16.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -2706,7 +2706,7 @@ const isStandDown = (sc) => /stand ?down/i.test(sc.name);
 // House Lights keeps it simple: no outlets and no routines with a song (Rip and Tear).
 const hiddenInLights = (sc) => isLightsOnly() && (hasSound(sc.id) || /rip and tear/i.test(sc.name));
 // Mat's order for the scene buttons, left to right. Anything not listed (a new scene) goes after, A to Z.
-const SCENE_ORDER = ["It's Showtime", "Movie Over", "Basement Default", "Late Night Vinyl", "Rip and Tear"];
+const SCENE_ORDER = ["It's Showtime", "Intermission", "Movie Over", "Basement Default", "Late Night Vinyl", "Rip and Tear"];
 function sceneRank(sc) {
   const key = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
   const i = SCENE_ORDER.findIndex((n) => key(n) === key(sc.name));

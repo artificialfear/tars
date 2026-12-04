@@ -37,7 +37,7 @@ try:
                 if body: posts.append(body)
                 if "castSound" in body or "castStop" in body:
                     return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "cast": {"ok": state["streamer"]} if "castSound" in body else {"ok": True, "stopped": False}}))
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.basement_default", "name": "Basement Default"}, {"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "scene.late_night_vinyl", "name": "Late Night Vinyl"}, {"id": "scene.movie_over", "name": "Movie Over"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": state["restore"],
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.basement_default", "name": "Basement Default"}, {"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "scene.intermission", "name": "Intermission"}, {"id": "scene.late_night_vinyl", "name": "Late Night Vinyl"}, {"id": "scene.movie_over", "name": "Movie Over"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": state["restore"],
                     "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
             if path == "/media":
                 media_hits.append(req.url)
@@ -65,7 +65,7 @@ try:
         check("1 OF" not in page.text_content("#homeStat") and "LIGHTS ON" in page.text_content("#homeStat"), "status line: " + page.text_content("#homeStat"))
         check(page.locator(".tile").count() == len(LIGHTS), "one tile per light and outlet")
         order = [x.strip().upper() for x in page.locator(".scene-btn .nm").all_inner_texts()]
-        check(order == ["IT'S SHOWTIME", "MOVIE OVER", "BASEMENT DEFAULT", "LATE NIGHT VINYL", "RIP AND TEAR"], "scene buttons in Mat's order: %s" % order)
+        check(order == ["IT'S SHOWTIME", "INTERMISSION", "MOVIE OVER", "BASEMENT DEFAULT", "LATE NIGHT VINYL", "RIP AND TEAR"], "scene buttons in Mat's order: %s" % order)
         check(page.locator(".tile[data-id='light.lower_movie_screen']").evaluate("t => t.style.getPropertyValue('--tint')") == "rgb(255,0,0)", "tile tinted with the light's current color")
         check(page.locator("#home input[type=range]").count() == 0 and page.locator(".drawer").count() == 0, "no sliders, colors tucked away")
         page.screenshot(path=str(SHOTS / "20-panel.png"))

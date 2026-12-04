@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.16.1 — 2026-12-03
+- Scene buttons: Intermission now sits between It's Showtime and Movie Over (panel and House Lights).
+
 ## worker v2.9.1 — 2026-12-03
 - Fixed: routine songs are cast to `media_player.movie_room_tv`, the 4K Streamer's real entity ID in Home Assistant (it was looking for `media_player.4k_streamer`, so songs always fell back to the phone).
 
