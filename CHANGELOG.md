@@ -1,5 +1,8 @@
 # Changelog
 
+## worker v2.9.3 — 2026-12-03
+- The Lower Movie Screen Lights have no white LEDs and went dark in white mode. A white (kelvin) request from TARS or the panel now goes to them as the matching RGB color (`RGB_ONLY_LIGHTS` to change the list).
+
 ## worker v2.9.2 — 2026-12-03
 - A scene with a helper script named `script.<scene>_smooth` in Home Assistant runs that script instead (Intermission uses it to fade Kasa bulbs up from off without a flash). The helpers aren't shown as buttons.
 

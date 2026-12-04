@@ -151,6 +151,7 @@ const payload = JSON.parse(sent.opts.body);
 check(payload.thinking.type === "disabled" && payload.max_tokens === 1024, "chat request: thinking off, 1024 tokens");
 r = await call("/logs");
 check(r.j.items.some((x) => x.kind === "chat-cut-off"), "cut-off reply logged");
+await new Promise((r) => setTimeout(r, 5));
 await call("/log", { kind: "client-voice", detail: "Fish 402 on phone" });
 r = await call("/logs");
 check(r.j.items[0].kind === "client-voice", "client problems logged, newest first");
@@ -260,6 +261,9 @@ haCalls.length = 0; r = await call("/home", { ids: ["light.back_deck_light"], on
 check(!("transition" in haCalls.find((c) => c.url.endsWith("/services/light/turn_on")).body), "transition 0 = instant");
 haCalls.length = 0; r = await call("/home", { ids: ["light.back_deck_light"], on: true, transition: 99 });
 check(haCalls.find((c) => c.url.endsWith("/services/light/turn_on")).body.transition === 10, "fade capped at 10 s");
+haCalls.length = 0; r = await call("/home", { ids: ["light.movie_room_lower_movie_screen_lights", "light.back_deck_light"], on: true, kelvin: 2700 });
+const rgbCall = haCalls.find((c) => c.url.endsWith("/light/turn_on") && c.body.rgb_color), ctCall = haCalls.find((c) => c.url.endsWith("/light/turn_on") && c.body.color_temp_kelvin);
+check(rgbCall && rgbCall.body.entity_id[0] === "light.movie_room_lower_movie_screen_lights" && rgbCall.body.rgb_color[0] === 255 && rgbCall.body.rgb_color[2] < 120 && ctCall && ctCall.body.entity_id.length === 1 && ctCall.body.entity_id[0] === "light.back_deck_light", "RGB-only strip gets warm white as RGB; others keep white mode");
 check(r.j.scenes && r.j.scenes[0].name === "It's Showtime", "scenes listed");
 // routine sounds
 const raw = (path, init) => worker.fetch(new Request("https://w" + path, { ...init, headers: { "X-Access-Code": "c", ...(init.headers || {}) } }), env, ctx);
