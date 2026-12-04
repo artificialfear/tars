@@ -43,8 +43,9 @@ async function ha(env, path, body) {
 // Scenes TARS and the routines make for themselves (scene.tars_undo, scene.rip_and_tear_restore…)
 // aren't listed; restorePending says a routine's "put it back" scene is waiting for Stand Down.
 // script.<scene>_smooth is a scene's helper (fades Kasa bulbs up from off without a flash): hidden
-// from the list, and run in place of the scene when it exists.
-const internalScene = (id) => id === "scene.tars_undo" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.([a-z0-9_]+_(smooth|chaos)|end_[a-z0-9_]+)$/.test(id);
+// from the list, and run in place of the scene when it exists. script.monstrum_scene is driven by the
+// Monstrum music automation (it needs a monster name), so it's hidden too and never counts as the active scene.
+const internalScene = (id) => id === "scene.tars_undo" || id === "script.monstrum_scene" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.([a-z0-9_]+_(smooth|chaos)|end_[a-z0-9_]+)$/.test(id);
 
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });

@@ -712,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.0";
+const VERSION = "2.17.1";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1589,7 +1589,7 @@ async function refreshCalendar() {
   } catch (e) { console.warn("Calendar failed:", e); }
 }
 /* ---------------- home: lights through Home Assistant ---------------- */
-const homeCache = { at: 0, lights: [], scenes: [], media: [], text: "", restorePending: false };
+const homeCache = { at: 0, lights: [], scenes: [], media: [], text: "", restorePending: false, activeScene: null, pendingScene: null };
 let homeRefs = {};       // l1, l2… → light entity id, s1, s2… → scene entity id, from the latest status
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 function isOutlet(l) { return l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name)); }
@@ -1620,7 +1620,14 @@ function homeText() {
 }
 const hasSound = (id) => homeCache.media.some((m) => m.for === id);
 function setHomeLights(lights, scenes, media, restorePending, activeScene) {
-  if (activeScene !== undefined) homeCache.activeScene = activeScene;
+  if (activeScene !== undefined) {
+    // A scene just tapped (or asked for) stays lit until Home Assistant agrees or 20 s pass. Without this,
+    // the first reports after the tap still named the old scene (a _smooth helper finishes a few seconds
+    // later), so the pill fell back to the old one and only caught up on a later poll.
+    const p = homeCache.pendingScene;
+    if (p && Date.now() < p.until && activeScene !== p.id) homeCache.activeScene = p.id;
+    else { homeCache.activeScene = activeScene; homeCache.pendingScene = null; }
+  }
   homeCache.lights = lights || []; if (scenes) homeCache.scenes = scenes; if (media) homeCache.media = media;
   if (restorePending !== undefined) homeCache.restorePending = !!restorePending;
   homeCache.at = Date.now(); homeCache.text = homeText();
@@ -1638,6 +1645,7 @@ async function refreshHome() {
    Down runs) the lights go back via the "Stand Down" script, if there is one. */
 async function runRoutine(sc, fromSoundEnd = false) {
   const standDown = /stand ?down/i.test(sc.name);
+  homeCache.pendingScene = { id: sc.id, until: Date.now() + 20000 }; homeCache.activeScene = sc.id;
   if (standDown && !fromSoundEnd) { const had = routineSound.cast; routineSound.stop(); if (!had) routineSound.stopCast(); }
   try {
     const r = await api("/home", { method: "POST", body: JSON.stringify({ scene: sc.id }) });
@@ -1648,7 +1656,7 @@ async function runRoutine(sc, fromSoundEnd = false) {
     else if (!standDown) routineSound.stop();
     setTimeout(() => refreshHome(), 1500);
     return true;
-  } catch (e) { logSys((sc.id.startsWith("script.") ? "Routine" : "Scene") + " didn't run (" + sc.name + "): " + e.message); reportProblem("home", e.message); homeCache.at = 0; return false; }
+  } catch (e) { homeCache.pendingScene = null; logSys((sc.id.startsWith("script.") ? "Routine" : "Scene") + " didn't run (" + sc.name + "): " + e.message); reportProblem("home", e.message); homeCache.at = 0; return false; }
 }
 const routineSound = {
   el: null, for: "", ducked: false, urls: {},
@@ -1717,6 +1725,7 @@ const routineSound = {
 
 // One step of undo: the worker saves the lights it's about to change; this puts them back.
 async function undoLights() {
+  homeCache.pendingScene = null;
   try {
     const r = await api("/home", { method: "POST", body: JSON.stringify({ undo: true }) });
     const j = await r.json().catch(() => ({}));
@@ -2792,7 +2801,7 @@ const panel = {
     }
   },
   setLocal(ids, on, extra = {}) {
-    homeCache.activeScene = null;
+    homeCache.activeScene = null; homeCache.pendingScene = null;
     for (const l of homeCache.lights) if (ids.includes(l.id)) { l.on = on; if (extra.brightness != null) l.brightness = extra.brightness; }
     this.render();
   },
