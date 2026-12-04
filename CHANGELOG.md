@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.17.1 — 2026-12-03 (worker v2.9.6)
+- **Scene pills light up right away.** Tapping a scene (or asking for one) now highlights its pill straight away and keeps it lit until Home Assistant confirms it (up to 20 s). Before, the first reports after a tap still named the old scene, because the Showtime/Intermission helpers finish a few seconds later, so the pill fell back to the old one and only caught up on a later poll (up to a minute while the panel was dimmed).
+- Worker: `script.monstrum_scene` (the basement Monstrum light show, run by the music automation) is hidden from the scene buttons and never counts as the active scene.
+
 ## v2.17.0 — 2026-12-03 (worker v2.9.5)
 - Projector text while a routine song plays on the Movie Room TV: the routine's name by default (was the file name), your own words in Settings → Routine sounds, or none. The "LIVE" badge is gone (the song is sent as a normal track with a progress bar).
 
