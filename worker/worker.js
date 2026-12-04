@@ -42,7 +42,7 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.9.6";
+const VERSION = "2.9.7";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -267,10 +267,23 @@ export default {
 // POST /media?for=script.x    upload (raw audio body, up to 20 MB; X-File-Name header)
 // POST /media?for=script.x&delete=1
 const MEDIA_MAX = 20 * 1024 * 1024;
-async function mediaList(env) {
+// The routine-song list is read on every /home call (the panels poll every 8 s), and KV's free plan allows
+// only 1,000 list operations a day. So the list is kept as one index key (reads allow 100,000 a day) plus a
+// 10-minute copy in this isolate's memory; a KV list only runs when the index is missing, and an upload or
+// delete rewrites the index.
+const MEDIA_INDEX = "mediaidx";
+const mediaMem = { at: 0, items: null };
+async function mediaList(env, fresh = false) {
   if (!env.KV) return [];
-  const list = await env.KV.list({ prefix: "media:" });
-  return list.keys.map((k) => ({ for: k.name.slice(6), ...(k.metadata || {}) }));
+  if (!fresh && mediaMem.items && Date.now() - mediaMem.at < 600000) return mediaMem.items;
+  let items = fresh ? null : await env.KV.get(MEDIA_INDEX, "json").catch(() => null);
+  if (!Array.isArray(items)) {
+    const list = await env.KV.list({ prefix: "media:" });
+    items = list.keys.map((k) => ({ for: k.name.slice(6), ...(k.metadata || {}) }));
+    await env.KV.put(MEDIA_INDEX, JSON.stringify(items)).catch(() => {});
+  }
+  mediaMem.at = Date.now(); mediaMem.items = items;
+  return items;
 }
 // Signed links for casting (see /media/cast above).
 const CAST_HOURS = 3;
@@ -310,7 +323,7 @@ async function media(request, url, env, cors, json) {
   if (!/^(scene|script)\.[a-z0-9_]+$/.test(target)) return json({ error: "Bad routine id." }, 400);
   const key = "media:" + target;
   if (request.method === "POST") {
-    if (url.searchParams.get("delete")) { await env.KV.delete(key); return json({ ok: true, items: await mediaList(env) }); }
+    if (url.searchParams.get("delete")) { await env.KV.delete(key); return json({ ok: true, items: await mediaList(env, true) }); }
     const type = (request.headers.get("Content-Type") || "").split(";")[0];
     if (!/^audio\//.test(type)) return json({ error: "That isn't an audio file." }, 400);
     const buf = await request.arrayBuffer();
@@ -318,7 +331,7 @@ async function media(request, url, env, cors, json) {
     if (buf.byteLength > MEDIA_MAX) return json({ error: "Too big (limit 20 MB)." }, 413);
     const name = decodeURIComponent(request.headers.get("X-File-Name") || "sound").slice(0, 120);
     await env.KV.put(key, buf, { metadata: { name, size: buf.byteLength, type, at: new Date().toISOString().slice(0, 10) } });
-    return json({ ok: true, items: await mediaList(env) });
+    return json({ ok: true, items: await mediaList(env, true) });
   }
   const { value, metadata } = await env.KV.getWithMetadata(key, "arrayBuffer");
   if (!value) return json({ error: "No sound for that routine." }, 404);

@@ -1,5 +1,8 @@
 # Changelog
 
+## worker v2.9.7 — 2026-12-03
+- **Cloudflare KV limit warning fixed.** Every light refresh (every 8 s per open panel) listed the routine songs with a KV *list*, and the free plan allows 1,000 lists a day, so one open panel used the whole day's allowance in about 2¼ hours. The song list is now kept as one index key plus a 10-minute in-memory copy (a list only runs if the index is missing; uploads and deletes rewrite it). The "changed by hand" time is reused for 20 s per worker instance, and repeated writes from one slider drag are merged (at most one write per 10 s).
+
 ## v2.17.1 — 2026-12-03 (worker v2.9.6)
 - **Scene pills light up right away.** Tapping a scene (or asking for one) now highlights its pill straight away and keeps it lit until Home Assistant confirms it (up to 20 s). Before, the first reports after a tap still named the old scene, because the Showtime/Intermission helpers finish a few seconds later, so the pill fell back to the old one and only caught up on a later poll (up to a minute while the panel was dimmed).
 - Worker: `script.monstrum_scene` (the basement Monstrum light show, run by the music automation) is hidden from the scene buttons and never counts as the active scene.

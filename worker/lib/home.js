@@ -47,6 +47,25 @@ async function ha(env, path, body) {
 // Monstrum music automation (it needs a monster name), so it's hidden too and never counts as the active scene.
 const internalScene = (id) => id === "scene.tars_undo" || id === "script.monstrum_scene" || /^scene\.[a-z0-9_]+_restore$/.test(id) || /^script\.([a-z0-9_]+_(smooth|chaos)|end_[a-z0-9_]+)$/.test(id);
 
+// "lights:handAt" (when a light was last changed by hand) is read on every /home poll and written on every
+// hand change (a slider drag sends several). To stay well inside KV's free daily limits, reads are reused for
+// 20 s in this isolate and writes are skipped when this isolate wrote one under 10 s ago.
+const handMem = { at: 0, value: 0, wroteAt: 0 };
+async function readHandAt(env) {
+  if (!env.KV) return 0;
+  if (Date.now() - handMem.at < 20000) return handMem.value;
+  const v = Number(await env.KV.get("lights:handAt").catch(() => 0)) || 0;
+  handMem.at = Date.now(); handMem.value = Math.max(v, handMem.value);
+  return handMem.value;
+}
+async function writeHandAt(env) {
+  const now = Date.now();
+  handMem.value = now; handMem.at = now;
+  if (!env.KV || now - handMem.wroteAt < 10000) return;
+  handMem.wroteAt = now;
+  await env.KV.put("lights:handAt", String(now)).catch(() => {});
+}
+
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
   const raw = JSON.parse(await r.text());
@@ -56,7 +75,7 @@ export async function listHome(env) {
   // The active scene: whichever scene or routine ran last (within 12 hours), as long as no light has been
   // changed by hand through TARS, the panel or undo since. setLights() writes that time to KV.
   const when = (x) => { const t = Date.parse(x && x.at); return Number.isFinite(t) ? t : 0; };
-  const handAt = env.KV ? Number(await env.KV.get("lights:handAt")) || 0 : 0;
+  const handAt = await readHandAt(env);
   let activeScene = null, latest = 0;
   for (const x of all) if (!internalScene(x.id) && when(x) > latest) { latest = when(x); activeScene = x.id; }
   if (!latest || handAt >= latest || Date.now() - latest > 12 * 3600 * 1000) activeScene = null;
@@ -101,6 +120,7 @@ const fadeFor = (body) => (body && body.transition !== undefined && body.transit
 // Any of them may add transition: seconds (default 1.5).
 export async function setLights(env, body) {
   if (body.scene) {
+    handMem.wroteAt = 0;   // the next hand change after a scene is always written
     const id = String(body.scene);
     const m = /^(scene|script)\.[a-z0-9_]+$/.exec(id);
     if (!m) throw new Error("Bad scene id.");
@@ -116,7 +136,7 @@ export async function setLights(env, body) {
     return { ok: true, scene: id };
   }
   // Any change other than running a scene ends "the active scene" (best effort; a refused KV write is fine).
-  if (env.KV) await env.KV.put("lights:handAt", String(Date.now())).catch(() => {});
+  await writeHandAt(env);
   if (body.undo) {
     // Put back whatever the last light change replaced (see the snapshot below).
     const r = await ha(env, "/template", { template: "{{ states.scene.tars_undo is not none }}" });
