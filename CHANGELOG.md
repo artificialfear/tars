@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.17.4 (Dec 4, 2026)
+- The one-word reply is now the routine's own name: "Rip and tear." (Mat's pick).
+
 ## 2.17.3 (Dec 4, 2026)
 - Routines with a song (Rip and Tear): TARS says one word ("Engaged.") whatever the model wrote, drops the rest of the reply, and ends the conversation so he stops listening and talking over the music. Prompt asks for the scene tag first and one word.
 

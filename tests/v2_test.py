@@ -166,7 +166,7 @@ try:
         state["replies"].append(['<scene ref="s2"/>', "Rip and tear, until it is done. ", "The music begins now, Mat."])
         page.fill("#typeInput", "rip and tear"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
         said = "".join(state["ws_texts"][n_ws:]).strip()
-        check(said == "Engaged.", "song routine gets one spoken word: %r" % said)
+        check(said == "Rip and tear.", "song routine says only its name: %r" % said)
         check(page.evaluate("convo.active") is False, "song routine ends the conversation, so TARS stops listening")
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check({"scene": "script.rip_and_tear"} in hm, "song routine still runs")
