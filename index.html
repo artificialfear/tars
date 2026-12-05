@@ -712,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.5";
+const VERSION = "2.17.6";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1037,10 +1037,24 @@ const voiceRoute = {
   },
   // At power-on, start the player inside the tap itself (before any network wait), so Android counts it
   // as started by you; it's paused again a moment later if TARS has nothing to say yet.
-  prime() {
-    if (!ctx || this.mode !== "media" || !this.el.paused) return;
-    if (ctx.state !== "running") ctx.resume().catch(() => {});
-    this.el.play().then(() => this.release(4000)).catch((e) => reportProblem("audio", "prime failed: " + e.message));
+  // The engine is usually still starting at the tap, so wait for it here (a few ms, still inside the
+  // tap) and make the stream then; 2.17.5 skipped the start in that case, so the car's Bluetooth link
+  // only woke when "TARS online" began and that line was lost (Dec 5, Android Auto).
+  primedAt: 0,
+  async prime() {
+    if (!ctx) return;
+    if (ctx.state !== "running") { try { await ctx.resume(); } catch {} }
+    if (this.waiting && ctx.state === "running") { this.waiting = false; if (cfg.mediaRoute) this.setup(); }
+    if (this.mode !== "media" || !this.el.paused) return;
+    try { await this.el.play(); this.primedAt = performance.now(); this.release(8000); }
+    catch (e) { reportProblem("audio", "prime failed: " + e.message); }
+  },
+  // Car audio and Bluetooth speakers take a moment to wake after the player starts; the first words
+  // are lost if he talks straight away. Wait until it has been playing for about 1.5 s.
+  async warm() {
+    if (this.mode !== "media" || !this.primedAt) return;
+    const left = 1500 - (performance.now() - this.primedAt);
+    if (left > 0) await new Promise((r) => setTimeout(r, left));
   },
   // A speaker or the car connected or dropped: wake the engine and restart the player on the new output.
   rewire() {
@@ -3203,6 +3217,7 @@ $("boot").addEventListener("click", async () => {
   const fromBriefing = new URLSearchParams(location.search).get("briefing");
   if (fromBriefing) history_replace();
   addMsg("tars", "TARS", LINES.boot);
+  await voiceRoute.warm();
   speak(LINES.boot, { cache: true });
   if (fromBriefing) showLatestBriefing();
   checkCredits();

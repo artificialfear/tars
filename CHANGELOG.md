@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.6 (Dec 5, 2026)
+- **"TARS online" was silent in the car (Android Auto)** while answers played fine. 2.17.5 skipped starting the media player in the power-on tap when the audio engine was still starting, so the car's Bluetooth link only woke when the line began and the line was lost. The tap now waits a few milliseconds for the engine, makes the stream and starts the player right then, and the boot line waits until the player has been running about 1.5 s.
+- Note: during a Claude voice call, Android Auto treats the car as on a phone call and mutes other apps, including TARS.
+
 ## 2.17.5 (Dec 5, 2026)
 - **No voice on some launches, second try:** the 2.16.2 watchdog couldn't catch it (a silent stream still "plays", so the player's clock moves). Likely cause: the media stream was made while the audio engine was still starting up on a fresh launch, and Chrome on Android can leave such a stream silent all session (a refresh worked because the engine was already running). Now TARS talks straight to the speaker until the engine is running, then makes the stream. Not confirmed on the phone yet; if it still happens, turn off "voice through the media player" in settings (sure fix, loses the car-audio routing).
 
