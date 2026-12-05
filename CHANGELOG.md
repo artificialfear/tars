@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.17.9 (Dec 5, 2026)
+- **House Lights opens straight to the controls** (Mat asked). Once a House Lights device has its uplink URL and code, the TAP TO START screen is skipped and the lights load right away. First-time setup still shows it. Full TARS keeps TAP TO POWER ON, which it needs to unlock audio.
+
 ## Worker 2.9.9 (Dec 5, 2026)
 - **Lights fade on and off when TARS or the panel switches them** (Mat asked). The default fade is now 2 s (was 1.5). Bulbs that can fade (Kasa) and are off, when given a set brightness, now come on at 1% with no fade and then fade up, so they don't flash at their old brightness first. Govee and Tuya lights still switch instantly (they can't fade).
 
