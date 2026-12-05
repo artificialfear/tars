@@ -1751,8 +1751,8 @@ async function homeTagNow(a) {
   if (!ids.length) { logSys("Couldn't tell which lights to switch (" + (a.ref || "none named") + ")."); return; }
   const on = !/^(off|false|0)$/i.test(a.power || "on");
   // Outlets (PC, DAW, mixer, arcade…) are only switched when TARS names one on its own. In a group tag
-  // they're dropped, whatever the model sent (Dec 4: "create the Basement Default scene" turned off a
-  // whole list including the studio outlets).
+  // they're dropped, whatever the model sent (Dec 4: just "Basement Default" turned off a whole list,
+  // studio outlets included, alongside the scene).
   if (ids.length > 1) {
     const outlets = ids.filter((id) => { const l = homeCache.lights.find((x) => x.id === id); return l && isOutlet(l); });
     if (outlets.length) {
