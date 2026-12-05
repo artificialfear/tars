@@ -112,12 +112,12 @@ export function kelvinToRgb(k) {
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 // Fades: lights that can fade (Kasa) glide over this many seconds; Home Assistant drops the fade for
 // lights that can't (Tuya, Govee), so they still switch instantly. body.transition overrides it (0–10 s).
-const FADE = 1.5;
+const FADE = 2;
 const fadeFor = (body) => (body && body.transition !== undefined && body.transition !== null && body.transition !== "" && Number.isFinite(Number(body.transition))
   ? clamp(Number(body.transition), 0, 10) : FADE);
 
 // body: { scene: "scene.x" }, { undo: true }, or { ids: ["light.x", ...], on: true|false, brightness?: 0-100, color?: "red", kelvin?: 2700 }
-// Any of them may add transition: seconds (default 1.5).
+// Any of them may add transition: seconds (default 2).
 export async function setLights(env, body) {
   if (body.scene) {
     handMem.wroteAt = 0;   // the next hand change after a scene is always written
@@ -170,7 +170,22 @@ export async function setLights(env, body) {
       delete rgbData.color_temp_kelvin;
       jobs.push(ha(env, "/services/light/turn_on", rgbData));
     }
-    if (data.entity_id.length) jobs.push(ha(env, "/services/light/" + (on ? "turn_on" : "turn_off"), data));
+    // Kasa bulbs told to fade up from off to a new brightness first flash at the brightness they had
+    // before, then fade. So a fading light that's off and gets a set brightness comes on at 1% (no fade)
+    // and then fades up. Without a set brightness they fade in to their last level on their own.
+    let rest = data.entity_id;
+    if (on && data.transition && data.brightness_pct && rest.length) {
+      const st = await Promise.all(rest.map((id) => ha(env, "/states/" + id).then((r) => r.json()).catch(() => null)));
+      const twoStep = rest.filter((id, i) => st[i] && st[i].state === "off" && ((st[i].attributes || {}).supported_features & 32));
+      if (twoStep.length) {
+        rest = rest.filter((id) => !twoStep.includes(id));
+        const start = { ...data, entity_id: twoStep, brightness_pct: 1, transition: 0 };
+        jobs.push(ha(env, "/services/light/turn_on", start)
+          .then(() => new Promise((r) => setTimeout(r, 150)))
+          .then(() => ha(env, "/services/light/turn_on", { ...data, entity_id: twoStep })));
+      }
+    }
+    if (rest.length) jobs.push(ha(env, "/services/light/" + (on ? "turn_on" : "turn_off"), { ...data, entity_id: rest }));
   }
   if (switches.length) jobs.push(ha(env, "/services/switch/" + (on ? "turn_on" : "turn_off"), { entity_id: switches }));
   await Promise.all(jobs);
