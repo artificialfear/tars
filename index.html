@@ -712,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.4";
+const VERSION = "2.17.5";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -974,6 +974,16 @@ const voiceRoute = {
     try { analyser.disconnect(); } catch {}
     this.el = this.el || $("voiceOut");
     if (cfg.mediaRoute && typeof ctx.createMediaStreamDestination === "function") {
+      // Chrome on Android: a stream made while the engine is still starting up (it is on a fresh launch,
+      // until the tap resumes it) can stay silent for the whole session even though the player "plays".
+      // A refresh worked because the engine was already running then. So talk straight to the speaker
+      // until the engine is running, then make the stream.
+      if (ctx.state !== "running") {
+        analyser.connect(ctx.destination); this.mode = "direct"; this.waiting = true;
+        const go = () => { if (ctx.state !== "running" || !this.waiting) return; ctx.removeEventListener("statechange", go); this.waiting = false; if (cfg.mediaRoute) this.setup(); };
+        ctx.addEventListener("statechange", go); ctx.resume().catch(() => {});
+        return;
+      }
       if (!this.dest) { this.dest = ctx.createMediaStreamDestination(); this.el.srcObject = this.dest.stream; }
       analyser.connect(this.dest); this.mode = "media";
       if (mode === "speaking" || mode === "thinking") this.hold();

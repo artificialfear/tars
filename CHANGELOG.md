@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.17.5 (Dec 5, 2026)
+- **No voice on some launches, second try:** the 2.16.2 watchdog couldn't catch it (a silent stream still "plays", so the player's clock moves). Likely cause: the media stream was made while the audio engine was still starting up on a fresh launch, and Chrome on Android can leave such a stream silent all session (a refresh worked because the engine was already running). Now TARS talks straight to the speaker until the engine is running, then makes the stream. Not confirmed on the phone yet; if it still happens, turn off "voice through the media player" in settings (sure fix, loses the car-audio routing).
+
 ## 2.17.4 (Dec 4, 2026)
 - The one-word reply is now the routine's own name: "Rip and tear." (Mat's pick).
 
