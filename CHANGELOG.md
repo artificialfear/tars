@@ -1,7 +1,7 @@
 # Changelog
 
 ## v2.17.2 — 2026-12-04
-- **Outlets stay on in group commands.** "Create the Basement Default scene" made TARS send one tag turning off a long list of lights *and* the PC/mixing board and DAW outlets, alongside the scene. Now any outlet in a multi-light tag is dropped (logged as "Left alone") whatever the model sends; an outlet is only switched when it's the only thing named.
+- **Outlets stay on in group commands.** Just saying "Basement Default" made TARS send one tag turning off a long list of lights *and* the PC/mixing board and DAW outlets, alongside the scene. Now any outlet in a multi-light tag is dropped (logged as "Left alone") whatever the model sends; an outlet is only switched when it's the only thing named.
 - Prompt: TARS can't create or edit scenes, so "create / make / set / start <scene>" means run it, with the scene tag alone, and no extra light tag unless Mat asks for one.
 
 ## worker v2.9.7 — 2026-12-03
