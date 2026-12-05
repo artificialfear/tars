@@ -712,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.6";
+const VERSION = "2.17.7";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1046,7 +1046,7 @@ const voiceRoute = {
     if (ctx.state !== "running") { try { await ctx.resume(); } catch {} }
     if (this.waiting && ctx.state === "running") { this.waiting = false; if (cfg.mediaRoute) this.setup(); }
     if (this.mode !== "media" || !this.el.paused) return;
-    try { await this.el.play(); this.primedAt = performance.now(); this.release(8000); }
+    try { await this.el.play(); this.primedAt = performance.now(); this.release(0); }
     catch (e) { reportProblem("audio", "prime failed: " + e.message); }
   },
   // Car audio and Bluetooth speakers take a moment to wake after the player starts; the first words
@@ -3200,9 +3200,32 @@ function startLights() {
 applyRole();
 function history_replace() { try { window.history.replaceState(null, "", location.pathname + (cfg.panel ? "?panel=1" : "")); } catch {} }
 /* ---------------- power on ---------------- */
+// "TARS online" plays as a plain media file, the way TEST SOUND's first beep does, on a player unlocked
+// inside the power-on tap. Through his usual voice path it was lost in the car (Android Auto) every time,
+// while answers after that came through; the plain beep always did. (No robot filter on this one line.)
+const bootLine = {
+  el: null,
+  unlock() {
+    try { this.el = new Audio(beepWav(20, 0.05)); this.el.volume = 0.01; this.el.play().then(() => this.el.pause()).catch(() => {}); } catch {}
+  },
+  async say() {
+    if (!cfg.voiceOn) return;
+    let buf = null;
+    try { buf = await fetchTTS(LINES.boot, { cache: true }); } catch {}
+    if (!buf || !this.el) { speak(LINES.boot, { cache: true }); return; }
+    const el = this.el; const url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
+    el.pause(); el.src = url; el.volume = 1;
+    setMode("speaking", LINES.boot);
+    const done = () => { URL.revokeObjectURL(url); if (mode === "speaking" && !playing) setMode("standby"); };
+    el.onended = done; el.onerror = done;
+    try { await el.play(); }
+    catch (e) { reportProblem("audio", "boot line as media file failed: " + e.message); done(); speak(LINES.boot, { cache: true }); }
+  },
+};
 $("boot").addEventListener("click", async () => {
   $("boot").classList.add("hidden");
   initAudio();
+  bootLine.unlock();
   voiceRoute.prime();
   const res = await pingUplink();
   if (!uplinkReady()) {
@@ -3217,8 +3240,7 @@ $("boot").addEventListener("click", async () => {
   const fromBriefing = new URLSearchParams(location.search).get("briefing");
   if (fromBriefing) history_replace();
   addMsg("tars", "TARS", LINES.boot);
-  await voiceRoute.warm();
-  speak(LINES.boot, { cache: true });
+  bootLine.say();
   if (fromBriefing) showLatestBriefing();
   checkCredits();
   if (store.get("cacheVoice", "") !== voiceSig()) {

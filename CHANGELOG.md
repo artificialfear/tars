@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.17.7 (Dec 5, 2026)
+- **"TARS online" still silent in the car on 2.17.6** (call ended, Android Auto). It now plays as a plain media file, the same way TEST SOUND's first beep does (that beep always came through), on a player unlocked in the power-on tap. The power-on tap still starts and immediately stops his usual voice player, but no longer leaves it running into the boot line. This one line skips the robot filter.
+
 ## 2.17.6 (Dec 5, 2026)
 - **"TARS online" was silent in the car (Android Auto)** while answers played fine. 2.17.5 skipped starting the media player in the power-on tap when the audio engine was still starting, so the car's Bluetooth link only woke when the line began and the line was lost. The tap now waits a few milliseconds for the engine, makes the stream and starts the player right then, and the boot line waits until the player has been running about 1.5 s.
 - Note: during a Claude voice call, Android Auto treats the car as on a phone call and mutes other apps, including TARS.
