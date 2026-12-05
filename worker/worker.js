@@ -42,7 +42,7 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.9.8";
+const VERSION = "2.9.9";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).

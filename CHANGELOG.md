@@ -1,5 +1,8 @@
 # Changelog
 
+## Worker 2.9.9 (Dec 5, 2026)
+- **Lights fade on and off when TARS or the panel switches them** (Mat asked). The default fade is now 2 s (was 1.5). Bulbs that can fade (Kasa) and are off, when given a set brightness, now come on at 1% with no fade and then fade up, so they don't flash at their old brightness first. Govee and Tuya lights still switch instantly (they can't fade).
+
 ## 2.17.8 / worker 2.9.8 (Dec 5, 2026)
 - **"I didn't actually search for this"** after Mat asked for news. The prompt told him to say "Checking." before searching; with low effort he sometimes said it, then answered (or apologized) without calling the tool. The prompt now says: call web_search first, before any words, answer only from what it returns, never claim a search that didn't happen.
 - If Anthropic refuses the search tool, the worker now logs why ("search") and tells TARS in that reply that search is down, instead of leaving him with a prompt that says he can search.
