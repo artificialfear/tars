@@ -42,7 +42,7 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.9.7";
+const VERSION = "2.9.8";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -373,6 +373,12 @@ async function chat(body, env, ctx, cors, json, log) {
     if (!/search/i.test(detail)) { log("chat", "Claude 400: " + detail.slice(0, 300)); return json({ error: "Claude error 400", detail }, 502); }
     delete payload.tools;
     searchState = "unavailable";
+    log("search", "Web search refused, answered without it: " + detail.slice(0, 300));
+    // The page's prompt still says he has a search tool; tell him it's down so he says so plainly
+    // instead of answering from memory and then admitting he didn't search.
+    const note = "Web search is unavailable for this reply (the uplink refused it). If Mat asked for news, scores or anything current, say your search uplink is down right now. Don't answer it from memory.";
+    if (Array.isArray(payload.system)) payload.system = [...payload.system, { type: "text", text: note }];
+    else payload.system = String(payload.system || "") + "\n\n" + note;
     upstream = await callClaude(env, payload);
   }
   if (!upstream.ok) {
@@ -381,7 +387,7 @@ async function chat(body, env, ctx, cors, json, log) {
     return json({ error: "Claude error " + upstream.status, detail }, 502);
   }
   const [toPage, toMeter] = upstream.body.tee();
-  ctx.waitUntil(meterStream(toMeter, env).catch((e) => writeLog(env, "usage", e.message)));
+  ctx.waitUntil(meterStream(toMeter, env, wantSearch && searchState === "on").catch((e) => writeLog(env, "usage", e.message)));
   return new Response(toPage, { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState } });
 }
 
@@ -394,7 +400,7 @@ function callClaude(env, payload) {
 }
 
 // Reads the copy of the reply stream to add up what it cost, and logs replies that got cut off.
-async function meterStream(stream, env) {
+async function meterStream(stream, env, searchOn = false) {
   const reader = stream.getReader(); const dec = new TextDecoder();
   let buf = "", u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 }, stop = "", text = "";
   for (;;) {
@@ -413,6 +419,9 @@ async function meterStream(stream, env) {
   }
   await recordSpend(env, u);
   if (stop === "max_tokens") await writeLog(env, "chat-cut-off", `Reply hit the length limit (${u.output} output tokens): "${text.slice(0, 120)}…"`);
+  if (stop === "pause_turn") await writeLog(env, "search-paused", `Search turn paused by the API before an answer (${u.searches} searches): "${text.slice(0, 120)}…"`);
+  // He said he'd search (or that he didn't) without a search happening: worth a look in the log.
+  if (searchOn && !u.searches && /\b(didn'?t|did not|haven'?t)\b.{0,30}\bsearch|\bchecking\b|\blet me (check|look)/i.test(text)) await writeLog(env, "search-skipped", `Talked about searching but ran none: "${text.slice(0, 160)}…"`);
 }
 
 function addUsage(u, x, isDelta) {

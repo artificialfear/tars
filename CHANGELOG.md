@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.17.8 / worker 2.9.8 (Dec 5, 2026)
+- **"I didn't actually search for this"** after Mat asked for news. The prompt told him to say "Checking." before searching; with low effort he sometimes said it, then answered (or apologized) without calling the tool. The prompt now says: call web_search first, before any words, answer only from what it returns, never claim a search that didn't happen.
+- If Anthropic refuses the search tool, the worker now logs why ("search") and tells TARS in that reply that search is down, instead of leaving him with a prompt that says he can search.
+- New log entries: "search-skipped" (he talked about checking/searching but ran none), "search-paused" (API paused the turn before an answer; the page also says to ask again).
+
 ## 2.17.7 (Dec 5, 2026)
 - **"TARS online" still silent in the car on 2.17.6** (call ended, Android Auto). It now plays as a plain media file, the same way TEST SOUND's first beep does (that beep always came through), on a player unlocked in the power-on tap. The power-on tap still starts and immediately stops his usual voice player, but no longer leaves it running into the boot line. This one line skips the robot filter.
 
