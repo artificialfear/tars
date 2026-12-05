@@ -21,6 +21,9 @@
     document.getElementById("manifestLink").href = "manifest-lights.webmanifest";
     document.getElementById("iconLink").href = "icons/lights-192.png";
     document.getElementById("appleIconLink").href = "icons/lights-apple-touch.png";
+    // Already set up: skip the start screen and open straight to the controls.
+    const c = JSON.parse(localStorage.getItem("tars.cfg") || "{}");
+    if (c.worker && c.code) document.documentElement.classList.add("lights-autostart");
   }
 } catch (e) {} })();
 </script>
@@ -348,6 +351,7 @@
   .boot .big { font-size: 46px; letter-spacing: .6em; font-weight: 700; margin-left: .6em; }
   .boot .small { color: var(--muted); font-size: 12px; letter-spacing: .3em; margin-top: 16px; }
   .boot.hidden { display: none; }
+  html.lights-autostart .boot { display: none; }
 
 
   /* --- panel mode (wall tablet): a mic on the left, the house on the right --- */
@@ -712,7 +716,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.8";
+const VERSION = "2.17.9";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -3226,11 +3230,11 @@ const bootLine = {
     catch (e) { reportProblem("audio", "boot line as media file failed: " + e.message); done(); speak(LINES.boot, { cache: true }); }
   },
 };
-$("boot").addEventListener("click", async () => {
+// tap = the power-on tap. House Lights that's already set up starts by itself on load (no tap),
+// so it skips the audio unlocks; it only uses the phone's own speech, which the SPEAK tap unlocks.
+async function powerOn(tap) {
   $("boot").classList.add("hidden");
-  initAudio();
-  bootLine.unlock();
-  voiceRoute.prime();
+  if (tap) { initAudio(); bootLine.unlock(); voiceRoute.prime(); }
   const res = await pingUplink();
   if (!uplinkReady()) {
     logSys("First-time setup: open ⚙ settings and enter your uplink URL and access code (see SETUP.md).");
@@ -3251,7 +3255,10 @@ $("boot").addEventListener("click", async () => {
     logSys("Re-recording TARS's saved lines so they match his live voice (one time, about forty short lines).");
     buildCache(true).then(() => {});
   }
-});
+}
+$("boot").addEventListener("click", () => powerOn(true));
+if (isLightsOnly() && uplinkReady()) powerOn(false);
+else document.documentElement.classList.remove("lights-autostart");
 </script>
 </body>
 </html>
