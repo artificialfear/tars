@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.17.2 — 2026-12-04
+- **Outlets stay on in group commands.** "Create the Basement Default scene" made TARS send one tag turning off a long list of lights *and* the PC/mixing board and DAW outlets, alongside the scene. Now any outlet in a multi-light tag is dropped (logged as "Left alone") whatever the model sends; an outlet is only switched when it's the only thing named.
+- Prompt: TARS can't create or edit scenes, so "create / make / set / start <scene>" means run it, with the scene tag alone, and no extra light tag unless Mat asks for one.
+
 ## worker v2.9.7 — 2026-12-03
 - **Cloudflare KV limit warning fixed.** Every light refresh (every 8 s per open panel) listed the routine songs with a KV *list*, and the free plan allows 1,000 lists a day, so one open panel used the whole day's allowance in about 2¼ hours. The song list is now kept as one index key plus a 10-minute in-memory copy (a list only runs if the index is missing; uploads and deletes rewrite it). The "changed by hand" time is reused for 20 s per worker instance, and repeated writes from one slider drag are merged (at most one write per 10 s).
 
