@@ -88,6 +88,13 @@ try:
         check(len(posts) == n and "TAP AGAIN" in T("switch.studio_daw_outlet").inner_text(), "DAW outlet asks for a second tap")
         T("switch.studio_daw_outlet").click(); page.wait_for_timeout(400)
         check(posts[-1] == {"ids": ["switch.studio_daw_outlet"], "on": False}, "second tap cuts the DAW outlet")
+        # a voice group tag never takes outlets with it (only a single, named outlet is switched)
+        n = len(posts)
+        page.evaluate("""() => { homeRefs = { l1: 'light.lower_movie_screen', l2: 'switch.studio_daw_outlet', l3: 'switch.basement_arcade' }; return homeTag({ ref: 'l1 l2 l3', power: 'off' }); }"""); page.wait_for_timeout(400)
+        check(posts[n:] == [{"ids": ["light.lower_movie_screen"], "on": False}], "group off drops the outlets: %s" % posts[n:])
+        n = len(posts)
+        page.evaluate("""() => { homeRefs = { l2: 'switch.studio_daw_outlet' }; return homeTag({ ref: 'l2', power: 'off' }); }"""); page.wait_for_timeout(400)
+        check(posts[n:] == [{"ids": ["switch.studio_daw_outlet"], "on": False}], "an outlet named on its own still switches")
         # drag sideways to dim (relative): 50% + 20% of the tile's width = 70%
         bb = T("light.lower_movie_screen").bounding_box(); y = bb["y"] + bb["height"] / 2; x0 = bb["x"] + bb["width"] * 0.3
         n = len(posts)

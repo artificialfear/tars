@@ -712,7 +712,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.1";
+const VERSION = "2.17.2";
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
 const SETTING_KEYS = ["humor", "honesty", "discretion"];
 const SETTING_NAMES = { humor: "Humor", honesty: "Honesty", discretion: "Discretion" };
@@ -1747,9 +1747,22 @@ async function homeTagNow(a) {
     await runRoutine(sc);
     return;
   }
-  const ids = String(a.ref || "").split(/[\s,]+/).map((r) => homeRefs[r.toLowerCase()]).filter(Boolean);
+  let ids = String(a.ref || "").split(/[\s,]+/).map((r) => homeRefs[r.toLowerCase()]).filter(Boolean);
   if (!ids.length) { logSys("Couldn't tell which lights to switch (" + (a.ref || "none named") + ")."); return; }
   const on = !/^(off|false|0)$/i.test(a.power || "on");
+  // Outlets (PC, DAW, mixer, arcade…) are only switched when TARS names one on its own. In a group tag
+  // they're dropped, whatever the model sent (Dec 4: "create the Basement Default scene" turned off a
+  // whole list including the studio outlets).
+  if (ids.length > 1) {
+    const outlets = ids.filter((id) => { const l = homeCache.lights.find((x) => x.id === id); return l && isOutlet(l); });
+    if (outlets.length) {
+      ids = ids.filter((id) => !outlets.includes(id));
+      const left = outlets.map((id) => (homeCache.lights.find((l) => l.id === id) || {}).name || id).join(", ");
+      logSys("Left alone: " + left + " (outlets are only switched when named on their own).");
+      reportProblem("home", "group light tag included outlets, dropped: " + outlets.join(" "));
+      if (!ids.length) return;
+    }
+  }
   const body = { ids, on };
   if (a.brightness) body.brightness = Number(a.brightness);
   if (a.color) body.color = a.color;
@@ -1814,7 +1827,7 @@ ${feat.memory ? `- Memory: the MEMORY section of the status lists notes Mat aske
 - Briefings: if Mat asks for a briefing, a rundown, or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 ${calWrite && Object.keys(calRefs).length ? `- Changing or deleting events: events in the calendar status have short ids like [e3]. To move or edit one, output <change ref="e3" start="2026-12-03T16:00"/> with only the attributes that change (title, start, end, location, allday). To delete one, output <cancel ref="e3"/>. One tag per event, using the id from the latest status. The app shows Mat a confirm card, so read back the change in one short sentence and tell him to confirm on screen; never claim it's already done. For an event marked (repeats), say that only this one occurrence changes.` : ""}
 ${calWrite && feat.calendars.length > 1 ? `- Other calendars: events tagged with a calendar name, like [${feat.calendars[1].label}], are on that shared calendar. To add an event there instead of Mat's own calendar, add calendar="${feat.calendars.slice(1).map((c) => c.key).join('" or calendar="')}" to the event tag. Only do that when he names that calendar or clearly means it.` : ""}
-${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes and routines in the status ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when Mat says one's name or clearly asks for it, output <scene ref="s1"/>. If it plays a song, reply with at most three or four words so you don't talk over the music. Record cue: when Mat says he's putting on a record, spinning one up, dropping the needle, or it's record time or vinyl night, run the scene whose name mentions vinyl or record (if there's more than one, pick the late-night one after 9 PM, otherwise ask), then say two or three quiet words at most ("Needle's yours.") so you don't talk over the record. "Stand down" (or "stop the music", "lights back to normal") means the Stand Down routine, which stops the song and puts the lights back. "Undo that", "put it back" or "change it back" right after a light change means output <undo/>: it restores the lights your last light tag changed (one step only; it doesn't undo scenes or routines). If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
+${feat.home ? `- Lights: the LIGHTS section of the status lists Mat's lights by room with short ids like [l3], whether each is on or off, and what it can do (dims, color, white temp). To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved. For on, you may add brightness="40" (percent), color="blue" (a plain color name) or kelvin="2700" (warm 2200 to cool 6500), but only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment like computers, a mixing board, speakers or an arcade machine: never include them when switching a room or "all the lights", and only switch one when Mat names it specifically. Before turning off an outlet that sounds like it powers a computer or audio gear, ask him to confirm first. Act right away; no confirmation needed. Say a very short confirmation in character ("Movie room's dark."), and don't list every light unless asked. If a light is offline but a switch in the same room is on, the switch is probably its wall switch: use the switch for that room instead and don't mention the bulb. Otherwise, if a light is offline, say so. Scenes and routines in the status ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when Mat says one's name or clearly asks for it, output <scene ref="s1"/>. You can't create, save or edit scenes: "create", "make", "set", "do" or "start" plus a scene's name means run it, with the scene tag alone. Never add a <lights> tag to prepare for or accompany a scene unless Mat asks for that extra change in the same breath. If it plays a song, reply with at most three or four words so you don't talk over the music. Record cue: when Mat says he's putting on a record, spinning one up, dropping the needle, or it's record time or vinyl night, run the scene whose name mentions vinyl or record (if there's more than one, pick the late-night one after 9 PM, otherwise ask), then say two or three quiet words at most ("Needle's yours.") so you don't talk over the record. "Stand down" (or "stop the music", "lights back to normal") means the Stand Down routine, which stops the song and puts the lights back. "Undo that", "put it back" or "change it back" right after a light change means output <undo/>: it restores the lights your last light tag changed (one step only; it doesn't undo scenes or routines). If you can't tell which light he means, ask. For "what's on", answer from the status. Use only ids from the latest status, and never claim a light changed without the tag.` : `- You can't control devices yet. If Mat asks about his lights, say your link to the house isn't connected yet.`}`;
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
 }
 
