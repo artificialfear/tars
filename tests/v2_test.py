@@ -160,6 +160,17 @@ try:
         page.fill("#typeInput", "it's showtime"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check(hm[-1] == {"scene": "scene.its_showtime"} and "Scene: It's Showtime" in page.text_content("#log"), "scene tag runs the scene")
+        # A routine with a song: one word, whatever the model wrote, and no more listening over the music.
+        n_ws = len(state["ws_texts"])
+        page.evaluate("convo.active = true")
+        state["replies"].append(['<scene ref="s2"/>', "Rip and tear, until it is done. ", "The music begins now, Mat."])
+        page.fill("#typeInput", "rip and tear"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
+        said = "".join(state["ws_texts"][n_ws:]).strip()
+        check(said == "Engaged.", "song routine gets one spoken word: %r" % said)
+        check(page.evaluate("convo.active") is False, "song routine ends the conversation, so TARS stops listening")
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check({"scene": "script.rip_and_tear"} in hm, "song routine still runs")
+        page.evaluate("routineSound.stop()")
         check("[s1] It's Showtime" in sys0 and "[s2] Rip and Tear (plays a song: on the movie room speakers if the 4K Streamer is on, otherwise on this device)" in sys0 and "Stand Down (puts the lights back" in sys0, "scenes and routines listed in the status")
         check("Stand down" in sp or "stand down" in sp, "prompt explains stand down")
         check("spinning one up" in sp and "vinyl or record" in sp, "prompt has the record cue")
