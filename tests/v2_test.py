@@ -118,6 +118,7 @@ try:
         check("MORNING BRIEFING" in logtxt and "Dentist at three" in logtxt, "opening from the notification shows the briefing card")
         check("Fish Audio credit is down" in logtxt, "credit warning shown at power-on")
         check("briefing=1" not in page.url, "briefing flag removed from the address")
+        check(page.evaluate("!!(bootLine.el && bootLine.el.src.startsWith('blob:'))"), "boot line plays as a plain media file (car audio)")
         page.keyboard.press("Escape")
 
         # 1. memory + streaming voice
