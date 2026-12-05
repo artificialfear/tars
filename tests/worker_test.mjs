@@ -59,12 +59,13 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (url.includes("api.anthropic.com")) {
     const body = JSON.parse(opts.body);
+    if (globalThis.searchRefuse && body.tools) return new Response(JSON.stringify({ error: { message: "web search is not enabled for this organization" } }), { status: 400 });
     if (!body.stream) return new Response(JSON.stringify({ content: [{ type: "text", text: "Good morning. Rain later; bring the umbrella. Dentist at three." }], usage: { input_tokens: 900, output_tokens: 40 } }));
     return new Response(sse([
       { type: "message_start", message: { usage: { input_tokens: 20, cache_read_input_tokens: 5000, cache_creation_input_tokens: 100, output_tokens: 1 } } },
       { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
       { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Checking." } },
-      { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 1500, server_tool_use: { web_search_requests: 2 } } },
+      { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 1500, server_tool_use: { web_search_requests: globalThis.noSearches ? 0 : 2 } } },
       { type: "message_stop" }]), { headers: { "Content-Type": "text/event-stream" } });
   }
   if (url.includes("wallet/self/api-credit")) return new Response(JSON.stringify({ credit: "0.42" }));
@@ -151,6 +152,15 @@ const payload = JSON.parse(sent.opts.body);
 check(payload.thinking.type === "disabled" && payload.max_tokens === 1024, "chat request: thinking off, 1024 tokens");
 r = await call("/logs");
 check(r.j.items.some((x) => x.kind === "chat-cut-off"), "cut-off reply logged");
+globalThis.searchRefuse = true;
+r = await call("/chat", { system: [{ type: "text", text: "sys" }], messages: [{ role: "user", content: "news?" }], search: true });
+const sent2 = JSON.parse(calls.filter((c) => c.url.includes("anthropic")).pop().opts.body);
+check(r.status === 200 && !sent2.tools && sent2.system.some((b) => /search is unavailable/i.test(b.text)), "search refused: retried without the tool, and TARS is told search is down");
+globalThis.searchRefuse = false; globalThis.noSearches = true;
+await call("/chat", { system: [{ type: "text", text: "sys" }], messages: [{ role: "user", content: "news?" }], search: true }); await settle();
+r = await call("/logs");
+check(r.j.items.some((x) => x.kind === "search") && r.j.items.some((x) => x.kind === "search-skipped"), "refused and skipped searches logged");
+globalThis.noSearches = false;
 await new Promise((r) => setTimeout(r, 5));
 await call("/log", { kind: "client-voice", detail: "Fish 402 on phone" });
 r = await call("/logs");
