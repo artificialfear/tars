@@ -213,6 +213,11 @@ try:
         # 3b. voice goes out through the media player (car audio / Bluetooth), only while he's busy
         route = page.evaluate("({ mode: voiceRoute.mode, src: !!document.getElementById('voiceOut').srcObject })")
         check(route["mode"] == "media" and route["src"], "voice routed through the media player: %s" % route)
+        # Fresh-launch case: the engine isn't running yet, so no stream is made until it is.
+        r1 = page.evaluate("""async () => { await ctx.suspend(); voiceRoute.dest = null; voiceRoute.el.srcObject = null; voiceRoute.setup();
+          const before = { mode: voiceRoute.mode, dest: !!voiceRoute.dest }; await ctx.resume(); await new Promise((r) => setTimeout(r, 300));
+          return { before, after: { mode: voiceRoute.mode, dest: !!voiceRoute.dest, src: !!voiceRoute.el.srcObject } }; }""")
+        check(r1["before"] == {"mode": "direct", "dest": False} and r1["after"] == {"mode": "media", "dest": True, "src": True}, "media stream waits for the engine to be running: %s" % r1)
         page.wait_for_timeout(2200)
         check(page.evaluate("document.getElementById('voiceOut').paused"), "media player stops after he's done (doesn't hold up other audio)")
         state["replies"].append(["Route check. ", "Still talking here."])
