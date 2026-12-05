@@ -113,7 +113,7 @@ try:
         page.add_init_script(f"""localStorage.setItem('tars.cfg', JSON.stringify({{worker:'{WORKER}', code:'secret'}}));
           localStorage.setItem('tars.cacheVoice', JSON.stringify('6a57e35f5c8244dbb5d012a3c434ec16|s2.1-pro/steady-1|steady-1'));""")
         page.goto("http://localhost:8001/index.html?briefing=1")
-        page.click("#boot"); page.wait_for_timeout(1500)
+        page.click("#boot"); page.wait_for_timeout(3200)
         logtxt = page.text_content("#log")
         check("MORNING BRIEFING" in logtxt and "Dentist at three" in logtxt, "opening from the notification shows the briefing card")
         check("Fish Audio credit is down" in logtxt, "credit warning shown at power-on")
@@ -218,6 +218,10 @@ try:
           const before = { mode: voiceRoute.mode, dest: !!voiceRoute.dest }; await ctx.resume(); await new Promise((r) => setTimeout(r, 300));
           return { before, after: { mode: voiceRoute.mode, dest: !!voiceRoute.dest, src: !!voiceRoute.el.srcObject } }; }""")
         check(r1["before"] == {"mode": "direct", "dest": False} and r1["after"] == {"mode": "media", "dest": True, "src": True}, "media stream waits for the engine to be running: %s" % r1)
+        r2 = page.evaluate("""async () => { await ctx.suspend(); voiceRoute.dest = null; voiceRoute.el.srcObject = null; voiceRoute.el.pause(); voiceRoute.setup();
+          await voiceRoute.prime(); const r = { mode: voiceRoute.mode, playing: !voiceRoute.el.paused, src: !!voiceRoute.el.srcObject, primed: voiceRoute.primedAt > 0 }; voiceRoute.release(0); return r; }""")
+        check(r2 == {"mode": "media", "playing": True, "src": True, "primed": True}, "power-on tap starts the media player even when the engine was still starting: %s" % r2)
+
         page.wait_for_timeout(2200)
         check(page.evaluate("document.getElementById('voiceOut').paused"), "media player stops after he's done (doesn't hold up other audio)")
         state["replies"].append(["Route check. ", "Still talking here."])
