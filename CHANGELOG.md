@@ -1,5 +1,8 @@
 # Changelog
 
+## worker v2.9.6 — 2026-12-07
+- **Fixed: the briefing put events on the wrong days.** The calendar reached the briefing as bare dates ("2026-12-12") and the writing model worked out weekdays itself, often wrongly (the Wednesday concert became "Friday"; a Saturday birthday became "today"). Events now come grouped under headings with the weekday already worked out ("Today, Monday, December 7", "Wednesday, December 9"), plus a date key so saved notes like "Dustin's birthday is December 12th" land on the right weekday.
+
 ## 2.17.9 (Dec 5, 2026)
 - **House Lights opens straight to the controls** (Mat asked). Once a House Lights device has its uplink URL and code, the TAP TO START screen is skipped and the lights load right away. First-time setup still shows it. Full TARS keeps TAP TO POWER ON, which it needs to unlock audio.
 

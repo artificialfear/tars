@@ -362,5 +362,13 @@ r = await call("/home");
 check(r.status === 502 && /rejected the access token/.test(r.j.error), "bad token reported plainly");
 env.HA_TOKEN = "tok";
 
+// briefing calendar: day headings with weekdays worked out (the model mixed up days from bare ISO dates)
+{
+  const m = await import("../worker/worker.js");
+  const t = m.briefingCalendar([{ start: "2026-12-07T17:00", end: "2026-12-07T19:00", title: "Rehearsal" }, { start: "2026-12-09T17:30", end: "2026-12-09T19:30", title: "Concert" }, { start: "2026-12-12", end: "2026-12-13", allDay: true, title: "Birthday " }], "2026-12-07");
+  check(/^Today, Monday, December 7:\n- 5:00 PM to 7:00 PM: Rehearsal/.test(t) && /Wednesday, December 9:\n- 5:30 PM/.test(t) && /Saturday, December 12:\n- All day: Birthday$/.test(t), "briefing calendar grouped under weekday headings");
+  check(/2026-12-08 = Tomorrow, Tuesday, December 8/.test(m.dateKey("2026-12-07", 8)) && /2026-12-12 = Saturday/.test(m.dateKey("2026-12-07", 8)), "briefing date key");
+  check(m.briefingCalendar([], "2026-12-07") === "Nothing scheduled.", "briefing with no events");
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
