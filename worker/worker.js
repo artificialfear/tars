@@ -694,6 +694,40 @@ function wmo(c) {
   if (c <= 82) return "showers"; if (c <= 86) return "snow showers"; return "thunderstorms";
 }
 
+// Briefing calendar text: events grouped under day headings with the weekday already worked out
+// ("Today, Monday, December 7"), times as "5:00 PM". The model kept putting events on the wrong
+// weekday when given bare ISO dates.
+const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function dayLabel(iso, today) {
+  const d = new Date(iso.slice(0, 10) + "T12:00:00Z");
+  const name = WD[d.getUTCDay()] + ", " + MO[d.getUTCMonth()] + " " + d.getUTCDate();
+  const diff = Math.round((d - new Date(today + "T12:00:00Z")) / 86400000);
+  return diff === 0 ? "Today, " + name : diff === 1 ? "Tomorrow, " + name : name;
+}
+function clock12(t) {
+  const [h, m] = t.slice(11, 16).split(":").map(Number);
+  return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM");
+}
+export function briefingCalendar(events, today) {
+  if (!events.length) return "Nothing scheduled.";
+  const byDay = new Map();
+  for (const e of events) {
+    const day = e.start.slice(0, 10);
+    if (!byDay.has(day)) byDay.set(day, []);
+    const when = e.allDay ? "All day" : clock12(e.start) + " to " + clock12(e.end);
+    byDay.get(day).push(`- ${when}: ${e.title.trim()}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}`);
+  }
+  return [...byDay].map(([day, items]) => dayLabel(day, today) + ":\n" + items.join("\n")).join("\n");
+}
+export function dateKey(today, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const d = new Date(new Date(today + "T12:00:00Z").getTime() + i * 86400000);
+    out.push(d.toISOString().slice(0, 10) + " = " + dayLabel(d.toISOString(), today));
+  }
+  return out.join("\n");
+}
 async function makeBriefing(env, kind, persona) {
   const tz = tzOf(env);
   const nowWall = toWall(new Date(), tz);
@@ -704,14 +738,14 @@ async function makeBriefing(env, kind, persona) {
     readAllCalendars(env, tz, 7).catch(() => ({ events: [] })),
     kvGet(env, "memory", []),
   ]);
-  const events = (cal.events || []).map((e) => `- ${e.start}${e.allDay ? " (all day)" : " to " + e.end.slice(11)}: ${e.title}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}`).join("\n") || "Nothing scheduled.";
+  const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
     ? "Write Mat's evening preview of TOMORROW: tomorrow's weather, tomorrow's events with times, and anything to prepare tonight."
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming.";
-  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences and under 70 words, times said naturally ("four thirty"). Only mention events that are listed. Don't comment on what time the briefing is being given. Use saved notes only if relevant today.`;
-  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\n${weather}\n\nCALENDAR (next 7 days):\n${events}\n\nSAVED NOTES:\n${mem}`;
+  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences and under 70 words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.`;
+  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nSAVED NOTES:\n${mem}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
   if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 200));
