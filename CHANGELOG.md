@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.18.0 / Worker 2.11.0 / Watch build 9 (Dec 13, 2026)
+- **One TARS across phone and watch.** Humor, honesty and discretion live on the uplink (`/persona`): change them on the phone (or ask TARS to) and the watch uses them too. Recent turns from both go to a shared log (`/convo`, last 30, 15-minute window): ask on the watch, follow up on the phone (watch turns show in the phone log marked ⌚), or the other way round.
+- **Streaming answers on the watch** (`/ask` with `stream: true`, NDJSON): each sentence's voice starts as soon as he's written it (first sentence about 1.3 s vs 2.2 s for the whole answer). Calendar read-backs and errors come in the `done` line's `tail`.
+- **Watch:** listens right away when opened from the app list or the Home double-press (setting "Listen when opened"); listens again when he ends on a question ("Listen again after a question"); new **TARS Scenes** tile (Showtime, Intermission, Stand Down, Rip and Tear; a routine's song goes to the Movie Room TV); shows "Update available: build N" when GitHub has a newer build.
+- **Worker:** `/home` with `{ scene, song: true }` also casts a routine's song (or stops it for Stand Down).
+
 ## Watch app (build 5) / Worker 2.10.1 (Dec 13, 2026)
 - Watch: listens in the app (button turns red, words show as you talk) instead of opening Google's white listening screen; falls back to it only if the in-app listener fails.
 - Watch: his voice streams (GET `/tts?text=…`), so he starts talking about as soon as the audio begins instead of after the whole clip downloads. Warns when media volume is at zero.

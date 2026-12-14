@@ -7,7 +7,10 @@ the same as on the phone.
 
 - **Download:** https://github.com/artificialfear/tars/releases/download/watch-latest/tars-watch.apk
   (rebuilt by GitHub every time `watch/` changes; see the "Watch app" workflow).
-- **Long-press TALK** for setup (uplink address, access code, "Speak replies").
+- **Opens listening** from the app list or the Home double-press (Settings → Advanced features → Customize keys → Double press → TARS). Turn it off in setup ("Listen when opened").
+- **Follow-up:** when TARS ends on a question, the watch listens again ("Listen again after a question").
+- **TARS Scenes tile:** Showtime, Intermission, Stand Down, Rip and Tear in one tap.
+- **Long-press TALK** for setup (uplink address, access code, speech options).
 - **Tap TARS's reply** to hear it again. Tap the button while he's talking to stop him.
 - The conversation is remembered for five minutes after the last question.
 - An orange dot at the top lights when he's joking (his cue light).
