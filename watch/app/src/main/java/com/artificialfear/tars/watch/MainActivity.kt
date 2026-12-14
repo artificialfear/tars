@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     // His voice: one player per answer, a queue of sentences.
     private var player: ExoPlayer? = null
+    private var pendingSong: Song? = null
     private var answerDone = true        // the uplink has sent everything for this answer
     private var gen = 0                  // bumps when an answer is stopped, so late sentences are dropped
     private var updateNote = ""
@@ -237,6 +238,9 @@ class MainActivity : ComponentActivity() {
                 status.text = (a.actions.joinToString(" · ").ifBlank { updateNote }).take(80)
                 if (shown.isEmpty()) buzz()
                 if (a.tail.isNotBlank()) enqueue(a.tail)
+                if (a.standDown) SongService.stop(this@MainActivity)
+                // Movie Room TV off: the routine's song plays here once he's done talking.
+                pendingSong = a.song
                 answerDone = true
                 val p = player
                 if (p == null || p.playbackState == Player.STATE_ENDED) finishAnswer()
@@ -329,6 +333,7 @@ class MainActivity : ComponentActivity() {
     // ---------------- screen ----------------
 
     private fun done() {
+        pendingSong?.let { pendingSong = null; SongService.play(this, it) }
         busy = false
         mic.isEnabled = true
         mic.text = "TALK"

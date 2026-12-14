@@ -1,5 +1,9 @@
 # Changelog
 
+## Worker 2.12.0 / Watch build 11 (Dec 13, 2026)
+- **Rip and Tear from the watch with the Movie Room TV off plays the song on the watch**, and Stand Down runs by itself when the song ends (before, the lights flashed red until someone stopped them). Works from the Scenes tile and from asking TARS. Stand Down from the tile or TARS stops the song early; so does the "Stand Down" button on its notification.
+- Worker: `/home {scene, song: true}` returns `local: {url, name, standDown}` when the TV is off; `/ask` from `device: "watch"` puts the same on the scene action (`song`), and marks Stand Down actions `standDown: true`.
+
 ## 2.18.0 / Worker 2.11.0 / Watch build 9 (Dec 13, 2026)
 - **One TARS across phone and watch.** Humor, honesty and discretion live on the uplink (`/persona`): change them on the phone (or ask TARS to) and the watch uses them too. Recent turns from both go to a shared log (`/convo`, last 30, 15-minute window): ask on the watch, follow up on the phone (watch turns show in the phone log marked ⌚), or the other way round.
 - **Streaming answers on the watch** (`/ask` with `stream: true`, NDJSON): each sentence's voice starts as soon as he's written it (first sentence about 1.3 s vs 2.2 s for the whole answer). Calendar read-backs and errors come in the `done` line's `tail`.

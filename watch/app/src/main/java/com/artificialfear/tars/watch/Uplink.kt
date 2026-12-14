@@ -46,7 +46,21 @@ class Prefs(context: Context) {
 
 class UplinkError(message: String) : Exception(message)
 
-data class Answer(val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "")
+/** A routine's song for the watch to play itself (the Movie Room TV was off), then run [standDown]. */
+data class Song(val url: String, val name: String, val standDown: String?) {
+    companion object {
+        fun of(o: JSONObject?): Song? {
+            val url = o?.optString("url").orEmpty()
+            if (!url.startsWith("https://")) return null
+            return Song(url, o!!.optString("name", "Song"), o.optString("standDown").ifBlank { null })
+        }
+    }
+}
+
+data class Answer(
+    val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "",
+    val song: Song? = null, val standDown: Boolean = false,
+)
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
 class Uplink(private val prefs: Prefs) {
@@ -98,7 +112,14 @@ class Uplink(private val prefs: Prefs) {
             val o = a.getJSONObject(i)
             acts.add((if (o.optBoolean("ok")) "" else "✗ ") + o.optString("type") + " " + o.optString("detail"))
         }
-        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""))
+        var song: Song? = null
+        var standDown = false
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            song = song ?: Song.of(o.optJSONObject("song"))
+            if (o.optBoolean("standDown")) standDown = true
+        }
+        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown)
     }
 
     /**
@@ -139,10 +160,16 @@ class Uplink(private val prefs: Prefs) {
         } finally { c.disconnect() }
     }
 
-    /** Runs a scene; a routine with a song plays it on the Movie Room TV, Stand Down stops it. */
-    fun runScene(id: String) {
+    /**
+     * Runs a scene; a routine with a song plays it on the Movie Room TV, Stand Down stops it.
+     * Returns the song for the watch to play itself when the TV is off (else null).
+     */
+    fun runScene(id: String): Song? {
         val c = post("/home", JSONObject().put("scene", id).put("song", true), 20_000)
-        try { if (c.responseCode != 200) throw errorOf(c) } finally { c.disconnect() }
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            return Song.of(JSONObject(c.inputStream.bufferedReader().readText()).optJSONObject("local"))
+        } finally { c.disconnect() }
     }
 
     /** The newest build on the watch-latest release (0 if unknown). */
