@@ -55,6 +55,30 @@
                 android:resource="@drawable/tile_preview" />
         </service>
 
+        <activity
+            android:name=".SceneActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Scenes tile: four scene buttons, no talking -->
+        <service
+            android:name=".TarsScenesTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tars"
+            android:description="@string/scenes_tile_description"
+            android:label="@string/scenes_tile_name"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/scenes_preview" />
+        </service>
+
         <!-- Complication: a TARS button you can put on a watch face -->
         <service
             android:name=".TarsComplicationService"

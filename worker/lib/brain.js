@@ -151,3 +151,39 @@ export function forgetNotes(items, words) {
   if (!w.length) return items;
   return items.filter((m) => { const t = m.text.toLowerCase(); return !(w.filter((x) => t.includes(x)).length >= Math.ceil(w.length * 0.6)); });
 }
+
+// Streaming: splits TARS's reply into speakable sentences as it arrives. Holds back while a tag is half
+// written, and says nothing at all for a reply that's an email lookup (<mail …/> first).
+const ABBREV = /\b(Dr|Mr|Mrs|Ms|St|Mt|vs|approx|e\.g|i\.e)\.\s*$/i;
+export class Sentencer {
+  constructor(onSentence) { this.raw = ""; this.buf = ""; this.muted = false; this.spoken = []; this.on = onSentence; }
+  push(piece) {
+    this.raw += piece;
+    if (this.muted) return;
+    if (/^\s*<(mail|readmail)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
+    if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai)$/i.test(this.raw)) { this.buf += piece; return; }
+    this.buf += piece;
+    this.flush(false);
+  }
+  flush(final) {
+    let safe = this.buf;
+    const lt = safe.lastIndexOf("<");
+    if (!final && lt !== -1 && safe.indexOf(">", lt) === -1) safe = safe.slice(0, lt);
+    const open = safe.search(/<(remember|forget)>(?![\s\S]*<\/(remember|forget)>)/i);
+    if (!final && open !== -1) safe = safe.slice(0, open);
+    const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
+    let m, cut = 0;
+    while ((m = re.exec(safe)) !== null) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      const end = m.index + m[0].length;
+      if (!final && end === safe.length && !/\s$/.test(m[0])) break;   // the sentence may go on
+      if (!final && ABBREV.test(safe.slice(cut, end))) continue;      // "Dr." isn't the end
+      const chunk = spokenText(safe.slice(cut, end));
+      cut = end;
+      if (chunk) { this.spoken.push(chunk); this.on(chunk); }
+    }
+    this.buf = this.buf.slice(cut);
+  }
+  // What hasn't been said yet (null if the reply was muted as an email lookup).
+  rest() { return this.muted ? null : spokenText(this.buf); }
+}
