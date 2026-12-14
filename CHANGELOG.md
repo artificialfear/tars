@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.19.1 (Dec 13, 2026)
+- Fixed: a band question on the phone ("first chair trumpet in 7th grade") failed with "Claude error 400", and every reply after it did too. The band data turn added an empty part to the conversation; it's now sent as one text part, and empty parts are dropped before anything goes to the uplink.
+
 ## 2.19.0 / Worker 2.13.0 / Watch build 12 (Dec 13, 2026)
 - **TARS speaks first.** The uplink's cron now runs every minute:
   - **Time to leave:** for a timed calendar event with a place, a notification when it's time to go (drive time from where your phone is, OpenStreetMap + OSRM, padded 15%, plus 10 minutes to spare, adjustable).
