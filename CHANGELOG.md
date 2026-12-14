@@ -1,5 +1,8 @@
 # Changelog
 
+## Watch build 14 (Dec 13, 2026)
+- New setting **"Say a greeting when opened"** (off by default; long-press TALK → setup): he says the greeting out loud, then listens. Each greeting's voice is saved on the watch the first time, so after that it starts instantly. Tap TALK during the greeting to skip it and talk.
+
 ## 2.19.3 / Worker 2.13.2 (Dec 13, 2026)
 - Band questions about a grade ("first chair trumpet in seventh grade") look at both of that grade's blocks; TARS had been narrowing it to one block on his own and finding nobody.
 
