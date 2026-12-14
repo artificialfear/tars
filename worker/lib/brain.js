@@ -150,6 +150,20 @@ export function spokenWhen(start, allDay, today) {
   const [h, m] = start.slice(11, 16).split(":").map(Number);
   return name + " at " + ((h % 12) || 12) + (m ? ":" + String(m).padStart(2, "0") : "") + (h < 12 ? " AM" : " PM");
 }
+// What TARS adds when the read-back shows the house didn't do what he just said (worker 2.15).
+// bad: [{ name, state }] from checkLights; okCount: how many did change; on: what was asked.
+const andList = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+export function checkLine(bad, okCount, on) {
+  if (!bad || !bad.length) return "";
+  const offline = bad.filter((b) => b.state === "offline").map((b) => b.name);
+  const stuck = bad.filter((b) => b.state !== "offline").map((b) => b.name);
+  const parts = [];
+  if (offline.length) parts.push(andList(offline) + " didn't answer.");
+  if (stuck.length) parts.push(andList(stuck) + (stuck.length > 1 ? " are" : " is") + " still " + (on ? "off." : "on."));
+  const rest = okCount ? (okCount === 1 ? " The other one is " : " The rest are ") + (on ? "on." : "off.") : (bad.length > 1 ? " Nothing changed." : "");
+  return "Correction: " + parts.join(" ") + rest;
+}
+
 export function confirmLine(kind, ev, today, calLabel) {
   const when = spokenWhen(ev.start, ev.allDay, today);
   if (kind === "reminder") return "Reminder set. " + ev.title.replace(/^Reminder:\s*/, "") + (when ? ", " + when : "") + ".";

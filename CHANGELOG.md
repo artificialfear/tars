@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.21.0 / Worker 2.15.0 / Watch build 16 (Dec 13, 2026)
+- **He checks the lights.** After switching lights by voice, TARS reads them back from Home Assistant (about 3 seconds at most). If one didn't change, he corrects himself once he's done talking: "Correction: Desk Lamp didn't answer. The rest are off." Phone and watch. The panel's own buttons aren't slowed down by this.
+- **Watch: sound and buzz cues.** Listening: two rising notes and a tick. Heard you: two falling notes and a click. Something failed (didn't catch that, no uplink, a light that didn't answer, no voice): two low notes and a double buzz. New setting "Sounds when listening, heard, or failed" (on); the buzzes always happen.
+- **Watch: animated slabs.** The header slabs now show what he's doing: still with a slow amber breath when idle, stretching with your voice while listening, a ripple while thinking, swinging outer slabs while he talks. The status line bends along the top edge, and TALK turns into LISTENING (pulsing), WAIT (dimmed; a tap still stops him) and STOP.
+
 ## 2.20.0 / Worker 2.14.0 / Watch build 15 (Dec 13, 2026)
 - **Response speed, measured.** The phone and the watch now time every spoken turn: how long until your words are recognised, until his first sentence is ready, and until his voice actually starts. The uplink times its own part too (gathering context, Claude's first words, lookups, doing actions). Each turn goes to the uplink, which keeps the last 100.
 - Phone: **Settings › Response speed › SHOW TIMES** shows the typical and slow time for each step, per device. START OVER clears them. Typed questions aren't timed.

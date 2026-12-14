@@ -154,13 +154,13 @@ try:
         state["replies"].append(['<lights ref="l2" power="on" brightness="30" color="blue"/>', "Movie room's blue."])
         page.fill("#typeInput", "make the movie room blue at 30"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
-        check(hm and hm[-1] == {"ids": ["light.lower_movie_screen_lights"], "on": True, "brightness": 30, "color": "blue"}, "lights tag sent to the uplink: %s" % (hm[-1] if hm else None))
+        check(hm and hm[-1] == {"ids": ["light.lower_movie_screen_lights"], "on": True, "check": True, "brightness": 30, "color": "blue"}, "lights tag sent to the uplink: %s" % (hm[-1] if hm else None))
         logtxt = page.text_content("#log")
         check("Lights on: Lower Movie Screen Lights at 30%, blue" in logtxt and "<lights" not in logtxt, "lights change logged, tag hidden")
         state["replies"].append(['<lights ref="l1, l2" power="off"/>', "Lights out."])
         page.fill("#typeInput", "all lights off"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
-        check(hm[-1] == {"ids": ["light.back_deck_light", "light.lower_movie_screen_lights"], "on": False}, "several lights switched off in one call")
+        check(hm[-1] == {"ids": ["light.back_deck_light", "light.lower_movie_screen_lights"], "on": False, "check": True}, "several lights switched off in one call")
         state["replies"].append(['<undo/>', "Put back."])
         page.fill("#typeInput", "undo that"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1000)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]

@@ -36,6 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
+import androidx.core.widget.doOnTextChanged
 import org.json.JSONObject
 
 /**
@@ -55,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var mic: TextView
     private lateinit var cue: View
     private lateinit var timerPill: TextView
+    private lateinit var slabs: SlabsView
+    private lateinit var arc: ArcTextView
+    private var pulse: ObjectAnimator? = null
     private var ticker: kotlinx.coroutines.Job? = null
     private var upAt = 0L                 // when a timer last hit zero on screen ("TIME'S UP" for a few seconds)
 
@@ -102,11 +109,11 @@ class MainActivity : ComponentActivity() {
 
     private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
+        if (said.isNullOrBlank()) { cue(Cue.Kind.FAIL); idle("Didn't catch that.") } else { cue(Cue.Kind.HEARD); ask(said) }
     }
     private val typed = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence("q")?.toString() }
-        if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
+        if (said.isNullOrBlank()) { cue(Cue.Kind.FAIL); idle("Didn't catch that.") } else { cue(Cue.Kind.HEARD); ask(said) }
     }
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) listenInline() else listenPopup()
@@ -127,6 +134,9 @@ class MainActivity : ComponentActivity() {
         mic = findViewById(R.id.mic)
         cue = findViewById(R.id.cue)
         timerPill = findViewById(R.id.timer)
+        slabs = findViewById(R.id.slabs)
+        arc = findViewById(R.id.arc)
+        status.doOnTextChanged { t, _, _, _ -> arc.text = t ?: "" }      // the arc draws whatever the status says
         timerPill.setOnClickListener { status.text = "Long-press the timer to cancel it." }
         timerPill.setOnLongClickListener { cancelShownTimer(); true }
 
@@ -195,6 +205,7 @@ class MainActivity : ComponentActivity() {
         tEnd = 0L; tHeard = 0L
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                cue(Cue.Kind.LISTEN)
                 status.text = if (window) "Anything else?" else "Listening…"
                 if (window) windowJob = lifecycleScope.launch {
                     delay(5000)
@@ -202,7 +213,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             override fun onBeginningOfSpeech() { heard = true; windowJob?.cancel() }
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { slabs.rms(rmsdB) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { tEnd = SystemClock.elapsedRealtime(); status.text = "…" }
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -214,23 +225,22 @@ class MainActivity : ComponentActivity() {
                 tHeard = SystemClock.elapsedRealtime()
                 stopListeningUi()
                 val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
+                if (said.isNullOrBlank()) { cue(Cue.Kind.FAIL); idle("Didn't catch that.") } else { cue(Cue.Kind.HEARD); ask(said) }
             }
             override fun onError(error: Int) {
                 stopListeningUi()
                 windowJob?.cancel()
                 if (window) { idle("Tap to talk."); return }              // the after-answer window never falls back to the popup
                 when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> idle(if (window) "" else "Didn't catch that.")
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> idle("No connection for speech.")
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { cue(Cue.Kind.FAIL); idle(if (window) "" else "Didn't catch that.") }
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> { cue(Cue.Kind.FAIL); idle("No connection for speech.") }
                     // The watch's speech service won't listen in-app: use the system screen instead.
                     else -> { recognizer?.destroy(); recognizer = null; listenPopup() }
                 }
             }
         })
         listening = true
-        mic.setBackgroundResource(R.drawable.mic_listening)
-        mic.text = "●"
+        face(FaceState.LISTEN)
         status.text = "Listening…"
         r.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -242,8 +252,7 @@ class MainActivity : ComponentActivity() {
 
     private fun stopListeningUi() {
         listening = false
-        mic.setBackgroundResource(R.drawable.mic_bg)
-        mic.text = "TALK"
+        face(FaceState.IDLE)
     }
 
     // Fallback: the system's listening screen (or voice/keyboard input if there's no recognizer).
@@ -278,7 +287,7 @@ class MainActivity : ComponentActivity() {
         status.text = "“$text”"
         reply.text = "…"
         cue.visibility = View.INVISIBLE
-        mic.text = "■"
+        face(FaceState.THINK)
         val shown = StringBuilder()
         lifecycleScope.launch {
             try {
@@ -301,6 +310,7 @@ class MainActivity : ComponentActivity() {
                 reply.text = a.text
                 cue.visibility = if (a.joke) View.VISIBLE else View.INVISIBLE
                 status.text = (a.actions.joinToString(" · ").ifBlank { updateNote }).take(80)
+                if (a.actions.any { it.startsWith("✗") }) cue(Cue.Kind.FAIL)          // something he tried didn't work
                 if (shown.isEmpty()) buzz()
                 if (a.tail.isNotBlank()) enqueue(a.tail)
                 if (a.standDown) SongService.stop(this@MainActivity)
@@ -317,6 +327,7 @@ class MainActivity : ComponentActivity() {
                 if (p == null || p.playbackState == Player.STATE_ENDED) finishAnswer()
             } catch (e: Exception) {
                 if (myGen != gen) return@launch
+                cue(Cue.Kind.FAIL)
                 reply.text = "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
                 status.text = ""
                 answerDone = true
@@ -346,12 +357,14 @@ class MainActivity : ComponentActivity() {
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (player === p && isPlaying) {
+                    if (busy) face(FaceState.SPEAK)
                     trace?.let { if (it.gen == gen) { it.mark("audio"); if (it.server != null || answerDone) it.send() } }
                     startBarge()
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
+                cue(Cue.Kind.FAIL)
                 status.text = "No voice: " + error.errorCodeName
                 stopVoice(); if (answerDone) done()
             }
@@ -377,7 +390,7 @@ class MainActivity : ComponentActivity() {
     private fun sayAll(text: String) {
         val myGen = ++gen
         busy = true; answerDone = true
-        mic.text = "■"; keepAwake(true)
+        face(FaceState.THINK); keepAwake(true)
         stopVoice()
         if (myGen == gen) enqueue(text)
         if (player == null) done()
@@ -429,14 +442,14 @@ class MainActivity : ComponentActivity() {
         pendingSong?.let { pendingSong = null; SongService.play(this, it) }
         busy = false
         mic.isEnabled = true
-        mic.text = "TALK"
+        face(FaceState.IDLE)
         keepAwake(false)
     }
 
     private fun idle(msg: String) {
         busy = false
         mic.isEnabled = true
-        mic.text = "TALK"
+        face(FaceState.IDLE)
         if (msg.isNotEmpty()) status.text = if (updateNote.isNotEmpty() && msg == "Tap to talk.") updateNote else msg
         if (lastReply.isBlank()) reply.text = "TARS"
     }
@@ -454,6 +467,27 @@ class MainActivity : ComponentActivity() {
                 updateNote = "Update available: build $latest"
                 if (!busy && !listening) status.text = updateNote
             }
+        }
+    }
+
+    private fun cue(kind: Cue.Kind) = Cue.play(this, kind, prefs.sounds)
+
+    /** Build 16: the slabs, the status arc and TALK all show what TARS is doing. */
+    private fun face(s: FaceState) {
+        slabs.state = s
+        pulse?.cancel(); pulse = null; mic.scaleX = 1f; mic.scaleY = 1f
+        arc.color = if (s == FaceState.LISTEN) 0xFFEFEFEF.toInt() else 0xFF9A9A9A.toInt()
+        when (s) {
+            FaceState.IDLE -> { mic.setBackgroundResource(R.drawable.mic_bg); mic.text = "TALK"; mic.setTextColor(0xFF412402.toInt()); mic.textSize = 14f }
+            FaceState.LISTEN -> {
+                mic.setBackgroundResource(R.drawable.mic_listening); mic.text = "LISTENING"; mic.setTextColor(0xFF412402.toInt()); mic.textSize = 10f
+                pulse = ObjectAnimator.ofPropertyValuesHolder(mic,
+                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f), PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f)).apply {
+                    duration = 600; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start()
+                }
+            }
+            FaceState.THINK -> { mic.setBackgroundResource(R.drawable.mic_wait); mic.text = "WAIT"; mic.setTextColor(0xFFF1E4CC.toInt()); mic.textSize = 14f }
+            FaceState.SPEAK -> { mic.setBackgroundResource(R.drawable.mic_speak); mic.text = "STOP"; mic.setTextColor(0xFFEF9F27.toInt()); mic.textSize = 14f }
         }
     }
 
@@ -478,6 +512,7 @@ class MainActivity : ComponentActivity() {
         greetPlayer = p
         greetDone = then
         status.text = ""
+        face(FaceState.SPEAK)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && greetPlayer === p) finishGreeting() }
             override fun onPlayerError(error: PlaybackException) { if (greetPlayer === p) finishGreeting() }
@@ -498,6 +533,7 @@ class MainActivity : ComponentActivity() {
         greetDone = null
         val p = greetPlayer ?: return
         greetPlayer = null
+        if (!listening) face(FaceState.IDLE)
         runCatching { p.stop() }
         p.release()
     }

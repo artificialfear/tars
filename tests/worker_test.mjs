@@ -224,14 +224,25 @@ let haState = [
 ];
 env.HA_TOKEN = "tok";
 let streamerState = "off", streamerMedia = "";
+// Light states as Home Assistant would report them after a service call (for the read-back, worker 2.15).
+const lit = {}; const deadLights = new Set();
+const H = await import("../worker/lib/home.js"); H.checkTiming.waits = [0, 0, 0];
 env.HA = { async fetch(url, opts) {
   haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
+  const svc = /\/api\/services\/(light|switch)\/turn_(on|off)$/.exec(url);
+  if (svc && opts.body) { const b = JSON.parse(opts.body); for (const id of [].concat(b.entity_id || [])) if (!deadLights.has(id)) lit[id] = svc[2]; }
+  const st = /\/api\/states\/((?:light|switch)\.[a-z0-9_]+)$/.exec(url);
+  if (st && st[1] !== "light.desk_lamp") {
+    if (deadLights.has(st[1])) return new Response(JSON.stringify({ state: "unavailable", attributes: { friendly_name: "Dead Lamp" } }));
+    const known = haState.find((x) => x.id === st[1]);
+    if (lit[st[1]] || known) return new Response(JSON.stringify({ state: lit[st[1]] || known.state, attributes: { friendly_name: known ? known.name : st[1] } }));
+  }
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
   if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
   if (url.endsWith("/api/states/media_player.movie_room_tv")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
   if (url.endsWith("/api/states/script.intermission_smooth")) return new Response(JSON.stringify({ state: "off" }));
-  if (url.endsWith("/api/states/light.desk_lamp")) return new Response(JSON.stringify({ state: "off", attributes: { supported_features: 32 } }));
+  if (url.endsWith("/api/states/light.desk_lamp")) return new Response(JSON.stringify({ state: lit["light.desk_lamp"] || "off", attributes: { supported_features: 32, friendly_name: "Desk Lamp" } }));
   if (url.includes("/api/services/")) return new Response("[]");
   return new Response("nope", { status: 404 });
 } };
@@ -652,6 +663,29 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- read the lights back after a change (worker 2.15)
+{
+  const B = await import("../worker/lib/brain.js");
+  check(B.checkLine([{ name: "Desk Lamp", state: "offline" }], 3, false) === "Correction: Desk Lamp didn't answer. The rest are off.", "check line: one offline, rest fine");
+  check(B.checkLine([{ name: "A", state: "on" }, { name: "B", state: "on" }], 0, false) === "Correction: A and B are still on. Nothing changed.", "check line: all stuck");
+  check(B.checkLine([{ name: "Lamp", state: "off" }], 1, true) === "Correction: Lamp is still off. The other one is on.", "check line: one stuck, the other worked");
+  check(B.checkLine([], 2, true) === "", "check line: nothing to correct");
+  r = await call("/home", { ids: ["light.back_deck_light"], on: true, check: true });
+  check(r.j.check && r.j.check.bad.length === 0 && r.j.check.say === "", "home check: light read back as on");
+  deadLights.add("light.porch_light");
+  r = await call("/home", { ids: ["light.back_deck_light", "light.porch_light"], on: false, check: true });
+  check(r.j.check && r.j.check.bad.length === 1 && r.j.check.bad[0].state === "offline" && r.j.check.say === "Correction: Dead Lamp didn't answer. The other one is off.", "home check: an offline light is named, the rest confirmed");
+  r = await call("/home", { ids: ["light.porch_light"], on: false });
+  check(r.j.check === undefined, "home: panel taps aren't read back (no wait)");
+  const lights = (await call("/home")).j.lights;
+  const ref = "l" + (lights.findIndex((l) => l.id === "light.back_deck_light") + 1);
+  globalThis.askReplies = [`Deck's dark. <lights ref="${ref}" power="off"/>`];
+  deadLights.add("light.back_deck_light");
+  r = await call("/ask", { text: "deck light off", device: "watch" });
+  check(/Correction: Dead Lamp didn't answer\./.test(r.j.text) && r.j.actions.some((a) => a.type === "check" && !a.ok), "ask: the read-back corrects him when a light didn't answer");
+  deadLights.clear();
+}
+
 // --- response-speed traces (/perf, worker 2.14)
 {
   const Pf = await import("../worker/lib/perf.js");
