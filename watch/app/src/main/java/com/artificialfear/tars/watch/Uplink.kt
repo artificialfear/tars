@@ -37,6 +37,10 @@ class Prefs(context: Context) {
     var speakGreeting: Boolean
         get() = p.getBoolean("speakGreeting", false)
         set(v) = p.edit().putBoolean("speakGreeting", v).apply()
+    /** Cue sounds (listening / heard you / something failed). Buzzes happen either way. */
+    var sounds: Boolean
+        get() = p.getBoolean("sounds", true)
+        set(v) = p.edit().putBoolean("sounds", v).apply()
     /** Beta: start talking while TARS answers and he stops and listens. */
     var barge: Boolean
         get() = p.getBoolean("barge", false)

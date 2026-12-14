@@ -24,12 +24,14 @@ class SetupActivity : ComponentActivity() {
         val listenOnOpen = findViewById<CheckBox>(R.id.listenOnOpen)
         val followUp = findViewById<CheckBox>(R.id.followUp)
         val listenWindow = findViewById<CheckBox>(R.id.listenWindow)
+        val sounds = findViewById<CheckBox>(R.id.sounds)
         val barge = findViewById<CheckBox>(R.id.barge)
         val greet = findViewById<CheckBox>(R.id.speakGreeting)
         greet.isChecked = prefs.speakGreeting
         listenOnOpen.isChecked = prefs.listenOnOpen
         followUp.isChecked = prefs.followUp
         listenWindow.isChecked = prefs.listenWindow
+        sounds.isChecked = prefs.sounds
         barge.isChecked = prefs.barge
         url.setText(prefs.uplink)
         code.setText(prefs.code)
@@ -42,6 +44,7 @@ class SetupActivity : ComponentActivity() {
             prefs.listenOnOpen = listenOnOpen.isChecked
             prefs.followUp = followUp.isChecked
             prefs.listenWindow = listenWindow.isChecked
+            prefs.sounds = sounds.isChecked
             prefs.barge = barge.isChecked
             prefs.speakGreeting = greet.isChecked
             msg.text = "Checking…"

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- TALK while listening (build 16): bright amber, pulsing (was red). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="6dp" />
-    <solid android:color="#FFD9443B" />
-    <stroke android:width="2dp" android:color="#FFFF8A80" />
+    <solid android:color="#FFFAC775" />
+    <stroke android:width="2dp" android:color="#FFFFE2B0" />
 </shape>

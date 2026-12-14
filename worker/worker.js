@@ -44,7 +44,7 @@ import { googleSignIn } from "./lib/google.js";
 import { readCalendars, addEvent, updateEvent, deleteEvent, calendarList } from "./lib/calendar.js";
 import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
-import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
+import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights } from "./lib/home.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText } from "./lib/alarms.js";
@@ -53,7 +53,7 @@ import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.14.0";
+const VERSION = "2.15.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -366,8 +366,17 @@ export default {
               }
               return json({ ok: true, cast, local, ...(await listHome(env)) });
             }
-            if (request.method === "POST") await setLights(env, body);
-            return json({ ok: true, ...(await listHome(env)), media: await mediaList(env) });
+            let check;
+            if (request.method === "POST") {
+              await setLights(env, body);
+              // check: true (TARS on the phone switched lights by voice): read them back, and say what to add if not.
+              if (body.check === true && Array.isArray(body.ids) && body.ids.length && !body.scene && !body.undo) {
+                const on = body.on !== false;
+                const c = await checkLights(env, body.ids.map(String), on);
+                check = { ok: c.ok, bad: c.bad, say: brain.checkLine(c.bad, c.ok.length, on) };
+              }
+            }
+            return json({ ok: true, ...(await listHome(env)), media: await mediaList(env), ...(check ? { check } : {}) });
           } catch (e) { log("home", e.message); return json({ error: e.message }, 502); }
         }
 
@@ -1096,6 +1105,12 @@ async function askTars(body, env, origin, log, emit) {
         if (t.kelvin) b.kelvin = Number(t.kelvin);
         await setLights(env, b);
         act("lights", true, (b.on ? "on: " : "off: ") + ids.join(" "));
+        // He already said it's done; read the lights back and correct him if the house didn't follow.
+        const chk = await checkLights(env, ids, b.on).catch((e) => { log("ask", "check: " + e.message); return null; });
+        if (chk && chk.bad.length) {
+          act("check", false, chk.bad.map((x) => x.name + " " + x.state).join(", "));
+          extra.push(brain.checkLine(chk.bad, chk.ok.length, b.on));
+        }
       }
     } catch (e) {
       act(t.type, false, e.message); log("ask", t.type + ": " + e.message);

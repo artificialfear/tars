@@ -192,6 +192,29 @@ export async function setLights(env, body) {
   return { ok: true, count: ids.length };
 }
 
+// Read the lights back after a change (worker 2.15): is each one where it was told to be? Bulbs report
+// late (and fades take a moment), so it looks a few times, about 3 s in all, and stops once they all match.
+// Returns { ok: [ids], bad: [{ id, name, state }] }: state "on" or "off" (it didn't change) or "offline".
+export const checkTiming = { waits: [600, 900, 1500] };
+export async function checkLights(env, ids, on) {
+  const want = on ? "on" : "off";
+  let left = ids.filter((id) => /^(light|switch)\.[a-z0-9_]+$/.test(id));
+  const all = [...left], last = {};
+  for (const w of checkTiming.waits) {
+    if (w) await new Promise((r) => setTimeout(r, w));
+    const st = await Promise.all(left.map((id) => ha(env, "/states/" + id).then((r) => r.json()).catch(() => null)));
+    left.forEach((id, i) => { last[id] = st[i]; });
+    left = left.filter((id, i) => !st[i] || st[i].state !== want);
+    if (!left.length) break;
+  }
+  const bad = left.map((id) => {
+    const s = last[id];
+    const state = !s || s.state === "unavailable" || s.state === "unknown" ? "offline" : s.state;
+    return { id, name: (s && s.attributes && s.attributes.friendly_name) || id, state };
+  });
+  return { ok: all.filter((id) => !left.includes(id)), bad };
+}
+
 // Routine songs on the movie room speakers. The 4K Streamer (a Cast device) feeds the receiver over
 // HDMI, so a song cast there plays on the surround system. It's only used when the streamer is on;
 // Home Assistant can't see whether the receiver is on, so that part is up to whoever's in the room.

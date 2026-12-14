@@ -42,6 +42,10 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Listen a few seconds after every answer" android:textColor="#FFDDDDDD" android:textSize="13sp" />
 
+        <CheckBox android:id="@+id/sounds"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Sounds when listening, heard, or failed" android:textColor="#FFDDDDDD" android:textSize="13sp" />
+
         <CheckBox android:id="@+id/barge"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Interrupt by talking (beta)" android:textColor="#FFDDDDDD" android:textSize="13sp" />
