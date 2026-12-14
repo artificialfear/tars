@@ -29,6 +29,14 @@ class Prefs(context: Context) {
     var followUp: Boolean
         get() = p.getBoolean("followUp", true)
         set(v) = p.edit().putBoolean("followUp", v).apply()
+    /** After every answer, listen for a few seconds in case Mat has more to say. */
+    var listenWindow: Boolean
+        get() = p.getBoolean("listenWindow", true)
+        set(v) = p.edit().putBoolean("listenWindow", v).apply()
+    /** Beta: start talking while TARS answers and he stops and listens. */
+    var barge: Boolean
+        get() = p.getBoolean("barge", false)
+        set(v) = p.edit().putBoolean("barge", v).apply()
     var updateCheckedAt: Long
         get() = p.getLong("updateCheckedAt", 0)
         set(v) = p.edit().putLong("updateCheckedAt", v).apply()
@@ -57,9 +65,13 @@ data class Song(val url: String, val name: String, val standDown: String?) {
     }
 }
 
+/** A timer the uplink started for the watch: it rings here at [at] (ms since 1970). */
+data class WatchTimer(val id: String, val at: Long, val label: String)
+
 data class Answer(
     val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "",
     val song: Song? = null, val standDown: Boolean = false,
+    val timers: List<WatchTimer> = emptyList(), val timerCancel: List<String> = emptyList(),
 )
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
@@ -114,12 +126,16 @@ class Uplink(private val prefs: Prefs) {
         }
         var song: Song? = null
         var standDown = false
+        val timers = mutableListOf<WatchTimer>()
+        val cancels = mutableListOf<String>()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             song = song ?: Song.of(o.optJSONObject("song"))
             if (o.optBoolean("standDown")) standDown = true
+            o.optJSONObject("timer")?.let { t -> if (t.optLong("at") > 0) timers.add(WatchTimer(t.optString("id"), t.optLong("at"), t.optString("label"))) }
+            o.optJSONArray("timerCancel")?.let { c -> for (k in 0 until c.length()) cancels.add(c.optString(k)) }
         }
-        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown)
+        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels)
     }
 
     /**

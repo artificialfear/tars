@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -63,6 +64,13 @@ class MainActivity : ComponentActivity() {
     private var answerDone = true        // the uplink has sent everything for this answer
     private var gen = 0                  // bumps when an answer is stopped, so late sentences are dropped
     private var updateNote = ""
+    private var windowJob: kotlinx.coroutines.Job? = null
+    private var barge: Barge? = null
+    private val greetings = listOf(
+        "What's on your mind, Mat?", "Go ahead, Mat.", "TARS here. What's the mission?", "Listening. What do you need?",
+        "Standing by. What's on your mind?", "All systems green. Go ahead.", "What are we doing, Mat?",
+    )
+    private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     // Kept as a fallback; the uplink's shared log (phone + watch) is what TARS normally remembers.
     private val history = mutableListOf<Pair<String, String>>()
@@ -126,28 +134,38 @@ class MainActivity : ComponentActivity() {
         val fromLauncher = fresh && intent?.action == Intent.ACTION_MAIN &&
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         intent?.removeExtra("listen")
+        if (fresh && !busy && (fromTile || fromLauncher)) { lastReply = ""; reply.text = greetings.random() }
         if (fromTile || (fromLauncher && prefs.listenOnOpen)) listen()
         else if (!busy) idle(if (lastReply.isBlank()) "Tap to talk." else "")
     }
 
     // ---------------- listening ----------------
 
-    private fun listen() {
+    private fun listen(window: Boolean = false) {
+        windowJob?.cancel()
         if (busy || listening) return
         if (!prefs.ready) { setup.launch(Intent(this, SetupActivity::class.java)); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { listenPopup(); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO); return
         }
-        listenInline()
+        listenInline(window)
     }
 
     // Listening inside the app (no Google screen): the button turns red, words show at the top as he talks.
-    private fun listenInline() {
+    // window: the short listen after an answer. If Mat doesn't start talking within 5 s, it closes quietly.
+    private fun listenInline(window: Boolean = false) {
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
+        var heard = false
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening…" }
-            override fun onBeginningOfSpeech() {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                status.text = if (window) "Anything else?" else "Listening…"
+                if (window) windowJob = lifecycleScope.launch {
+                    delay(5000)
+                    if (!heard && listening) { recognizer?.cancel(); stopListeningUi(); idle("Tap to talk.") }
+                }
+            }
+            override fun onBeginningOfSpeech() { heard = true; windowJob?.cancel() }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { status.text = "…" }
@@ -163,8 +181,10 @@ class MainActivity : ComponentActivity() {
             }
             override fun onError(error: Int) {
                 stopListeningUi()
+                windowJob?.cancel()
+                if (window) { idle("Tap to talk."); return }              // the after-answer window never falls back to the popup
                 when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> idle("Didn't catch that.")
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> idle(if (window) "" else "Didn't catch that.")
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> idle("No connection for speech.")
                     // The watch's speech service won't listen in-app: use the system screen instead.
                     else -> { recognizer?.destroy(); recognizer = null; listenPopup() }
@@ -239,6 +259,11 @@ class MainActivity : ComponentActivity() {
                 if (shown.isEmpty()) buzz()
                 if (a.tail.isNotBlank()) enqueue(a.tail)
                 if (a.standDown) SongService.stop(this@MainActivity)
+                for (t in a.timers) Timers.set(this@MainActivity, t)
+                for (id in a.timerCancel) Timers.cancel(this@MainActivity, id)
+                if (a.timers.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 // Movie Room TV off: the routine's song plays here once he's done talking.
                 pendingSong = a.song
                 answerDone = true
@@ -273,6 +298,9 @@ class MainActivity : ComponentActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && player === p && answerDone) finishAnswer()
             }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (player === p && isPlaying) startBarge()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
                 status.text = "No voice: " + error.errorCodeName
@@ -306,7 +334,19 @@ class MainActivity : ComponentActivity() {
         if (player == null) done()
     }
 
+    private fun startBarge() {
+        if (!prefs.barge || barge != null) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        barge = Barge {
+            barge = null
+            if (!busy) return@Barge
+            stopAnswer()
+            lifecycleScope.launch { delay(300); listen() }   // let the interrupt mic close first
+        }.also { it.start() }
+    }
+
     private fun stopVoice() {
+        barge?.stop(); barge = null
         val p = player ?: return
         player = null
         runCatching { p.stop() }
@@ -322,11 +362,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun finishAnswer() {
+        val song = pendingSong != null
         stopVoice()
         done()
-        // He asked something: listen for the answer without a tap.
-        if (prefs.followUp && lastReply.trim().endsWith("?")) {
-            lifecycleScope.launch { delay(250); if (!busy && !listening) listen() }
+        // He asked something: listen for the answer. Otherwise a short window in case Mat has more.
+        // (Not while a routine's song is playing on the watch.)
+        if (song || SongService.running) return
+        val asked = prefs.followUp && lastReply.trim().endsWith("?")
+        if (asked || prefs.listenWindow) {
+            lifecycleScope.launch { delay(250); if (!busy && !listening) listen(window = !asked) }
         }
     }
 
@@ -375,6 +419,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        windowJob?.cancel()
         if (busy) stopAnswer()
         if (listening) { recognizer?.cancel(); stopListeningUi() }
     }

@@ -179,7 +179,7 @@ check(r.j.items[0].kind === "client-voice", "client problems logged, newest firs
 
 // settings + usage + warnings
 r = await call("/settings", { anthropic: { amount: 3, expires: d(5) }, briefing: { time: "06:15", days: [1, 2, 3, 4, 5] } });
-check(r.j.anthropic.amount === 3 && r.j.briefing.time === "06:15" && r.j.evening.enabled === false, "settings saved with defaults");
+check(r.j.anthropic.amount === 3 && r.j.briefing.time === "06:15" && r.j.evening.enabled === true && r.j.leave.buffer === 10 && r.j.mail.enabled === true, "settings saved with defaults");
 r = await call("/usage");
 check(r.j.fish.credit === 0.42, "Fish credit read");
 check(r.j.warnings.length === 3, "warnings: low Fish, low Anthropic, expiring soon → " + r.j.warnings.join(" | "));
@@ -500,6 +500,151 @@ env.HA_TOKEN = "tok";
   check(/^Today, Monday, December 7:\n- 5:00 PM to 7:00 PM: Rehearsal/.test(t) && /Wednesday, December 9:\n- 5:30 PM/.test(t) && /Saturday, December 12:\n- All day: Birthday$/.test(t), "briefing calendar grouped under weekday headings");
   check(/2026-12-08 = Tomorrow, Tuesday, December 8/.test(m.dateKey("2026-12-07", 8)) && /2026-12-12 = Saturday/.test(m.dateKey("2026-12-07", 8)), "briefing date key");
   check(m.briefingCalendar([], "2026-12-07") === "Nothing scheduled.", "briefing with no events");
+}
+
+// --- worker 2.13: timers, reminders, routines, location, band data, proactive helpers
+{
+  const A = await import("../worker/lib/alarms.js");
+  const R = await import("../worker/lib/routines.js");
+  const B = await import("../worker/lib/band.js");
+  const P = await import("../worker/lib/proactive.js");
+  // wall time to UTC across DST
+  check(new Date(A.wallToUtc("2026-07-04T12:00", "America/New_York")).toISOString() === "2026-07-04T16:00:00.000Z" && new Date(A.wallToUtc("2026-12-14T15:15", "America/New_York")).toISOString() === "2026-12-14T20:15:00.000Z", "wall time converts to UTC (summer and winter)");
+  // timers: add, list, cancel by label
+  store.delete("alarms");
+  r = await call("/alarms", { add: { kind: "timer", minutes: 10, text: "pasta" }, device: "phone" });
+  check(r.j.ok && r.j.left === "10 minutes", "timer added (10 minutes)");
+  await call("/alarms", { add: { kind: "timer", seconds: 30, text: "eggs" }, device: "phone" });
+  r = await call("/alarms");
+  check(r.j.items.length === 2 && /Timer \(eggs\): 30 seconds left/.test(r.j.text), "timers listed for the status");
+  r = await call("/alarms", { cancel: "pasta" });
+  check(r.j.removed.length === 1 && r.j.removed[0].text === "pasta", "timer cancelled by its label");
+  // cron fires a timer that's due within the minute, on the dot, as a notification; watch timers stay quiet
+  const items = await A.listAlarms(env);
+  items[0].at = Date.now() + 50; store.set("alarms", JSON.stringify(items));
+  await A.addAlarm(env, { kind: "timer", seconds: 1, text: "watch one", device: "watch" });
+  calls.length = 0;
+  await worker.scheduled({}, env, ctx); await settle();
+  const timerPush = calls.filter((c) => c.url === "https://push.example/phone");
+  check(timerPush.length === 1 && (await A.listAlarms(env)).length === 0, "cron sends a due timer once and drops it; the watch's own timer isn't pushed");
+  check(A.alarmMessage({ kind: "timer", text: "eggs", id: "x" }).body === "Eggs: time's up.", "timer notification text");
+  // a calendar reminder also becomes a notification at its time
+  const later = new Date(Date.now() + 3 * 3600000).toLocaleString("sv-SE", { timeZone: "America/New_York" }).replace(" ", "T").slice(0, 16);
+  r = await call("/calendar/add", { title: "Reminder: grab the tuba stand", start: later, allDay: false });
+  const rem = (await A.listAlarms(env)).find((a) => a.kind === "reminder");
+  check(r.j.ok && rem && rem.text === "grab the tuba stand" && Math.abs(rem.at - A.wallToUtc(later, "America/New_York")) < 1000, "calendar reminder also scheduled as a notification");
+  store.delete("alarms");
+
+  // watch asks for a timer: it comes back for the watch to ring
+  globalThis.askReplies = ['<timer minutes="5" label="tea"/>Five minutes.'];
+  r = await call("/ask", { text: "five minute tea timer", device: "watch" });
+  const ta = r.j.actions.find((a) => a.type === "timer");
+  check(ta && ta.ok && ta.timer && ta.timer.label === "tea" && Math.abs(ta.timer.at - Date.now() - 300000) < 5000 && r.j.text === "Five minutes.", "ask from the watch: timer set, handed to the watch");
+  globalThis.askReplies = ['<timer cancel="tea"/>Scrubbed.'];
+  r = await call("/ask", { text: "cancel the tea timer", device: "watch" });
+  check(JSON.stringify(r.j.actions[0].timerCancel) === JSON.stringify([ta.timer.id]), "ask: timer cancelled, the watch is told which");
+  const sysSent = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1]);
+  check(/TIMERS AND REMINDERS/.test(sysSent) && /save notes on your own/.test(sysSent), "watch prompt: timers section and self-saving memory");
+
+  // routines → Home Assistant automations
+  const a1 = R.buildAutomation({ name: "Weeknight vinyl", at: "21:30", days: "weekdays", scene: "scene.late_night_vinyl", sceneName: "Late Night Vinyl" });
+  check(a1.id === "tars_weeknight_vinyl" && a1.config.triggers[0].at === "21:30:00" && JSON.stringify(a1.config.conditions[0].weekday) === '["mon","tue","wed","thu","fri"]' && a1.config.actions[0].action === "scene.turn_on" && a1.summary === "Late Night Vinyl at 9:30 PM on weekdays", "routine: time + weekdays + scene");
+  const a2 = R.buildAutomation({ name: "Porch", when: "sunset", offset: -15, ids: ["light.back_deck_light", "light.lower_movie_screen_lights"], power: "on", kelvin: 2700, lightNames: "porch" }, { RGB_ONLY_LIGHTS: "light.lower_movie_screen_lights" });
+  check(a2.config.triggers[0].offset === "-00:15:00" && a2.config.actions.length === 2 && a2.config.actions[1].data.rgb_color && a2.summary === "porch on 15 minutes before sunset every day", "routine: sunset offset, RGB-only strip gets RGB");
+  const a3 = R.buildAutomation({ name: "Home lamp", when: "arrive home", ids: ["switch.lamp_plug"], power: "on" });
+  check(a3.config.triggers[0].trigger === "zone" && a3.config.triggers[0].zone === "zone.home" && a3.config.triggers[0].event === "enter" && a3.config.actions[0].action === "switch.turn_on", "routine: arriving home");
+  let threw = false; try { R.buildAutomation({ name: "x", at: "21:30" }); } catch { threw = true; }
+  check(threw, "routine with nothing to do is refused");
+  check(JSON.stringify(R.parseDays("mon wed fri")) === '["mon","wed","fri"]' && R.parseDays("every day").length === 0, "routine days parsed");
+
+  // fake Home Assistant for routines and location
+  const autos = {};
+  const oldHA = env.HA.fetch;
+  env.HA.fetch = async (url, opts) => {
+    const m = url.match(/\/api\/config\/automation\/config\/(tars_[a-z0-9_]+)$/);
+    if (m) {
+      haCalls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
+      if (opts.method === "DELETE") { delete autos[m[1]]; return new Response("{}"); }
+      if (opts.method === "POST") { autos[m[1]] = JSON.parse(opts.body); return new Response('{"result":"ok"}'); }
+      return autos[m[1]] ? new Response(JSON.stringify(autos[m[1]])) : new Response("nope", { status: 404 });
+    }
+    if (url.endsWith("/api/states")) return new Response(JSON.stringify(Object.entries(autos).map(([id, c]) => ({ entity_id: "automation." + id, state: "on", attributes: { id, friendly_name: c.alias } }))));
+    if (url.endsWith("/api/states/person.mat")) return new Response(JSON.stringify({ state: "School", attributes: { latitude: 31.996, longitude: -81.116 }, last_changed: new Date().toISOString() }));
+    return oldHA(url, opts);
+  };
+  haExtraScenes = [{ id: "scene.late_night_vinyl", name: "Late Night Vinyl", at: null }];
+  globalThis.askReplies = ["Copy."]; await call("/ask", { text: "hi", device: "watch" });
+  const sys2 = JSON.stringify(globalThis.askSent.pop());
+  const vref = (sys2.match(/\[(s\d+)\] Late Night Vinyl/) || [])[1];
+  check(/Mat is at school/.test(sys2) && /ROUTINES \(ones you made\)/.test(sys2), "status: where Mat is and his routines");
+  globalThis.askReplies = [`<routine name="Weeknight vinyl" at="21:30" days="weekdays" scene="${vref}"/>Done. Weeknights at nine thirty.`];
+  r = await call("/ask", { text: "yes", device: "watch" });
+  check(autos.tars_weeknight_vinyl && autos.tars_weeknight_vinyl.alias === "TARS: Weeknight vinyl" && autos.tars_weeknight_vinyl.actions[0].target.entity_id === "scene.late_night_vinyl" && r.j.actions[0].ok, "ask: routine saved as a Home Assistant automation");
+  r = await call("/routines");
+  check(r.j.items.length === 1 && /Late Night Vinyl at 9:30 PM on weekdays/.test(r.j.text), "routines listed with what they do");
+  r = await call("/routines", { delete: "weeknight vinyl" });
+  check(r.j.ok && !autos.tars_weeknight_vinyl, "routine deleted by name");
+  r = await call("/context");
+  check(r.j.location === "Mat is at school (STEM Academy at Bartlett)." && /None running/.test(r.j.timers), "context for the page: location and timers");
+  // welcome home: a zone change to home sends one note
+  store.set("loc:last", "School"); store.delete("sent:welcome");
+  env.HA.fetch = async (url, opts) => url.endsWith("/api/states/person.mat") ? new Response(JSON.stringify({ state: "home", attributes: { latitude: 32.08, longitude: -81.09 } })) : oldHA(url, opts);
+  calls.length = 0;
+  const wallNow = new Date(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }));
+  await worker.scheduled({}, env, ctx); await settle();
+  const hour = wallNow.getHours();
+  const hi = calls.filter((c) => c.url === "https://push.example/phone").length;
+  check(store.get("loc:last") === "home" && (hour < 5 || hour >= 23 ? hi === 0 : hi === 1), "welcome home sent once when Mat arrives (not at night)");
+  env.HA.fetch = oldHA; haExtraScenes = [];
+
+  // band data
+  check(JSON.stringify(B.blocksFor("third block")) === '["3rd Block"]' && JSON.stringify(B.blocksFor("7th grade")) === '["3rd Block","4th Block"]' && B.blocksFor("").length === 5, "band: blocks from words");
+  const q = B.currentQuarter([["Quarter", "Ends"], ["Q1", "Oct 7, 2026", "5", "20", "37"], ["Q2", "Dec 16, 2026", "10", "30", "50"]], Date.parse("2026-12-13T12:00:00Z"));
+  check(q.name === "Q2" && q.targets[7] === 30, "band: current quarter and targets");
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    url = String(url);
+    if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t2", expires_in: 3600, scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/spreadsheets.readonly" }));
+    if (url.includes("sheets.googleapis.com")) {
+      const ranges = new URL(url).searchParams.getAll("ranges");
+      const data = {
+        "Pass-Off Targets!A1:E20": [["Quarter"], ["Q2", "Dec 31, 2099", "10", "30", "50"]],
+        "'3rd Block'!A2:C80": [["Adams, Alex", "Flute", "15"], ["Brooks, Bailey", "Flute", "31"], ["Carter, Casey", "Trumpet", "28"]],
+        "Pass-Off Log!A2:D4000": [[new Date().toLocaleDateString("en-US"), "Brooks, Bailey", "3rd Block", "31"], ["", "Adams, Alex", "3rd Block", "1"]],
+        "Live Responses!A2:K600": [["12/12/2026", "Carter, Casey", "Winds", "29 – #40 (Song)", "", "", "", "", "", "", "29 – #40 (Song)"]],
+        "Part Copier Roster!A3:J200": [["8th Grade (1st Block)"], ["Name", "Instrument", "Chair", "", "Name", "Instrument", "Chair"], ["Diaz, Dana", "Bassoon", "1", "", "Carter, Casey", "Trumpet", "1"], ["", "", "", "", "Ellis, Evan", "Trumpet", "2"]],
+        "Roster!A2:C400": [["Carter, Casey", "7", "3rd Block"], ["Ellis, Evan", "7", "4th Block"]],
+      };
+      return new Response(JSON.stringify({ valueRanges: ranges.map((r) => ({ values: data[r] || [] })) }));
+    }
+    return oldFetch(url, opts);
+  };
+  env.GOOGLE_REFRESH_TOKEN = "sheets" + Math.random();
+  r = await call("/ping"); check(r.j.band === false, "no band data until the sheets are set");
+  await call("/settings", { band: { progress: "P".repeat(44), admin: "A".repeat(44), hub: "H".repeat(44), bogus: "x" } });
+  r = await call("/band?topic=passoffs&block=3rd");
+  check(/3rd Block .*3 students/.test(r.j.text) && /Behind \(2\): Alex Adams 15, Casey Carter 28/.test(r.j.text) && /Within 3 of the target: Casey Carter/.test(r.j.text) && /Stalled .*: 2: Alex Adams, Casey Carter/.test(r.j.text) && /waiting for review \(1\): Casey Carter \(29 – #40\)/.test(r.j.text), "band: pass-off summary for a block");
+  r = await call("/band?topic=roster&block=7th grade&instrument=trumpet");
+  check(/Trumpet \(2\): 1\. Casey Carter \[3rd Block\], 2\. Evan Ellis \[4th Block\]/.test(r.j.text), "band: chair order for a section");
+  r = await call("/ping"); check(r.j.band === true, "ping reports band data once Sheets is allowed");
+  globalThis.askReplies = ['<band topic="roster" block="7th grade" instrument="trumpet"/>', "Casey Carter has first chair."];
+  globalThis.askStream = [['<band topic="roster" block="7th grade" instrument="trumpet"/>']];
+  const bres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "who's first trumpet in 7th", stream: true, device: "watch" }) }), env, ctx);
+  const bl = (await bres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  const bdone = bl.find((l) => l.type === "done");
+  const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1]);
+  check(!bl.some((l) => l.type === "sentence") && bdone.tail === "Casey Carter has first chair." && /Raven Band data/.test(fed) && /1\. Casey Carter/.test(fed), "ask: band lookup fed back, answer in the tail");
+  globalThis.fetch = oldFetch; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+
+  // leave-by decisions and messages
+  check(P.leaveDecision({ startMs: 100 * 60000, nowMs: 60 * 60000, drive: 25, bufferMin: 10, distanceKm: 12 }) === "wait" &&
+    P.leaveDecision({ startMs: 100 * 60000, nowMs: 66 * 60000, drive: 25, bufferMin: 10, distanceKm: 12 }) === "send" &&
+    P.leaveDecision({ startMs: 100 * 60000, nowMs: 90 * 60000, drive: 25, bufferMin: 10, distanceKm: 0.2 }) === "skip", "leave-by: wait, send, or skip when already there");
+  const wallMs = Date.parse("2026-12-14T16:00:00Z");
+  const c = P.leaveCandidates([{ title: "Rehearsal", start: "2026-12-14T18:00", location: "Islands High School", allDay: false }, { title: "Lunch", start: "2026-12-14T16:05", location: "Cafe", allDay: false }, { title: "Off", start: "2026-12-14", allDay: true, location: "x" }], wallMs);
+  check(c.length === 1 && c[0].title === "Rehearsal", "leave-by: only timed events with a place, 10 min to 3 h out");
+  check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
+  check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

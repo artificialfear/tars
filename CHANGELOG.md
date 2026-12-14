@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.19.0 / Worker 2.13.0 / Watch build 12 (Dec 13, 2026)
+- **TARS speaks first.** The uplink's cron now runs every minute:
+  - **Time to leave:** for a timed calendar event with a place, a notification when it's time to go (drive time from where your phone is, OpenStreetMap + OSRM, padded 15%, plus 10 minutes to spare, adjustable).
+  - **Email alerts:** new unread mail matching a Gmail search (default: school email from sccpss.com and shipping/delivery notices), checked every 10 minutes. Editable in Settings.
+  - **Evening wrap-up** is on (8:30 PM, Sunday–Thursday): tomorrow's first event, weather, reminders, anything to prep.
+  - **Welcome home:** a short note when your phone arrives home (not 11 PM–5 AM, at most every 3 hours).
+  - **Greetings:** he opens with a random line ("What's on your mind, Mat?") on the phone and the watch.
+- **Timers and reminders.** "Set a ten-minute timer" works on the phone and the watch; "how long's left?" and "cancel the pasta timer" too. Phone timers come as a notification on the dot (your watch shows it); watch timers ring on the watch (exact alarm, long buzz, alarm sound). Reminders at a clock time now also buzz you when due, on top of going on the calendar.
+- **Memory that builds itself** on the watch too (the phone already did): TARS notes durable things you mention; "what do you know about me?" sums them up.
+- **Routines by voice.** "Every weeknight at nine thirty, run Late Night Vinyl", "porch light on fifteen minutes before sunset", "when I get home, turn on the living room lamp". TARS reads the plan back, you say yes, and it's saved in Home Assistant as "TARS: <name>". "What routines do I have?", "delete the weeknight vinyl routine".
+- **Location.** Your phone's Home Assistant app says whether you're home, at school (new School zone) or out; at school TARS keeps it short and leaves the house alone.
+- **Conversation flow.** Watch: listens for 5 seconds after every answer (closes quietly if you say nothing). Phone: already did (Conversation mode). Both: **Interrupt by talking (beta, off by default)** in settings.
+- **Raven Band data.** "Who's behind on pass-offs in 3rd block?", "Who's stalled?", "Any video pass-offs waiting?", "Who's first chair trumpet in 7th grade?", "When's the next concert?" Read-only from your Band Ninja and Raven Band Hub sheets, fresh each time, never stored. Needs Google reconnected with Sheets access (see SETUP.md).
+
 ## Worker 2.12.0 / Watch build 11 (Dec 13, 2026)
 - **Rip and Tear from the watch with the Movie Room TV off plays the song on the watch**, and Stand Down runs by itself when the song ends (before, the lights flashed red until someone stopped them). Works from the Scenes tile and from asking TARS. Stand Down from the tile or TARS stops the song early; so does the "Stand Down" button on its notification.
 - Worker: `/home {scene, song: true}` returns `local: {url, name, standDown}` when the TV is off; `/ask` from `device: "watch"` puts the same on the scene action (`song`), and marks Stand Down actions `standDown: true`.

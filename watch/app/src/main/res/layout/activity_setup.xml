@@ -34,6 +34,14 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Listen again after a question" android:textColor="#FFDDDDDD" android:textSize="13sp" />
 
+        <CheckBox android:id="@+id/listenWindow"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Listen a few seconds after every answer" android:textColor="#FFDDDDDD" android:textSize="13sp" />
+
+        <CheckBox android:id="@+id/barge"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Interrupt by talking (beta)" android:textColor="#FFDDDDDD" android:textSize="13sp" />
+
         <Button android:id="@+id/save"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
             android:text="SAVE" />

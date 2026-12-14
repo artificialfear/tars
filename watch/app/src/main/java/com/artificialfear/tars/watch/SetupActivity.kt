@@ -23,8 +23,12 @@ class SetupActivity : ComponentActivity() {
         val msg = findViewById<TextView>(R.id.msg)
         val listenOnOpen = findViewById<CheckBox>(R.id.listenOnOpen)
         val followUp = findViewById<CheckBox>(R.id.followUp)
+        val listenWindow = findViewById<CheckBox>(R.id.listenWindow)
+        val barge = findViewById<CheckBox>(R.id.barge)
         listenOnOpen.isChecked = prefs.listenOnOpen
         followUp.isChecked = prefs.followUp
+        listenWindow.isChecked = prefs.listenWindow
+        barge.isChecked = prefs.barge
         url.setText(prefs.uplink)
         code.setText(prefs.code)
         speak.isChecked = prefs.speak
@@ -35,6 +39,8 @@ class SetupActivity : ComponentActivity() {
             prefs.speak = speak.isChecked
             prefs.listenOnOpen = listenOnOpen.isChecked
             prefs.followUp = followUp.isChecked
+            prefs.listenWindow = listenWindow.isChecked
+            prefs.barge = barge.isChecked
             msg.text = "Checking…"
             lifecycleScope.launch {
                 try {
