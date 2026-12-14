@@ -37,10 +37,10 @@ the same as on the phone.
 
 Download the new APK and run `adb install -r ~/Downloads/tars-watch.apk`.
 
-Builds are signed with Android's debug key until signing secrets are added, so if an update says
-`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, run `adb uninstall com.artificialfear.tars.watch` first, then
-install (and enter the code again). To sign every build with the same key (updates install straight
-over), add two repository secrets on GitHub (Settings → Secrets and variables → Actions):
+From build 4 on, every build is signed with the same debug key (`app/debug.keystore`, Android's public
+default password), so updates install straight over the old app. Builds 1–3 used a throwaway key: going
+from one of those to build 4 or later needs `adb uninstall com.artificialfear.tars.watch` once first.
+For a private release key instead, add two repository secrets on GitHub (Settings → Secrets and variables → Actions):
 `WATCH_KEYSTORE_B64` (a keystore made with
 `keytool -genkeypair -keystore tars-watch.jks -alias tars -keyalg RSA -validity 10000`, then
 `base64 -i tars-watch.jks | pbcopy` to copy it) and `WATCH_KEYSTORE_PASS` (its password).

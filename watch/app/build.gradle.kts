@@ -23,6 +23,14 @@ android {
     }
 
     signingConfigs {
+        // A fixed debug key kept in the repo (Android's standard public password), so every CI build is
+        // signed the same way and updates install over the old app without an uninstall.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasKey) {
             create("tars") {
                 storeFile = file(ksPath!!)
