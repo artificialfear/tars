@@ -1,5 +1,11 @@
 # Changelog
 
+## Watch app (build 5) / Worker 2.10.1 (Dec 13, 2026)
+- Watch: listens in the app (button turns red, words show as you talk) instead of opening Google's white listening screen; falls back to it only if the in-app listener fails.
+- Watch: his voice streams (GET `/tts?text=…`), so he starts talking about as soon as the audio begins instead of after the whole clip downloads. Warns when media volume is at zero.
+- Watch: every build is now signed with the same key (`watch/app/debug.keystore`), so updates install over the old app.
+- Worker: `/tts` also answers GET (`text` and optional `voice` in the URL; access code in the header as usual).
+
 ## Watch app 1.0 (Dec 13, 2026)
 - New: **TARS for Galaxy Watch** (`watch/`). Tap TALK, the TARS tile, or a TARS watch-face complication, speak, and he answers on screen and in his voice through `/ask` and `/tts`. GitHub builds the APK on every change (`watch-latest` release). Install steps in `watch/README.md`.
 
