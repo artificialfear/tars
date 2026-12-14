@@ -254,4 +254,5 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - /ask stream: NDJSON {type:"sentence"} (brain.Sentencer: waits out half-written tags, mutes email lookups, "Dr." guard), then {type:"done", text, joke, actions, tail}. The last sentence goes out when Claude finishes; tail = confirmations (or everything if nothing was streamed).
 - /home {scene, song:true}: stopCast for Stand Down, castSound for a routine with media.
 - Watch: MainActivity rewritten (stream queue in one ExoPlayer, gen counter for stop, follow-up after "?", listen on ACTION_MAIN launch unless from Recents, GitHub release check every 12 h), SceneActivity (invisible, runs a scene), TarsScenesTileService (scenes cached 10 min in prefs).
-- Pending: HA automation "Stand Down when TARS's song ends" (see below) — Mac couldn't reach HA when built.
+- HA automation `rip_and_tear_song_ends` ("Rip and Tear: Stand Down when the song ends"): media_player.movie_room_tv leaves "playing", from_state media_content_id contains "/media/cast?", and rip_and_tear_chaos is on or scene.rip_and_tear_restore exists → script.stand_down. Mode single.
+- HA web UI from the Mac is now http://homeassistant.local/ (port 80; 192.168.18.3 and :8123 no longer load).
