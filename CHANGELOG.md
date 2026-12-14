@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.22.0 / Worker 2.16.0 (Dec 14, 2026)
+- **Quests in The Crawl by voice.** "Add mow the lawn to my quests", "put grade the seventh grade tests on my to-do list for Thursday": TARS puts the quest straight onto your board in The Crawl, with a due day if you name one, a time estimate, and the stat it trains. Works on the phone and the watch (no watch update needed). Open copies of The Crawl show it right away. If it doesn't go in, he corrects himself.
+- Setup, once: add The Crawl's service-account key to the uplink as the secret CRAWL_SA, then Settings › The Crawl › your Google email › LINK.
+- He can't read, finish or delete quests; that stays in The Crawl.
+
 ## Watch build 17 (Dec 14, 2026)
 - The curved status line along the top edge is gone: it ran together and got cut off on the round screen. The status is a plain line under the slabs again, as in build 14 (white while he's listening). The animated slabs, TALK states and cues are unchanged.
 

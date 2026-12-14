@@ -51,9 +51,10 @@ import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, 
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
+import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.15.0";
+const VERSION = "2.16.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -136,7 +137,7 @@ export default {
             memory: !!env.KV, logs: !!env.KV, live: true,
             home: homeReady(env),
             gmail: await gmailReady(env),
-            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env),
+            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env), crawl: await crawlReady(env),
             push: !!env.KV, vapidPublicKey: env.KV ? (await vapidKeys(env)).publicKey : "",
           });
 
@@ -232,6 +233,22 @@ export default {
           return json({ ok: true, items });
         }
 
+        // The Crawl: GET says whether it's connected; POST /crawl/add puts one quest on Mat's board (the phone's <quest> tag).
+        case "/crawl": {
+          const s = await getSettings(env);
+          return json({ ok: true, keyed: crawlKeyed(env), linked: !!(s.crawl && s.crawl.uid), name: (s.crawl && s.crawl.name) || "" });
+        }
+        case "/crawl/add": {
+          const s = await getSettings(env);
+          try {
+            const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, body, fmtWall(toWall(new Date(), tzOf(env)), true));
+            log("crawl", "added: " + q.task.title);
+            return json({ ok: true, id: q.id, task: q.task });
+          } catch (e) {
+            log("crawl", e.message);
+            return json({ ok: false, error: e.message, say: crawlFailLine(String(body.title || "")) }, 502);
+          }
+        }
         // Response-speed traces: each device posts one per turn; GET gives the summary.
         case "/perf": {
           if (!env.KV) return json({ error: "No KV." }, 501);
@@ -267,6 +284,15 @@ export default {
             if (body.mail) { if (typeof body.mail.enabled === "boolean") s.mail.enabled = body.mail.enabled; if (typeof body.mail.q === "string") s.mail.q = body.mail.q.trim().slice(0, 400) || DEFAULT_MAIL_WATCH; }
             if (body.welcome && typeof body.welcome.enabled === "boolean") s.welcome.enabled = body.welcome.enabled;
             if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
+            // The Crawl: which crawler is Mat. Give the Google email he signs in with (looked up) or the uid itself.
+            if (body.crawl) {
+              if (body.crawl.clear) delete s.crawl;
+              else if (validUid(body.crawl.uid)) s.crawl = { uid: body.crawl.uid, name: "" };
+              else if (typeof body.crawl.email === "string" && body.crawl.email.includes("@")) {
+                try { const u = await crawlFindUid(env, body.crawl.email); s.crawl = { uid: u.uid, name: u.name }; }
+                catch (e) { return json({ error: e.message }, 400); }
+              }
+            }
             if (body.anthropic && Number.isFinite(Number(body.anthropic.amount))) {
               const totals = await kvGet(env, "spend:total", { usd: 0 });
               s.anthropic = { amount: Number(body.anthropic.amount), asOf: new Date().toISOString().slice(0, 10), expires: String(body.anthropic.expires || "").slice(0, 10), baseline: totals.usd };
@@ -313,13 +339,14 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band] = await Promise.all([
+          const [alarms, routines, loc, band, crawl] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
             bandReady(env).catch(() => false),
+            crawlReady(env).catch(() => false),
           ]);
-          return json({ ok: true, timers: alarmsText(alarms, tz), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band });
+          return json({ ok: true, timers: alarmsText(alarms, tz), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl });
         }
         case "/band": {
           try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
@@ -724,6 +751,13 @@ async function writeLog(env, kind, detail) {
   await env.KV.put(key, JSON.stringify({ at: new Date(now).toISOString(), kind, detail: String(detail).slice(0, 1000) }), { expirationTtl: 14 * 86400 });
 }
 
+// The Crawl is usable once the key is in and Mat's crawler is known.
+async function crawlReady(env) {
+  if (!crawlKeyed(env) || !env.KV) return false;
+  const s = await kvGet(env, "settings", {});
+  return !!(s.crawl && validUid(s.crawl.uid));
+}
+
 async function getSettings(env) {
   const s = await kvGet(env, "settings", {});
   return {
@@ -903,7 +937,7 @@ async function askTars(body, env, origin, log, emit) {
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
   const homeOn = homeReady(env);
-  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band] = await Promise.all([
+  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band, crawl] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     env.KV ? kvGet(env, "memory", []) : null,
@@ -916,12 +950,13 @@ async function askTars(body, env, origin, log, emit) {
     homeOn ? routineSummaries(env).catch(() => null) : null,
     homeOn ? whereIsMat(env).catch(() => null) : null,
     bandReady(env).catch(() => false),
+    crawlReady(env).catch(() => false),
   ]);
   mark("context");
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
-  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, device: body.device || "watch" });
+  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, crawl, device: body.device || "watch" });
   const status = brain.statusBlock({
     nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today),
@@ -1046,6 +1081,10 @@ async function askTars(body, env, origin, log, emit) {
         act(t.type, true, ev.title + " " + ev.start);
         extra.push(brain.confirmLine(t.type, ev, today, r.calendar));
         if (t.type === "reminder") await reminderAlarm(env, tz, ev, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+      } else if (t.type === "quest" && crawl) {
+        const s = await getSettings(env);
+        const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, t, today);
+        act("quest", true, q.task.title + (q.task.due ? " · due " + q.task.due : ""));
       } else if (t.type === "timer" && env.KV) {
         if (t.cancel !== undefined) {
           const gone = await cancelAlarms(env, t.cancel, "timer");
@@ -1117,6 +1156,7 @@ async function askTars(body, env, origin, log, emit) {
       if (t.type === "event" || t.type === "reminder") extra.push("Google wouldn't take it, so it isn't on the calendar.");
       else if (t.type === "routine") extra.push("Home Assistant wouldn't take that routine: " + e.message);
       else if (t.type === "timer") extra.push("The timer didn't start: " + e.message);
+      else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }

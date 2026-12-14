@@ -29,8 +29,21 @@ const calls = [];
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const d = (n) => { const x = new Date(today + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const sse = (evts) => evts.map((e) => "data: " + JSON.stringify(e) + "\n\n").join("");
+// The Crawl (worker 2.16): a throwaway service-account key, and fake Firebase Auth + Firestore.
+const crawlKey = (await import("node:crypto")).generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+const CRAWL_SA = JSON.stringify({ project_id: "crawl-test", client_email: "tars@crawl-test.iam.gserviceaccount.com", private_key: crawlKey });
+const crawlDocs = []; let crawlDown = false;
 globalThis.fetch = async (url, opts = {}) => {
   url = String(url); calls.push({ url, opts });
+  if (url.includes("identitytoolkit.googleapis.com")) {
+    const b = JSON.parse(opts.body);
+    return new Response(JSON.stringify(b.email[0] === "mat@example.com" ? { users: [{ localId: "UidMat1234567890", displayName: "Mat G" }] } : {}));
+  }
+  if (url.includes("firestore.googleapis.com")) {
+    if (crawlDown) return new Response(JSON.stringify({ error: { message: "PERMISSION_DENIED" } }), { status: 403 });
+    crawlDocs.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ name: "x" }));
+  }
   if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600, scope: gmailScope ? "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly" : "https://www.googleapis.com/auth/calendar.events" }));
   if (url.includes("gmail.googleapis.com")) {
     gmailCalls.push({ url, method: (opts.method || "GET") });
@@ -663,6 +676,50 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- The Crawl quests (worker 2.16)
+{
+  const Cr = await import("../worker/lib/crawl.js");
+  const q = Cr.crawlTask({ title: "  Mow   the lawn ", est: "40", stat: "str", due: d(3) }, { today, now: 1700000000000 });
+  check(q.task.title === "Mow the lawn" && q.task.est === 45 && q.task.stat === "STR" && q.task.effort === 3 && q.task.due === d(3) && q.task.done === false && q.task._rev === 1 && /^t[a-z0-9]+$/.test(q.id), "crawl: quest shaped like The Crawl's addQuest");
+  check(Cr.crawlTask({ title: "x", due: d(-2), stat: "WIS" }, { today }).task.due === today && Cr.crawlTask({ title: "x", stat: "WIS" }, { today }).task.stat === "INT" && Cr.crawlTask({ title: "x" }, { today }).task.due === null, "crawl: past due becomes today, unknown stat is INT, no day means no due");
+  check(Cr.crawlTask({ title: "Big one", size: "5" }, { today }).task.effort === 5 && Cr.crawlTask({ title: "Quick", est: 5 }, { today }).task.effort === 1 && Cr.crawlTask({ title: "" }, { today }) === null, "crawl: size and est");
+  const f = Cr.fsFields({ a: "s", n: 3, b: false, z: null });
+  check(f.a.stringValue === "s" && f.n.integerValue === "3" && f.b.booleanValue === false && "nullValue" in f.z, "crawl: Firestore field encoding");
+
+  r = await call("/crawl", undefined, "GET"); check(r.j.keyed === false && r.j.linked === false, "crawl: off without the key");
+  r = await call("/ping"); check(r.j.crawl === false, "crawl: ping says off");
+  env.CRAWL_SA = CRAWL_SA;
+  r = await call("/settings", { crawl: { email: "nobody@example.com" } }); check(r.status === 400 && /No crawler/.test(r.j.error), "crawl: unknown email refused");
+  r = await call("/settings", { crawl: { email: "Mat@Example.com" } }); check(r.j.crawl && r.j.crawl.uid === "UidMat1234567890", "crawl: email looked up to the uid");
+  const tok = calls.filter((c) => c.url.includes("oauth2.googleapis.com/token")).pop();
+  check(/grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=[\w-]+\.[\w-]+\.[\w-]+$/.test(tok.opts.body), "crawl: service-account JWT sent for a token");
+  r = await call("/crawl", undefined, "GET"); check(r.j.keyed && r.j.linked && r.j.name === "Mat G", "crawl: linked");
+  r = await call("/ping"); check(r.j.crawl === true, "crawl: ping says on");
+
+  crawlDocs.length = 0;
+  r = await call("/crawl/add", { title: "Grade the tests", due: d(2), stat: "INT", est: 60 });
+  const doc = crawlDocs[0];
+  check(r.j.ok && doc && /projects\/crawl-test\/databases\/\(default\)\/documents\/data\/users\/UidMat1234567890\/player\/tasks\?documentId=t/.test(doc.url) && doc.auth === "Bearer t", "crawl: quest written to Mat's tasks");
+  check(doc.body.fields.title.stringValue === "Grade the tests" && doc.body.fields.due.stringValue === d(2) && doc.body.fields.effort.integerValue === "3" && doc.body.fields.src.stringValue === "tars", "crawl: quest fields");
+
+  globalThis.askReplies = ['On the board. <quest title="Mow the lawn" stat="STR" est="45"/>'];
+  crawlDocs.length = 0;
+  r = await call("/ask", { text: "add mow the lawn to my quests", device: "watch" });
+  let sent = globalThis.askSent.pop();
+  check(/The Crawl \(Mat's quest app/.test(sent.system[0].text), "crawl: watch prompt has the quest rule");
+  check(r.j.text === "On the board." && crawlDocs.length === 1 && r.j.actions.some((a) => a.type === "quest" && a.ok), "crawl: quest tag adds it from the watch");
+  crawlDown = true;
+  globalThis.askReplies = ['Done. <quest title="Call the vet"/>'];
+  r = await call("/ask", { text: "add call the vet to my to-do list", device: "watch" });
+  check(/Correction: “Call the vet” didn't make it onto your quest board\./.test(r.j.text) && r.j.actions.some((a) => a.type === "quest" && !a.ok), "crawl: a refused write is corrected out loud");
+  r = await call("/crawl/add", { title: "x" }); check(r.status === 502 && /didn't make it/.test(r.j.say), "crawl: phone route reports failure with a line to say");
+  crawlDown = false;
+  delete env.CRAWL_SA;
+  globalThis.askReplies = ['Fine.'];
+  r = await call("/ask", { text: "hi", device: "watch" }); sent = globalThis.askSent.pop();
+  check(!/The Crawl \(Mat's quest app/.test(sent.system[0].text), "crawl: no rule without the key");
+}
+
 // --- read the lights back after a change (worker 2.15)
 {
   const B = await import("../worker/lib/brain.js");
