@@ -721,7 +721,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.19.0";
+const VERSION = "2.19.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2251,6 +2251,12 @@ async function runMail(req, depth) {
 // email he can't act: tags that would change lights, the calendar, memory or settings are ignored.
 const mailRefs = {};
 let mailBusy = false;
+// Every text part must be a string: one bad turn (a null) would make Anthropic refuse every reply after it.
+function cleanHistory(h) {
+  return h.map((m) => Array.isArray(m.content)
+    ? { ...m, content: m.content.filter((p) => p && (p.type !== "text" || (typeof p.text === "string" && p.text.length))) }
+    : m).filter((m) => typeof m.content === "string" ? m.content.length : m.content.length);
+}
 async function ask(userText, opts = {}) {
   const fromMail = !!opts.mailData && !opts.band;
   let mailReq = null, blocked = 0;
@@ -2260,7 +2266,7 @@ async function ask(userText, opts = {}) {
   if (history.length > 22) { history = history.slice(-22); while (history.length && history[0].role !== "user") history.shift(); lastSent = {}; }
   setMode("thinking", "");
   await freshContext();
-  history.push({ role: "user", content: fromMail ? [{ type: "text", text: opts.mailData }]
+  history.push({ role: "user", content: opts.mailData ? [{ type: "text", text: opts.mailData }]
     : [{ type: "text", text: liveContext() }, { type: "text", text: userText }] });
   const bodyEl = addMsg("tars", "TARS", "");
   let full = "", pending = "", spokeAny = false, newBlock = false, searches = 0;
@@ -2366,7 +2372,7 @@ async function ask(userText, opts = {}) {
   try {
     const r = await api("/chat", {
       method: "POST", signal: chatAbort.signal,
-      body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: history, max_tokens: 1024, search: cfg.search }),
+      body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: cleanHistory(history), max_tokens: 1024, search: cfg.search }),
     });
     if (r.headers.get("X-Search") === "unavailable" && !searchWarned) {
       searchWarned = true;
