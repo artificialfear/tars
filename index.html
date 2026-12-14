@@ -1855,7 +1855,7 @@ const shared = {
       if (!turns.length) return;
       this.seen = turns[turns.length - 1].at; store.set("convoSeen", this.seen);
       // Turns from the watch (or another device) join this conversation and the log.
-      const fresh = turns.filter((t) => t.device !== "phone" && Date.now() - Date.parse(t.at) < 15 * 60000);
+      const fresh = turns.filter((t) => t.device === "watch" && Date.now() - Date.parse(t.at) < 15 * 60000);
       for (const t of fresh) {
         if (t.role === "user") {
           if (history.length && history[history.length - 1].role === "user") history.pop();
