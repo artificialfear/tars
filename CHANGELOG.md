@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.19.3 / Worker 2.13.2 (Dec 13, 2026)
+- Band questions about a grade ("first chair trumpet in seventh grade") look at both of that grade's blocks; TARS had been narrowing it to one block on his own and finding nobody.
+
 ## 2.19.2 / Worker 2.13.1 / Watch build 13 (Dec 13, 2026)
 - **Timer countdown.** Watch: an amber pill above TALK ("⏱ PASTA 4:32", "+1" if more are running); long-press it to cancel; it also shows timers set on the phone. Phone: a pill per timer above TALK with ✕ to cancel. Both flash TIME'S UP for a few seconds when one ends.
 - Fixed: on the watch, when TARS said something before looking up band data ("I'll pull it now"), his actual answer was shown but not spoken. Anything after a lookup is now always spoken, and he's told not to announce lookups.
