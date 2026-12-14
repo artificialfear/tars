@@ -24,6 +24,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.wear.input.RemoteInputIntentHelper
@@ -227,7 +228,11 @@ class MainActivity : ComponentActivity() {
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(30_000)
         val uri = Uri.parse(prefs.uplink + "/tts").buildUpon().appendQueryParameter("text", text.take(1200)).build()
-        val p = ExoPlayer.Builder(this).build()
+        // Start playing after a quarter second of audio (the default waits for 2.5 s, meant for video).
+        val load = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_000, 20_000, 250, 500)
+            .build()
+        val p = ExoPlayer.Builder(this).setLoadControl(load).build()
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && player === p) { stopVoice(); done() }
