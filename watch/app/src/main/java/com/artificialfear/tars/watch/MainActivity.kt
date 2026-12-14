@@ -1,13 +1,18 @@
 package com.artificialfear.tars.watch
 
 import android.app.RemoteInput
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.View
 import android.view.WindowManager
 import android.widget.ScrollView
@@ -34,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mic: TextView
     private lateinit var cue: View
     private var player: MediaPlayer? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var listening = false
     private var busy = false
     private var lastReply = ""
 
@@ -48,6 +55,9 @@ class MainActivity : ComponentActivity() {
     private val typed = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence("q")?.toString() }
         if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
+    }
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) listenInline() else listenPopup()
     }
     private val setup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         idle(if (prefs.ready) "Tap to talk." else "Set up the uplink first.")
@@ -64,7 +74,13 @@ class MainActivity : ComponentActivity() {
         mic = findViewById(R.id.mic)
         cue = findViewById(R.id.cue)
 
-        mic.setOnClickListener { if (player?.isPlaying == true) stopVoice() else listen() }
+        mic.setOnClickListener {
+            when {
+                listening -> recognizer?.stopListening()
+                player?.isPlaying == true -> stopVoice()
+                else -> listen()
+            }
+        }
         mic.setOnLongClickListener { setup.launch(Intent(this, SetupActivity::class.java)); true }
         reply.setOnClickListener { if (lastReply.isNotBlank() && !busy) speak(lastReply) }
         handle(intent)
@@ -91,16 +107,71 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun listen() {
-        if (busy) return
+        if (busy || listening) return
         if (!prefs.ready) { setup.launch(Intent(this, SetupActivity::class.java)); return }
         stopVoice()
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { listenPopup(); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO); return
+        }
+        listenInline()
+    }
+
+    // Listening inside the app (no Google screen): the button turns red, words show at the top as he talks.
+    private fun listenInline() {
+        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening…" }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { status.text = "…" }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    ?.takeIf { it.isNotBlank() }?.let { status.text = "“$it”" }
+            }
+            override fun onResults(results: Bundle?) {
+                stopListeningUi()
+                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
+            }
+            override fun onError(error: Int) {
+                stopListeningUi()
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> idle("Didn't catch that.")
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> idle("No connection for speech.")
+                    // The watch's speech service won't listen in-app: use the system screen instead.
+                    else -> { recognizer?.destroy(); recognizer = null; listenPopup() }
+                }
+            }
+        })
+        listening = true
+        mic.setBackgroundResource(R.drawable.mic_listening)
+        mic.text = "●"
+        status.text = "Listening…"
+        r.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        )
+    }
+
+    private fun stopListeningUi() {
+        listening = false
+        mic.setBackgroundResource(R.drawable.mic_bg)
+        mic.text = "TALK"
+    }
+
+    // Fallback: the system's listening screen (or voice/keyboard input if there's no recognizer).
+    private fun listenPopup() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to TARS")
         try {
             speech.launch(i)
         } catch (e: ActivityNotFoundException) {
-            // No speech recognizer on this watch: the system input screen (voice, keyboard or handwriting).
             val ri = RemoteInputIntentHelper.createActionRemoteInputIntent()
             RemoteInputIntentHelper.putRemoteInputsExtra(ri, listOf(RemoteInput.Builder("q").setLabel("Talk to TARS").build()))
             typed.launch(ri)
@@ -144,6 +215,8 @@ class MainActivity : ComponentActivity() {
             try {
                 val f = withContext(Dispatchers.IO) { uplink.speech(text, cacheDir) }
                 stopVoice()
+                val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
                 player = MediaPlayer().apply {
                     setDataSource(f.absolutePath)
                     setOnCompletionListener { done() }
@@ -191,5 +264,12 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         stopVoice()
+        if (listening) { recognizer?.cancel(); stopListeningUi() }
+    }
+
+    override fun onDestroy() {
+        recognizer?.destroy()
+        recognizer = null
+        super.onDestroy()
     }
 }
