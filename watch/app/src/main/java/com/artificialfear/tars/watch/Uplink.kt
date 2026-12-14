@@ -21,12 +21,32 @@ class Prefs(context: Context) {
     var speak: Boolean
         get() = p.getBoolean("speak", true)
         set(v) = p.edit().putBoolean("speak", v).apply()
+    /** Start listening when TARS is opened from the app list or the double-press. */
+    var listenOnOpen: Boolean
+        get() = p.getBoolean("listenOnOpen", true)
+        set(v) = p.edit().putBoolean("listenOnOpen", v).apply()
+    /** Listen again when TARS ends on a question. */
+    var followUp: Boolean
+        get() = p.getBoolean("followUp", true)
+        set(v) = p.edit().putBoolean("followUp", v).apply()
+    var updateCheckedAt: Long
+        get() = p.getLong("updateCheckedAt", 0)
+        set(v) = p.edit().putLong("updateCheckedAt", v).apply()
+    var latestBuild: Int
+        get() = p.getInt("latestBuild", 0)
+        set(v) = p.edit().putInt("latestBuild", v).apply()
+    var scenesJson: String
+        get() = p.getString("scenes", "") ?: ""
+        set(v) = p.edit().putString("scenes", v).apply()
+    var scenesAt: Long
+        get() = p.getLong("scenesAt", 0)
+        set(v) = p.edit().putLong("scenesAt", v).apply()
     val ready get() = uplink.startsWith("https://") && code.isNotBlank()
 }
 
 class UplinkError(message: String) : Exception(message)
 
-data class Answer(val text: String, val joke: Boolean, val actions: List<String>)
+data class Answer(val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "")
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
 class Uplink(private val prefs: Prefs) {
@@ -68,6 +88,72 @@ class Uplink(private val prefs: Prefs) {
                 acts.add((if (o.optBoolean("ok")) "" else "✗ ") + o.optString("type") + " " + o.optString("detail"))
             }
             return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts)
+        } finally { c.disconnect() }
+    }
+
+    private fun answerOf(j: JSONObject): Answer {
+        val acts = mutableListOf<String>()
+        val a = j.optJSONArray("actions") ?: JSONArray()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            acts.add((if (o.optBoolean("ok")) "" else "✗ ") + o.optString("type") + " " + o.optString("detail"))
+        }
+        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""))
+    }
+
+    /**
+     * Streamed answer: [onSentence] gets each sentence as TARS writes it (for his voice to start early);
+     * the returned Answer has the full text and the tail (what's still to be said).
+     */
+    fun askStream(text: String, history: List<Pair<String, String>>, onSentence: (String) -> Unit): Answer {
+        val hist = JSONArray()
+        for ((role, t) in history.takeLast(8)) hist.put(JSONObject().put("role", role).put("text", t))
+        val body = JSONObject().put("text", text).put("history", hist).put("device", "watch").put("stream", true)
+        val c = post("/ask", body, 45_000)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            c.inputStream.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    if (line.isBlank()) continue
+                    val j = JSONObject(line)
+                    when (j.optString("type")) {
+                        "sentence" -> onSentence(j.optString("text"))
+                        "done" -> return answerOf(j)
+                        "error" -> throw UplinkError(j.optString("error", "Uplink error"))
+                    }
+                }
+            }
+            throw UplinkError("The uplink stopped mid-answer")
+        } finally { c.disconnect() }
+    }
+
+    /** Scenes and routines from the house: (entity id, name). */
+    fun scenes(): List<Pair<String, String>> {
+        val c = URL(prefs.uplink + "/home").openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 15_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            val a = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("scenes") ?: JSONArray()
+            return (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("id") to it.optString("name") }
+        } finally { c.disconnect() }
+    }
+
+    /** Runs a scene; a routine with a song plays it on the Movie Room TV, Stand Down stops it. */
+    fun runScene(id: String) {
+        val c = post("/home", JSONObject().put("scene", id).put("song", true), 20_000)
+        try { if (c.responseCode != 200) throw errorOf(c) } finally { c.disconnect() }
+    }
+
+    /** The newest build on the watch-latest release (0 if unknown). */
+    fun latestBuild(): Int {
+        val c = URL("https://api.github.com/repos/artificialfear/tars/releases/tags/watch-latest").openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000; c.readTimeout = 8_000
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        try {
+            if (c.responseCode != 200) return 0
+            val name = JSONObject(c.inputStream.bufferedReader().readText()).optString("name")
+            return Regex("build (\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         } finally { c.disconnect() }
     }
 

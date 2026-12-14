@@ -43,7 +43,7 @@ import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from 
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.10.1";
+const VERSION = "2.11.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -129,9 +129,43 @@ export default {
         case "/chat": return await chat(body, env, ctx, cors, json, log);
         // The watch (and anything else that can't run the page): one question in, TARS's spoken answer out,
         // with lights, calendar adds and memory done on the uplink.
-        case "/ask":
-          try { return json(await askTars(body, env, url.origin, log)); }
-          catch (e) { log("ask", e.message); return json({ error: e.message }, 502); }
+        case "/ask": {
+          if (!body.stream) {
+            try { return json(await askTars(body, env, url.origin, log)); }
+            catch (e) { log("ask", e.message); return json({ error: e.message }, 502); }
+          }
+          // stream: one JSON object per line: {type:"sentence",text} as he writes, then {type:"done",…}.
+          const { readable, writable } = new TransformStream();
+          const w = writable.getWriter(); const enc = new TextEncoder();
+          const emit = (o) => w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => {});
+          ctx.waitUntil((async () => {
+            try { const r = await askTars(body, env, url.origin, log, emit); await emit({ type: "done", ...r }); }
+            catch (e) { log("ask", e.message); await emit({ type: "error", error: e.message }); }
+            finally { await w.close().catch(() => {}); }
+          })());
+          return new Response(readable, { headers: { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" } });
+        }
+        // TARS's humor/honesty/discretion, shared by the phone and the watch.
+        case "/persona": {
+          if (request.method === "POST") {
+            const cur = await kvGet(env, "persona", {});
+            for (const k of ["humor", "honesty", "discretion"]) if (Number.isFinite(Number(body[k]))) cur[k] = Math.max(0, Math.min(100, Math.round(Number(body[k]))));
+            cur.at = new Date().toISOString();
+            if (env.KV) await kvPutRetry(env, "persona", JSON.stringify(cur));
+            return json({ ok: true, persona: cur });
+          }
+          return json({ ok: true, persona: await kvGet(env, "persona", null) });
+        }
+        // The recent conversation across devices (last 30 turns), so the phone and watch can pick up each other's.
+        case "/convo": {
+          if (request.method === "POST") {
+            await appendConvo(env, Array.isArray(body.turns) ? body.turns : [], String(body.device || "phone"));
+            return json({ ok: true });
+          }
+          const since = url.searchParams.get("since") || "";
+          const turns = (await kvGet(env, "convo", [])).filter((t) => !since || t.at > since);
+          return json({ ok: true, turns });
+        }
         // GET /tts?text=… streams the same MP3, for players that can only fetch a URL (the watch).
         case "/tts": return await tts(request.method === "GET" ? { text: url.searchParams.get("text") || "", voice: url.searchParams.get("voice") || "" } : body, env, cors, json, log);
 
@@ -243,6 +277,18 @@ export default {
               // Words on the projector while it plays: castTitle from the app ("" = blank); else the song's file name.
               const title = typeof body.castTitle === "string" ? body.castTitle.slice(0, 80) : (meta.name || id);
               return json({ ok: true, cast: await castSound(env, target, link, title, meta.type) });
+            }
+            // { scene, song: true }: also handle the routine's song on the Movie Room TV (the watch's Scenes
+            // tile has no speaker of its own for it): Stand Down stops it, a routine with a song casts it.
+            if (request.method === "POST" && body.scene && body.song === true) {
+              const id = String(body.scene);
+              const sc = ((await listHome(env)).scenes || []).find((x) => x.id === id);
+              if (sc && /stand ?down/i.test(sc.name)) await stopCast(env, castTarget(env)).catch(() => {});
+              await setLights(env, { scene: id });
+              const meta = (await mediaList(env)).find((x) => x.for === id);
+              let cast = null;
+              if (meta) cast = await castSound(env, castTarget(env), await castLink(env, url.origin, id), sc ? sc.name : id, meta.type).catch((e) => ({ ok: false, reason: e.message }));
+              return json({ ok: true, cast, ...(await listHome(env)) });
             }
             if (request.method === "POST") await setLights(env, body);
             return json({ ok: true, ...(await listHome(env)), media: await mediaList(env) });
@@ -740,7 +786,19 @@ export function dateKey(today, n) {
 
 // body: { text, history: [{ role: "user"|"assistant", text }], persona: { humor, honesty, discretion }, device }
 // returns { text (to show and say), joke, actions: [{ type, ok, detail }] }
-async function askTars(body, env, origin, log) {
+async function appendConvo(env, turns, device) {
+  if (!env.KV) return;
+  const prev = await kvGet(env, "convo", []);
+  // Times always move forward (the phone asks for turns "since" the last one it saw).
+  const now = Math.max(Date.now(), prev.length ? Date.parse(prev[prev.length - 1].at) + 1 : 0);
+  const add = turns.filter((t) => t && (t.role === "user" || t.role === "assistant") && String(t.text || "").trim())
+    .map((t, i) => ({ role: t.role, text: String(t.text).slice(0, 1500), device: device.slice(0, 20), at: new Date(now + i).toISOString() }));
+  if (!add.length) return;
+  const log = prev.concat(add).slice(-30);
+  await kvPutRetry(env, "convo", JSON.stringify(log));
+}
+
+async function askTars(body, env, origin, log, emit) {
   const userText = String(body.text || "").trim().slice(0, 1000);
   if (!userText) throw new Error("Nothing was said.");
   const tz = tzOf(env);
@@ -749,47 +807,80 @@ async function askTars(body, env, origin, log) {
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
   const homeOn = homeReady(env);
-  const [weather, cal, memory, home, media, gmail] = await Promise.all([
+  const [weather, cal, memory, home, media, gmail, persona, convo] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     env.KV ? kvGet(env, "memory", []) : null,
     homeOn ? listHome(env).catch(() => null) : null,
     homeOn ? mediaList(env).catch(() => []) : [],
     gmailReady(env).catch(() => false),
+    env.KV ? kvGet(env, "persona", null) : null,
+    env.KV ? kvGet(env, "convo", []) : [],
   ]);
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
   const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, device: body.device || "watch" });
   const status = brain.statusBlock({
-    nowText, persona: body.persona, dateKey: dateKey(today, 8), weather,
+    nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today),
     memory, lightsText: homeOn ? lights.text : undefined,
   });
-  const history = (Array.isArray(body.history) ? body.history.slice(-8) : [])
+  // History: the shared log (phone and watch) from the last 15 minutes; else whatever the device sent.
+  const recent = (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 15 * 60000);
+  const source = recent.length ? recent : (Array.isArray(body.history) ? body.history : []);
+  const history = source.slice(-8)
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.text || "").trim())
     .map((m) => ({ role: m.role, content: String(m.text).slice(0, 2000) }));
   while (history.length && history[0].role !== "user") history.shift();
   const messages = [...history, { role: "user", content: status + "\n\n" + userText }];
 
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
-  const run = async () => {
+  const run = async (onText) => {
     const payload = {
       model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages,
       tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2,
         user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: tz } }],
     };
+    if (onText) payload.stream = true;
     let r = await callClaude(env, payload);
     if (!r.ok && r.status === 400) { delete payload.tools; r = await callClaude(env, payload); }
-    const j = await r.json();
-    if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 200));
-    if (j.usage) addUsage(usage, j.usage);
-    return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    if (!r.ok) throw new Error("Claude " + r.status + ": " + (await r.text()).slice(0, 200));
+    if (!onText) {
+      const j = await r.json();
+      if (j.usage) addUsage(usage, j.usage);
+      return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    }
+    // Streamed: hand each piece of text on as it arrives (the sentences get spoken while he writes).
+    const reader = r.body.getReader(); const dec = new TextDecoder();
+    let buf = "", text = "", newBlock = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+        if (ev.type === "message_start" && ev.message && ev.message.usage) addUsage(usage, ev.message.usage);
+        else if (ev.type === "message_delta" && ev.usage) addUsage(usage, ev.usage, true);
+        else if (ev.type === "content_block_start" && ev.content_block && ev.content_block.type === "text") newBlock = true;
+        else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
+          let piece = ev.delta.text;
+          if (newBlock) { newBlock = false; if (/[.!?]$/.test(text) && piece && !/^\s/.test(piece)) piece = " " + piece; }
+          text += piece; onText(piece);
+        } else if (ev.type === "error") throw new Error((ev.error && ev.error.message) || "Stream error");
+      }
+    }
+    return text.trim();
   };
 
   // Email lookups take a round trip each (at most three); while answering from email, no actions run.
-  let reply = await run(), fromMail = false;
+  const sentencer = emit ? new brain.Sentencer((t) => emit({ type: "sentence", text: t })) : null;
+  let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false;
+  if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
   for (let depth = 0; depth < 3; depth++) {
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail");
@@ -871,7 +962,11 @@ async function askTars(body, env, origin, log) {
     }
   }
   const text = [brain.spokenText(reply), ...extra].filter(Boolean).join(" ");
-  return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions };
+  // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
+  let tail;
+  if (sentencer) tail = fromMail || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
+  await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
+  return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}) };
 }
 
 async function makeBriefing(env, kind, persona) {

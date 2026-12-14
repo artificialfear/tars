@@ -1,7 +1,7 @@
 package com.artificialfear.tars.watch
 
-import android.app.RemoteInput
 import android.Manifest
+import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,23 +19,29 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * One screen: tap the mic (or open from the tile / watch-face complication, which starts listening
- * right away), say something, and TARS answers on screen and out loud. Long-press the mic for setup.
+ * One screen: tap TALK (or open TARS from the app list, the double-press, the tile or a complication,
+ * which start listening right away), speak, and TARS answers on screen and out loud. His answer streams:
+ * each sentence's voice starts as soon as he's written it. If he ends on a question, the watch listens
+ * again. Long-press TALK for setup.
  */
+@OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: Prefs
@@ -45,13 +51,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var mic: TextView
     private lateinit var cue: View
-    private var player: ExoPlayer? = null
+
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var busy = false
     private var lastReply = ""
 
-    // The conversation so far (role to text), forgotten after five quiet minutes.
+    // His voice: one player per answer, a queue of sentences.
+    private var player: ExoPlayer? = null
+    private var answerDone = true        // the uplink has sent everything for this answer
+    private var gen = 0                  // bumps when an answer is stopped, so late sentences are dropped
+    private var updateNote = ""
+
+    // Kept as a fallback; the uplink's shared log (phone + watch) is what TARS normally remembers.
     private val history = mutableListOf<Pair<String, String>>()
     private var lastTalk = 0L
 
@@ -84,21 +96,22 @@ class MainActivity : ComponentActivity() {
         mic.setOnClickListener {
             when {
                 listening -> recognizer?.stopListening()
-                player != null -> stopVoice()
+                busy -> stopAnswer()
                 else -> listen()
             }
         }
         mic.setOnLongClickListener { setup.launch(Intent(this, SetupActivity::class.java)); true }
-        reply.setOnClickListener { if (lastReply.isNotBlank() && !busy) speak(lastReply) }
-        handle(intent)
+        reply.setOnClickListener { if (lastReply.isNotBlank() && !busy) sayAll(lastReply) }
+        checkForUpdate()
+        handle(intent, fresh = savedInstanceState == null)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handle(intent)
+        handle(intent, fresh = true)
     }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, fresh: Boolean) {
         // Setup from a computer: adb shell am start -n com.artificialfear.tars.watch/.MainActivity --es code XXXX
         intent?.getStringExtra("uplink")?.let { if (it.startsWith("https://")) prefs.uplink = it }
         intent?.getStringExtra("code")?.let { if (it.isNotBlank()) prefs.code = it }
@@ -107,16 +120,20 @@ class MainActivity : ComponentActivity() {
             setup.launch(Intent(this, SetupActivity::class.java))
             return
         }
-        if (intent?.getBooleanExtra("listen", false) == true) {
-            intent.removeExtra("listen")
-            listen()
-        } else if (!busy) idle(if (lastReply.isBlank()) "Tap to talk." else "")
+        val fromTile = intent?.getBooleanExtra("listen", false) == true
+        // Opened from the app list or the Home double-press (not from Recents).
+        val fromLauncher = fresh && intent?.action == Intent.ACTION_MAIN &&
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        intent?.removeExtra("listen")
+        if (fromTile || (fromLauncher && prefs.listenOnOpen)) listen()
+        else if (!busy) idle(if (lastReply.isBlank()) "Tap to talk." else "")
     }
+
+    // ---------------- listening ----------------
 
     private fun listen() {
         if (busy || listening) return
         if (!prefs.ready) { setup.launch(Intent(this, SetupActivity::class.java)); return }
-        stopVoice()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { listenPopup(); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO); return
@@ -185,68 +202,104 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---------------- asking ----------------
+
     private fun ask(text: String) {
         if (System.currentTimeMillis() - lastTalk > 5 * 60_000) history.clear()
         lastTalk = System.currentTimeMillis()
+        val myGen = ++gen
         busy = true
+        answerDone = false
         keepAwake(true)
         status.text = "“$text”"
         reply.text = "…"
         cue.visibility = View.INVISIBLE
-        mic.isEnabled = false
+        mic.text = "■"
+        val shown = StringBuilder()
         lifecycleScope.launch {
             try {
-                val a = withContext(Dispatchers.IO) { uplink.ask(text, history.toList()) }
+                val a = withContext(Dispatchers.IO) {
+                    uplink.askStream(text, history.toList()) { sentence ->
+                        runOnUiThread {
+                            if (myGen != gen) return@runOnUiThread
+                            if (shown.isEmpty()) buzz()
+                            shown.append(if (shown.isEmpty()) "" else " ").append(sentence)
+                            reply.text = shown
+                            enqueue(sentence)
+                        }
+                    }
+                }
+                if (myGen != gen) return@launch
                 history.add("user" to text); history.add("assistant" to a.text)
                 lastReply = a.text
                 reply.text = a.text
-                scroll.scrollTo(0, 0)
                 cue.visibility = if (a.joke) View.VISIBLE else View.INVISIBLE
-                status.text = a.actions.joinToString(" · ").take(80)
-                buzz()
-                if (prefs.speak) speak(a.text) else done()
+                status.text = (a.actions.joinToString(" · ").ifBlank { updateNote }).take(80)
+                if (shown.isEmpty()) buzz()
+                if (a.tail.isNotBlank()) enqueue(a.tail)
+                answerDone = true
+                val p = player
+                if (p == null || p.playbackState == Player.STATE_ENDED) finishAnswer()
             } catch (e: Exception) {
+                if (myGen != gen) return@launch
                 reply.text = "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
                 status.text = ""
-                done()
+                answerDone = true
+                stopVoice(); done()
             }
         }
     }
 
-    // His voice streams from GET /tts?text=…: playback starts with the first audio, not after the whole clip.
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun speak(text: String) {
-        stopVoice()
-        busy = true
-        mic.isEnabled = true
-        mic.text = "■"
-        keepAwake(true)
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
-        val http = DefaultHttpDataSource.Factory()
+    // ---------------- his voice ----------------
+
+    private fun ttsSource(text: String) = ProgressiveMediaSource.Factory(
+        DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(mapOf("X-Access-Code" to prefs.code))
             .setConnectTimeoutMs(10_000)
             .setReadTimeoutMs(30_000)
-        val uri = Uri.parse(prefs.uplink + "/tts").buildUpon().appendQueryParameter("text", text.take(1200)).build()
-        // Start playing after a quarter second of audio (the default waits for 2.5 s, meant for video).
-        val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_000, 20_000, 250, 500)
-            .build()
+    ).createMediaSource(MediaItem.fromUri(
+        Uri.parse(prefs.uplink + "/tts").buildUpon().appendQueryParameter("text", text.take(1200)).build()
+    ))
+
+    private fun newPlayer(): ExoPlayer {
+        // Start after a quarter second of audio (the default waits for 2.5 s, meant for video).
+        val load = DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 20_000, 250, 500).build()
         val p = ExoPlayer.Builder(this).setLoadControl(load).build()
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED && player === p) { stopVoice(); done() }
+                if (state == Player.STATE_ENDED && player === p && answerDone) finishAnswer()
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
                 status.text = "No voice: " + error.errorCodeName
-                stopVoice(); done()
+                stopVoice(); if (answerDone) done()
             }
         })
-        p.setMediaSource(ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(uri)))
         p.playWhenReady = true
-        p.prepare()
-        player = p
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
+        return p
+    }
+
+    /** Adds a sentence to his voice queue; it plays after whatever is already queued. */
+    private fun enqueue(text: String) {
+        if (!prefs.speak || text.isBlank()) return
+        val p = player ?: newPlayer().also { player = it }
+        val wasEnded = p.playbackState == Player.STATE_ENDED
+        p.addMediaSource(ttsSource(text))
+        when {
+            p.playbackState == Player.STATE_IDLE -> p.prepare()
+            wasEnded -> { p.seekToDefaultPosition(p.mediaItemCount - 1); p.play() }
+        }
+    }
+
+    private fun sayAll(text: String) {
+        val myGen = ++gen
+        busy = true; answerDone = true
+        mic.text = "■"; keepAwake(true)
+        stopVoice()
+        if (myGen == gen) enqueue(text)
+        if (player == null) done()
     }
 
     private fun stopVoice() {
@@ -254,8 +307,26 @@ class MainActivity : ComponentActivity() {
         player = null
         runCatching { p.stop() }
         p.release()
-        if (busy && mic.text == "■") done()
     }
+
+    /** TALK pressed while he's answering: stop talking and drop the rest of this answer. */
+    private fun stopAnswer() {
+        gen++
+        answerDone = true
+        stopVoice()
+        done()
+    }
+
+    private fun finishAnswer() {
+        stopVoice()
+        done()
+        // He asked something: listen for the answer without a tap.
+        if (prefs.followUp && lastReply.trim().endsWith("?")) {
+            lifecycleScope.launch { delay(250); if (!busy && !listening) listen() }
+        }
+    }
+
+    // ---------------- screen ----------------
 
     private fun done() {
         busy = false
@@ -268,8 +339,24 @@ class MainActivity : ComponentActivity() {
         busy = false
         mic.isEnabled = true
         mic.text = "TALK"
-        if (msg.isNotEmpty()) status.text = msg
+        if (msg.isNotEmpty()) status.text = if (updateNote.isNotEmpty() && msg == "Tap to talk.") updateNote else msg
         if (lastReply.isBlank()) reply.text = "TARS"
+    }
+
+    // Once a day: is there a newer build on GitHub? (It still installs with adb from the Mac.)
+    private fun checkForUpdate() {
+        val mine = runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt() }.getOrDefault(0)
+        if (prefs.latestBuild > mine) updateNote = "Update available: build ${prefs.latestBuild}"
+        if (System.currentTimeMillis() - prefs.updateCheckedAt < 12 * 3600_000L) return
+        lifecycleScope.launch {
+            val latest = withContext(Dispatchers.IO) { runCatching { uplink.latestBuild() }.getOrDefault(0) }
+            prefs.updateCheckedAt = System.currentTimeMillis()
+            if (latest > 0) prefs.latestBuild = latest
+            if (latest > mine) {
+                updateNote = "Update available: build $latest"
+                if (!busy && !listening) status.text = updateNote
+            }
+        }
     }
 
     private fun buzz() {
@@ -283,7 +370,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        stopVoice()
+        if (busy) stopAnswer()
         if (listening) { recognizer?.cancel(); stopListeningUi() }
     }
 

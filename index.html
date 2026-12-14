@@ -716,7 +716,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.17.9";
+const VERSION = "2.18.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1454,7 +1454,7 @@ function renderSettings() {
 }
 function setSetting(k, n, { announce = false } = {}) {
   n = Math.max(0, Math.min(100, Math.round(n)));
-  settings[k] = n; store.set("settings", settings); renderSettings();
+  settings[k] = n; store.set("settings", settings); renderSettings(); shared.pushPersona();
   if (announce) {
     const line = settingLine(k, n);
     addMsg("tars", "TARS", line);
@@ -1818,8 +1818,64 @@ async function freshContext() {
   if (feat.home && Date.now() - homeCache.at > 20000) jobs.push(refreshHome());
   if (Date.now() - weatherCache.at > 30 * 60000) jobs.push(refreshWeather());
   if (Date.now() - calCache.at > 10 * 60000) jobs.push(refreshCalendar());
+  jobs.push(shared.pull());
   if (jobs.length) await Promise.race([Promise.all(jobs), sleep(3500)]);
 }
+
+/* ---------------- shared with the watch (worker 2.11) ----------------
+   Humor/honesty/discretion live on the uplink so the phone and the watch use the same ones, and
+   recent turns from either device go to a shared log so a conversation can carry over. */
+const shared = {
+  seen: store.get("convoSeen", ""), personaAt: 0, pushT: 0, off: false,
+  pushPersona() {
+    clearTimeout(this.pushT);
+    this.pushT = setTimeout(() => {
+      if (!uplinkReady() || this.off) return;
+      api("/persona", { method: "POST", body: JSON.stringify({ humor: settings.humor, honesty: settings.honesty, discretion: settings.discretion }) }).catch(() => {});
+    }, 800);
+  },
+  async pull() {
+    if (!uplinkReady() || this.off) return;
+    try {
+      const jobs = [api("/convo" + (this.seen ? "?since=" + encodeURIComponent(this.seen) : "")).then((r) => r.ok ? r.json() : null)];
+      const wantPersona = Date.now() - this.personaAt > 60000;
+      if (wantPersona) jobs.push(api("/persona").then((r) => r.ok ? r.json() : null));
+      const [c, p] = await Promise.all(jobs);
+      if (!c) { this.off = true; return; }          // an older uplink without the shared log
+      if (wantPersona) {
+        this.personaAt = Date.now();
+        const per = p && p.persona;
+        if (per) {
+          let changed = false;
+          for (const k of SETTING_KEYS) if (Number.isFinite(per[k]) && settings[k] !== per[k]) { settings[k] = per[k]; changed = true; }
+          if (changed) { store.set("settings", settings); renderSettings(); }
+        } else this.pushPersona();                   // first time: the phone's values become the shared ones
+      }
+      const turns = (c.turns || []);
+      if (!turns.length) return;
+      this.seen = turns[turns.length - 1].at; store.set("convoSeen", this.seen);
+      // Turns from the watch (or another device) join this conversation and the log.
+      const fresh = turns.filter((t) => t.device !== "phone" && Date.now() - Date.parse(t.at) < 15 * 60000);
+      for (const t of fresh) {
+        if (t.role === "user") {
+          if (history.length && history[history.length - 1].role === "user") history.pop();
+          history.push({ role: "user", content: [{ type: "text", text: "[On the watch] " + t.text }] });
+          addMsg("me", "MAT ⌚", t.text);
+        } else {
+          if (!history.length || history[history.length - 1].role !== "user") continue;
+          history.push({ role: "assistant", content: t.text });
+          addMsg("tars", "TARS ⌚", t.text);
+        }
+      }
+      if (history.length && history[history.length - 1].role === "user") history.pop();   // never two user turns in a row
+    } catch {}
+  },
+  record(userText, reply) {
+    if (!uplinkReady() || this.off || !reply) return;
+    api("/convo", { method: "POST", body: JSON.stringify({ device: "phone", turns: [userText ? { role: "user", text: userText } : null, { role: "assistant", text: reply }].filter(Boolean) }) })
+      .catch(() => {});   // the next pull moves "seen" past these (by the uplink's clock, not the phone's)
+  },
+};
 
 /* ---------------- the TARS prompt ----------------
    Split for prompt caching: the instructions below never change from turn to turn, so Anthropic
@@ -2283,6 +2339,7 @@ async function ask(userText, opts = {}) {
     const shown = hideTags(full).trim();
     bodyEl.textContent = (shown || (mailReq ? "[checking your email]" : "…")) + (searches ? `  [searched the web${searches > 1 ? " ×" + searches : ""}]` : "");
     history.push({ role: "assistant", content: full.trim() || "…" });
+    if (!mailReq) shared.record(fromMail ? "" : userText, shown);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
     if (mailReq && feat.gmail && (opts.depth || 0) < 3) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }

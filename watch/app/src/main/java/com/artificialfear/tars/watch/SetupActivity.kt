@@ -21,6 +21,10 @@ class SetupActivity : ComponentActivity() {
         val code = findViewById<EditText>(R.id.code)
         val speak = findViewById<CheckBox>(R.id.speak)
         val msg = findViewById<TextView>(R.id.msg)
+        val listenOnOpen = findViewById<CheckBox>(R.id.listenOnOpen)
+        val followUp = findViewById<CheckBox>(R.id.followUp)
+        listenOnOpen.isChecked = prefs.listenOnOpen
+        followUp.isChecked = prefs.followUp
         url.setText(prefs.uplink)
         code.setText(prefs.code)
         speak.isChecked = prefs.speak
@@ -29,6 +33,8 @@ class SetupActivity : ComponentActivity() {
             prefs.uplink = url.text.toString().ifBlank { DEFAULT_UPLINK }
             prefs.code = code.text.toString()
             prefs.speak = speak.isChecked
+            prefs.listenOnOpen = listenOnOpen.isChecked
+            prefs.followUp = followUp.isChecked
             msg.text = "Checking…"
             lifecycleScope.launch {
                 try {

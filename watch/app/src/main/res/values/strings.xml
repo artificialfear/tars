@@ -3,4 +3,6 @@
     <string name="app_name">TARS</string>
     <string name="complication_name">Talk to TARS</string>
     <string name="tile_description">One tap to talk to TARS</string>
+    <string name="scenes_tile_name">TARS Scenes</string>
+    <string name="scenes_tile_description">Showtime, Intermission, Stand Down and Rip and Tear</string>
 </resources>

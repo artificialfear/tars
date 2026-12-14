@@ -60,6 +60,16 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.includes("api.anthropic.com")) {
     const body = JSON.parse(opts.body);
     if (globalThis.searchRefuse && body.tools) return new Response(JSON.stringify({ error: { message: "web search is not enabled for this organization" } }), { status: 400 });
+    if (body.stream && globalThis.askStream && globalThis.askStream.length) {
+      globalThis.askSent.push(body);
+      const pieces = globalThis.askStream.shift();
+      return new Response(sse([
+        { type: "message_start", message: { usage: { input_tokens: 1000, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        ...pieces.map((t) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } })),
+        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 30 } },
+        { type: "message_stop" }]), { headers: { "Content-Type": "text/event-stream" } });
+    }
     if (!body.stream && globalThis.askReplies && globalThis.askReplies.length) { globalThis.askSent.push(body); return new Response(JSON.stringify({ content: [{ type: "text", text: globalThis.askReplies.shift() }], usage: { input_tokens: 1200, output_tokens: 30 } })); }
     if (!body.stream) return new Response(JSON.stringify({ content: [{ type: "text", text: "Good morning. Rain later; bring the umbrella. Dentist at three." }], usage: { input_tokens: 900, output_tokens: 40 } }));
     return new Response(sse([
@@ -409,6 +419,56 @@ env.HA_TOKEN = "tok";
 
   r = await call("/ask", { text: "" }); check(r.status === 502 || /Nothing/.test(r.j.error || ""), "ask: empty question refused");
   globalThis.askReplies = [];
+}
+// shared persona, shared conversation, streaming /ask, scene + song
+{
+  r = await call("/persona", { humor: 30, honesty: 101, discretion: "x" });
+  check(r.j.persona.humor === 30 && r.j.persona.honesty === 100 && r.j.persona.discretion === undefined, "persona saved and clamped");
+  store.delete("convo");
+  globalThis.askReplies = ["Copy that, Mat."];
+  r = await call("/ask", { text: "hello from the watch" });
+  let sent = globalThis.askSent.pop(); let last = sent.messages[sent.messages.length - 1].content;
+  check(/humor 30%/.test(last), "ask uses the shared persona");
+  r = await call("/convo");
+  check(r.j.turns.length === 2 && r.j.turns[0].device === "watch" && r.j.turns[1].text === "Copy that, Mat.", "ask adds both turns to the shared log");
+  const since = r.j.turns[1].at;
+  await call("/convo", { device: "phone", turns: [{ role: "user", text: "what about tomorrow" }, { role: "assistant", text: "Rain." }] });
+  r = await call("/convo?since=" + encodeURIComponent(since));
+  check(r.j.turns.length === 2 && r.j.turns[0].device === "phone", "convo since: only newer turns");
+  globalThis.askReplies = ["Still raining."];
+  r = await call("/ask", { text: "and friday?" });
+  sent = globalThis.askSent.pop();
+  check(sent.messages.length === 5 && sent.messages[0].content === "hello from the watch" && sent.messages[3].content === "Rain.", "ask continues the shared conversation (watch and phone turns)");
+
+  // streaming: sentences as he writes, the last one right away, confirmations in the tail
+  globalThis.askStream = [["<cue/>Back deck", " is lit. Anything", " else?", ` <event title="Dentist" start="${d(3)}T15:00"/>`]];
+  const sres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "deck light", stream: true }) }), env, ctx);
+  const lines = (await sres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  const sentences = lines.filter((l) => l.type === "sentence").map((l) => l.text);
+  const done = lines.find((l) => l.type === "done");
+  check(sres.headers.get("Content-Type") === "application/x-ndjson" && JSON.stringify(sentences) === '["Back deck is lit.","Anything else?"]', "stream: sentences emitted, tags removed");
+  check(done && /^Dentist, \w+ at 3 PM\. It's on the calendar\.$/.test(done.tail) && done.joke === true && /Back deck is lit\. Anything else\? Dentist/.test(done.text), "stream: done carries the full text and the unsaid tail");
+  // a reply that's an email lookup says nothing until the answer
+  gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+  globalThis.askStream = [['<mail q="from:amazon"/>']]; globalThis.askReplies = ["It ships Friday."];
+  const raw2 = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "amazon?", stream: true }) }), env, ctx);
+  const l2 = (await raw2.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  check(!l2.some((l) => l.type === "sentence") && l2.find((l) => l.type === "done").tail === "It ships Friday.", "stream: email lookup muted, answer in the tail");
+  gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+  const brain = await import("../worker/lib/brain.js");
+  const said = []; const sn = new brain.Sentencer((t) => said.push(t));
+  for (const p of ["Call Dr.", " Patel at", " three. Done."]) sn.push(p); sn.flush(true);
+  check(JSON.stringify(said) === '["Call Dr. Patel at three.","Done."]', "sentencer: Dr. isn't a sentence end");
+
+  // scene with its song (Scenes tile): routine with a song is cast when the TV is on
+  await raw("/media?for=script.rip_and_tear", { method: "POST", headers: { "Content-Type": "audio/mpeg", "X-File-Name": "Doom.mp3" }, body: new Uint8Array([1, 2, 3, 4]) });
+  streamerState = "idle"; haCalls.length = 0;
+  haExtraScenes = [{ id: "script.rip_and_tear", name: "Rip and Tear", at: null }];
+  r = await call("/home", { scene: "script.rip_and_tear", song: true });
+  check(haCalls.some((c) => c.url.endsWith("/script/turn_on")) && haCalls.some((c) => c.url.endsWith("/play_media")) && r.j.cast && r.j.cast.ok, "scene + song: routine runs and its song goes to the TV");
+  haExtraScenes = []; streamerState = "off";
+  await raw("/media?for=script.rip_and_tear&delete=1", { method: "POST" });
+  store.delete("convo"); store.delete("persona");
 }
 // GET /tts streams with TARS's default voice
 {
