@@ -710,6 +710,13 @@
     <div class="row"><button class="btn" id="briefNow">PLAY A BRIEFING NOW</button><span class="progress" id="briefOut"></span></div>
     <hr>
     <div class="field">
+      <label>RESPONSE SPEED</label>
+      <div class="note">How long TARS takes to answer, timed on every turn by the phone and the watch (last 100 turns). "Typical" is the middle turn; "slow" is the slowest one in ten.</div>
+    </div>
+    <div class="row"><button class="btn" id="perfShow">SHOW TIMES</button><button class="btn" id="perfClear">START OVER</button><span class="progress" id="perfOut"></span></div>
+    <pre class="logs" id="perfText" hidden></pre>
+    <hr>
+    <div class="field">
       <label>MEMORY</label>
       <div class="note">Things TARS keeps about you, shared by all your devices. Say "remember that…" or "forget…", or remove notes here.</div>
       <label class="check"><input type="checkbox" id="cfgAutoMem"> Let TARS save useful things he learns about you on his own (shows "Saved to memory" in the log)</label>
@@ -731,7 +738,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.19.3";
+const VERSION = "2.20.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1233,6 +1240,7 @@ async function playNext() {
   currentSrc = src;
   src.onended = () => { if (currentSrc === src) currentSrc = null; playNext(); };
   src.start();
+  if (!item.filler) perf.audio(performance.now());
   clipEndsAt = ctx.currentTime + audio.duration;
 }
 // Fish returns each clip at its own volume. Measure the speech part of the clip (ignoring
@@ -1326,6 +1334,7 @@ class LiveTake {
     src.onended = () => { this.sources = this.sources.filter((x) => x !== src); this.settle(); };
     if (!this.gotAudio) {
       this.gotAudio = true; clearTimeout(this.watch);
+      perf.audio(performance.now() + Math.max(0, (at - ctx.currentTime) * 1000));
       setTimeout(() => { if (this.gen === speechGen && !this.failed) setMode("speaking", ""); }, Math.max(0, (at - ctx.currentTime) * 1000));
     }
   }
@@ -2299,6 +2308,30 @@ function cleanHistory(h) {
     ? { ...m, content: m.content.filter((p) => p && (p.type !== "text" || (typeof p.text === "string" && p.text.length))) }
     : m).filter((m) => typeof m.content === "string" ? m.content.length : m.content.length);
 }
+/* ---------------- response-speed trace (2.20) ----------------
+   One per turn: ms from when Mat stopped talking to each step, posted to the uplink's /perf when his
+   voice starts (or when the reply ends, if the voice is off). A band or email lookup keeps the same trace. */
+let recSpeechEndAt = 0;
+const perf = {
+  t: null, typed: false,
+  begin() {
+    if (this.typed) { this.t = null; return; }       // typed turns aren't timed (nothing was said)
+    const now = performance.now();
+    const fresh = (x) => x > 0 && now - x < 15000;
+    const base = fresh(recSpeechEndAt) ? recSpeechEndAt : fresh(recEndedAt) ? recEndedAt : now;
+    this.t = { base, m: {}, server: {}, kind: "plain", sent: false };
+    if (fresh(recEndedAt)) this.mark("heard", recEndedAt);
+    recSpeechEndAt = 0;
+  },
+  mark(k, at = performance.now()) { const t = this.t; if (t && t.m[k] === undefined && at >= t.base) t.m[k] = Math.round(at - t.base); },
+  kind(k) { if (this.t && (this.t.kind === "plain" || k === "lookup" || k === "search")) this.t.kind = k; },
+  send(voice = true) {
+    const t = this.t; if (!t || t.sent) return; t.sent = true;
+    api("/perf", { method: "POST", body: JSON.stringify({ device: "phone", kind: t.kind, m: t.m, server: t.server, voice }) }).catch(() => {});
+  },
+  audio(at) { if (!this.t || this.t.sent) return; this.mark("audio", at); this.send(); },
+};
+
 async function ask(userText, opts = {}) {
   const fromMail = !!opts.mailData && !opts.band;
   let mailReq = null, blocked = 0;
@@ -2307,6 +2340,7 @@ async function ask(userText, opts = {}) {
   // so send the full status again.
   if (history.length > 22) { history = history.slice(-22); while (history.length && history[0].role !== "user") history.shift(); lastSent = {}; }
   setMode("thinking", "");
+  if (!opts.mailData) perf.begin(); else perf.kind("lookup");
   await freshContext();
   history.push({ role: "user", content: opts.mailData ? [{ type: "text", text: opts.mailData }]
     : [{ type: "text", text: liveContext() }, { type: "text", text: userText }] });
@@ -2325,6 +2359,7 @@ async function ask(userText, opts = {}) {
   }, 1800) : null;
 
   const applyTags = () => {
+    if (/<(lights|scene|undo|timer|routine|event|reminder|change|cancel)\b/i.test(pending)) perf.kind("action");
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
@@ -2376,6 +2411,7 @@ async function ask(userText, opts = {}) {
     });
   }
   const say = (t) => {
+    perf.mark("sentence");
     if (songQuiet) { if (spokeAny || songWordSaid) return; songWordSaid = true; t = songWord; }
     if (take) { take.text(t); spokeAny = true; return; }
     if (!spokeAny) { speak(t); spokeAny = true; return; }
@@ -2412,10 +2448,13 @@ async function ask(userText, opts = {}) {
   const armStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; if (chatAbort) chatAbort.abort(); }, 45000); };
   armStall();
   try {
+    perf.mark("sent");
     const r = await api("/chat", {
       method: "POST", signal: chatAbort.signal,
       body: JSON.stringify({ system: uplinkCaching ? systemPrompt() : systemPrompt()[0].text, messages: cleanHistory(history), max_tokens: 1024, search: cfg.search }),
     });
+    const claudeMs = Number(r.headers.get("X-Claude-Ms"));
+    if (perf.t && Number.isFinite(claudeMs) && claudeMs > 0 && perf.t.server.claude === undefined) perf.t.server.claude = claudeMs;
     if (r.headers.get("X-Search") === "unavailable" && !searchWarned) {
       searchWarned = true;
       logSys("Web search isn't turned on for your Anthropic organization yet. TARS answered without it. Turn it on in the Claude Console, then try again.");
@@ -2446,14 +2485,14 @@ async function ask(userText, opts = {}) {
           continue;
         }
         if (ev.type === "content_block_start" && ev.content_block) {
-          if (ev.content_block.type === "server_tool_use") { $("status").textContent = "SEARCHING"; searches++; }
+          if (ev.content_block.type === "server_tool_use") { $("status").textContent = "SEARCHING"; searches++; perf.kind("search"); }
           if (ev.content_block.type === "text") newBlock = true;
           continue;
         }
         if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
           let piece = ev.delta.text;
           if (newBlock) { newBlock = false; if (/[.!?]$/.test(full) && piece && !/^\s/.test(piece)) piece = " " + piece; }
-          full += piece; pending += piece;
+          full += piece; pending += piece; perf.mark("token");
           bodyEl.textContent = hideTags(full).trimStart();
           flushSentences(false);
         } else if (ev.type === "error") {
@@ -2469,6 +2508,7 @@ async function ask(userText, opts = {}) {
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
     if (mailReq && (mailReq.band ? feat.band : feat.gmail) && (opts.depth || 0) < 3) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
+    if (!cfg.voiceOn || (!spokeAny && !take)) perf.send(false);
     if (mailReq) logSys(mailReq.band ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
@@ -2531,7 +2571,7 @@ function startListening(opts = {}) {
   if (wake.r || wake.closing) { const released = wake.pause(); setMode("listening", "…"); released.then(() => startListening(opts)); return; }
   wake.pause();
   if (!opts.convo) convo.start();      // a fresh tap or wake word starts a conversation
-  recText = ""; recCancelled = false;
+  recText = ""; recCancelled = false; recSpeechEndAt = 0;
   rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   rec.onresult = (e) => {
     let finalT = "", interim = "";
@@ -2539,6 +2579,7 @@ function startListening(opts = {}) {
     recText = (finalT || interim).trim();
     $("sub").textContent = recText || " ";
   };
+  rec.onspeechend = () => { recSpeechEndAt = performance.now(); };
   rec.onerror = (e) => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") logSys("Microphone blocked. Allow mic access for this site in your browser settings.");
     else if (e.error !== "no-speech" && e.error !== "aborted") logSys("Mic error: " + e.error);
@@ -2753,7 +2794,7 @@ $("typeForm").addEventListener("submit", (e) => {
   const v = $("typeInput").value; $("typeInput").value = "";
   convo.end();
   if (isBusy()) stopSpeaking();
-  handleUtterance(v);
+  perf.typed = true; try { handleUtterance(v); } finally { perf.typed = false; }
 });
 
 /* ---------------- settings dialog ---------------- */
@@ -2917,6 +2958,17 @@ function saveSchedule() {
   }, 500);
 }
 ["briefTime", "briefDays", "eveOn", "eveTime", "leaveOn", "leaveBuf", "welcomeOn", "mailOn", "mailQ"].forEach((id) => $(id).addEventListener("change", saveSchedule));
+$("perfShow").onclick = async () => {
+  $("perfOut").textContent = "Loading…";
+  try {
+    const r = await api("/perf"); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    $("perfOut").textContent = ""; $("perfText").hidden = false; $("perfText").textContent = j.text;
+  } catch (e) { $("perfOut").textContent = "Failed: " + e.message; }
+};
+$("perfClear").onclick = async () => {
+  try { await api("/perf?clear=1"); $("perfOut").textContent = "Cleared."; $("perfText").hidden = true; }
+  catch (e) { $("perfOut").textContent = "Failed: " + e.message; }
+};
 $("briefNow").onclick = async () => {
   initAudio(); $("briefOut").textContent = "Writing a briefing…";
   try {

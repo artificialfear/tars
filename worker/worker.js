@@ -50,9 +50,10 @@ import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
+import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.13.2";
+const VERSION = "2.14.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -83,7 +84,7 @@ export default {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-Access-Code, X-File-Name",
       "Access-Control-Max-Age": "86400",
-      "Access-Control-Expose-Headers": "X-Search",
+      "Access-Control-Expose-Headers": "X-Search, X-Claude-Ms",
       "Vary": "Origin",
     };
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -231,6 +232,19 @@ export default {
           return json({ ok: true, items });
         }
 
+        // Response-speed traces: each device posts one per turn; GET gives the summary.
+        case "/perf": {
+          if (!env.KV) return json({ error: "No KV." }, 501);
+          if (request.method === "POST") {
+            const r = addTrace(await kvGet(env, "perf", []), body);
+            if (r.added) ctx.waitUntil(env.KV.put("perf", JSON.stringify(r.list)).catch(() => {}));
+            return json({ ok: r.added });
+          }
+          if (url.searchParams.get("clear") === "1") { await env.KV.delete("perf"); return json({ ok: true, cleared: true }); }
+          const list = await kvGet(env, "perf", []);
+          const sum = summarize(list);
+          return json({ ok: true, turns: list.length, summary: sum, text: summaryText(sum), ...(url.searchParams.get("raw") === "1" ? { items: list } : {}) });
+        }
         case "/log":
           log(String(body.kind || "client").slice(0, 40), String(body.detail || "").slice(0, 1000));
           return json({ ok: true });
@@ -483,6 +497,7 @@ async function chat(body, env, ctx, cors, json, log) {
       user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: "America/New_York" },
     }];
   }
+  const T0 = Date.now();
   let upstream = await callClaude(env, payload);
   if (!upstream.ok && upstream.status === 400) {
     const detail = await upstream.clone().text();
@@ -509,7 +524,7 @@ async function chat(body, env, ctx, cors, json, log) {
   }
   const [toPage, toMeter] = upstream.body.tee();
   ctx.waitUntil(meterStream(toMeter, env, wantSearch && searchState === "on").catch((e) => writeLog(env, "usage", e.message)));
-  return new Response(toPage, { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState } });
+  return new Response(toPage, { headers: { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Search": searchState, "X-Claude-Ms": String(Date.now() - T0) } });
 }
 
 function callClaude(env, payload) {
@@ -869,6 +884,8 @@ async function appendConvo(env, turns, device) {
 }
 
 async function askTars(body, env, origin, log, emit) {
+  const T0 = Date.now(), timing = {};
+  const mark = (k) => { if (timing[k] === undefined) timing[k] = Date.now() - T0; };
   const userText = String(body.text || "").trim().slice(0, 1000);
   if (!userText) throw new Error("Nothing was said.");
   const tz = tzOf(env);
@@ -891,6 +908,7 @@ async function askTars(body, env, origin, log, emit) {
     homeOn ? whereIsMat(env).catch(() => null) : null,
     bandReady(env).catch(() => false),
   ]);
+  mark("context");
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
@@ -947,7 +965,7 @@ async function askTars(body, env, origin, log, emit) {
         else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
           let piece = ev.delta.text;
           if (newBlock) { newBlock = false; if (/[.!?]$/.test(text) && piece && !/^\s/.test(piece)) piece = " " + piece; }
-          text += piece; onText(piece);
+          text += piece; mark("token"); onText(piece);
         } else if (ev.type === "error") throw new Error((ev.error && ev.error.message) || "Stream error");
       }
     }
@@ -955,8 +973,10 @@ async function askTars(body, env, origin, log, emit) {
   };
 
   // Email lookups take a round trip each (at most three); while answering from email, no actions run.
-  const sentencer = emit ? new brain.Sentencer((t) => emit({ type: "sentence", text: t })) : null;
+  const sentencer = emit ? new brain.Sentencer((t) => { mark("sentence"); emit({ type: "sentence", text: t }); }) : null;
   let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
+  mark("claude");
+  const lookupFrom = Date.now();
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
   for (let depth = 0; depth < 3; depth++) {
@@ -988,9 +1008,11 @@ async function askTars(body, env, origin, log, emit) {
     fromMail = true;
     reply = await run();
   }
+  if (fromMail || looked) timing.lookup = Date.now() - lookupFrom;
   if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
 
   // Carry out the tags.
+  const actionsFrom = Date.now();
   const actions = [], extra = [];
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
@@ -1083,13 +1105,16 @@ async function askTars(body, env, origin, log, emit) {
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }
+  if (actions.length) timing.actions = Date.now() - actionsFrom;
   const text = [brain.spokenText(reply), ...extra].filter(Boolean).join(" ");
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;
   // After a lookup (band or email) the answer is a second reply that was never streamed: all of it is still to say.
   if (sentencer) tail = fromMail || looked || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
   await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
-  return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}) };
+  timing.total = Date.now() - T0;
+  const kind = fromMail || looked ? "lookup" : usage.searches ? "search" : actions.length ? "action" : "plain";
+  return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}), timing, kind };
 }
 
 async function makeBriefing(env, kind, persona) {
