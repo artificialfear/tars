@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The countdown pill: dark with a thin amber edge, like the TALK slab's colour. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FF1A1408" />
+    <stroke android:width="1dp" android:color="#FFE8A33D" />
+    <corners android:radius="11dp" />
+</shape>

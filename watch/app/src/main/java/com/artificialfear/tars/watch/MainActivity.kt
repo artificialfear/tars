@@ -52,6 +52,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var mic: TextView
     private lateinit var cue: View
+    private lateinit var timerPill: TextView
+    private var ticker: kotlinx.coroutines.Job? = null
+    private var upAt = 0L                 // when a timer last hit zero on screen ("TIME'S UP" for a few seconds)
 
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
@@ -101,6 +104,9 @@ class MainActivity : ComponentActivity() {
         scroll = findViewById(R.id.scroll)
         mic = findViewById(R.id.mic)
         cue = findViewById(R.id.cue)
+        timerPill = findViewById(R.id.timer)
+        timerPill.setOnClickListener { status.text = "Long-press the timer to cancel it." }
+        timerPill.setOnLongClickListener { cancelShownTimer(); true }
 
         mic.setOnClickListener {
             when {
@@ -261,6 +267,7 @@ class MainActivity : ComponentActivity() {
                 if (a.standDown) SongService.stop(this@MainActivity)
                 for (t in a.timers) Timers.set(this@MainActivity, t)
                 for (id in a.timerCancel) Timers.cancel(this@MainActivity, id)
+                if (a.timers.isNotEmpty() || a.timerCancel.isNotEmpty()) tick()
                 if (a.timers.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -415,6 +422,69 @@ class MainActivity : ComponentActivity() {
     private fun keepAwake(on: Boolean) {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ---------------- timer countdown ----------------
+
+    override fun onResume() {
+        super.onResume()
+        ticker?.cancel()
+        ticker = lifecycleScope.launch { while (true) { tick(); delay(1000) } }
+        // Pick up timers set on the phone too (and drop ones cancelled there).
+        if (prefs.ready) lifecycleScope.launch {
+            val remote = withContext(Dispatchers.IO) { runCatching { uplink.timers() }.getOrNull() } ?: return@launch
+            // The uplink hands a watch timer's copy off in its last minute: keep those from the local list.
+            val now = System.currentTimeMillis()
+            Timers.save(this@MainActivity, remote + Timers.active(this@MainActivity).filter { it.at > now && it.at - now < 90_000 })
+            tick()
+        }
+    }
+
+    override fun onPause() {
+        ticker?.cancel(); ticker = null
+        super.onPause()
+    }
+
+    private fun clock(ms: Long): String {
+        val s = (ms + 999) / 1000
+        val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+
+    private fun tick() {
+        val now = System.currentTimeMillis()
+        val list = Timers.active(this)
+        val running = list.filter { it.at > now }
+        val shown = running.firstOrNull()
+        val text = when {
+            shown != null -> "⏱ " + (if (shown.label.isNotBlank()) shown.label.uppercase().take(10) + " " else "") +
+                clock(shown.at - now) + (if (running.size > 1) " +" + (running.size - 1) else "")
+            list.any { it.at <= now } -> { if (upAt == 0L) upAt = now; "⏱ TIME'S UP" }
+            else -> null
+        }
+        if (shown != null) upAt = 0L
+        if (text == null || (upAt > 0 && now - upAt > 8000)) {
+            if (upAt > 0 && now - upAt > 8000) { Timers.save(this, running); upAt = 0L }
+            if (timerPill.visibility != View.GONE) { timerPill.visibility = View.GONE; setReplyBottom(62) }
+            return
+        }
+        timerPill.text = text
+        if (timerPill.visibility != View.VISIBLE) { timerPill.visibility = View.VISIBLE; setReplyBottom(86) }
+    }
+
+    private fun setReplyBottom(dp: Int) {
+        val lp = scroll.layoutParams as android.widget.FrameLayout.LayoutParams
+        lp.bottomMargin = (dp * resources.displayMetrics.density).toInt()
+        scroll.layoutParams = lp
+    }
+
+    private fun cancelShownTimer() {
+        val t = Timers.active(this).firstOrNull { it.at > System.currentTimeMillis() } ?: return
+        Timers.cancel(this, t.id)
+        buzz()
+        status.text = (if (t.label.isNotBlank()) t.label.replaceFirstChar { it.uppercase() } + " timer" else "Timer") + " cancelled."
+        tick()
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.cancelTimer(t.id) } }
     }
 
     override fun onStop() {

@@ -52,7 +52,7 @@ import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat,
 import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.13.0";
+const VERSION = "2.13.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -305,7 +305,7 @@ export default {
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
             bandReady(env).catch(() => false),
           ]);
-          return json({ ok: true, timers: alarmsText(alarms, tz), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band });
+          return json({ ok: true, timers: alarmsText(alarms, tz), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band });
         }
         case "/band": {
           try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
@@ -956,7 +956,7 @@ async function askTars(body, env, origin, log, emit) {
 
   // Email lookups take a round trip each (at most three); while answering from email, no actions run.
   const sentencer = emit ? new brain.Sentencer((t) => emit({ type: "sentence", text: t })) : null;
-  let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false;
+  let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
   for (let depth = 0; depth < 3; depth++) {
@@ -967,6 +967,7 @@ async function askTars(body, env, origin, log, emit) {
       try { data = "[Raven Band data from Mat's sheets, read just now. Answer briefly from it.]\n" + await bandLookup(env, t); }
       catch (e) { data = "[Band lookup failed: " + e.message + "]"; log("band", e.message); }
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
+      looked = true;
       reply = await run();
       continue;
     }
@@ -1085,7 +1086,8 @@ async function askTars(body, env, origin, log, emit) {
   const text = [brain.spokenText(reply), ...extra].filter(Boolean).join(" ");
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;
-  if (sentencer) tail = fromMail || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
+  // After a lookup (band or email) the answer is a second reply that was never streamed: all of it is still to say.
+  if (sentencer) tail = fromMail || looked || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
   await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
   return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}) };
 }

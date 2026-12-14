@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.19.2 / Worker 2.13.1 / Watch build 13 (Dec 13, 2026)
+- **Timer countdown.** Watch: an amber pill above TALK ("⏱ PASTA 4:32", "+1" if more are running); long-press it to cancel; it also shows timers set on the phone. Phone: a pill per timer above TALK with ✕ to cancel. Both flash TIME'S UP for a few seconds when one ends.
+- Fixed: on the watch, when TARS said something before looking up band data ("I'll pull it now"), his actual answer was shown but not spoken. Anything after a lookup is now always spoken, and he's told not to announce lookups.
+
 ## 2.19.1 (Dec 13, 2026)
 - Fixed: a band question on the phone ("first chair trumpet in 7th grade") failed with "Claude error 400", and every reply after it did too. The band data turn added an empty part to the conversation; it's now sent as one text part, and empty parts are dropped before anything goes to the uplink.
 

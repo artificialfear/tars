@@ -269,3 +269,8 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Google: scope now includes spreadsheets.readonly; Mat must reconnect (/google/connect) and paste the new GOOGLE_REFRESH_TOKEN, and enable the Google Sheets API in the Cloud project. Until then feat.band is false and TARS says the band sheets aren't connected.
 - Interrupt by talking: phone `barge` (getUserMedia with echo cancelling, 600 ms echo calibration, 4 × 60 ms above 2.5× → stop + listen), watch Barge.kt (VOICE_COMMUNICATION + AEC, 12 × 20 ms). Both off by default (beta).
 - Watch: Timers.kt (USE_EXACT_ALARM, TimerReceiver rings: 6 s buzz + alarm-sound notification; POST_NOTIFICATIONS asked when the first timer is set), listen window after every answer (5 s, quiet close, never the popup), random greeting on open.
+
+## Timer countdown (app 2.19.2, worker 2.13.1, watch build 13)
+- Watch: Prefs.timersJson [{id, at, label}] kept by Timers.set/cancel/receiver; MainActivity ticks every second while resumed (pill R.id.timer, reply bottom margin 62→86 dp while shown); onResume merges GET /alarms timers (phone ones too) with local ones in their last 90 s (the cron hands those off). Long-press cancels locally + POST /alarms {cancel: id}.
+- Phone: phoneTimers (pills in #timerRow, ✕ → POST /alarms cancel); fed by /context timerItems (power-on, page visible again, each ask) and timerTag responses.
+- askTars: `looked` flag: after a band/mail lookup the tail is the whole final answer (a pre-lookup sentence used to swallow it).

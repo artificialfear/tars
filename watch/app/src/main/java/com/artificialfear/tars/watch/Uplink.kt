@@ -49,6 +49,10 @@ class Prefs(context: Context) {
     var scenesAt: Long
         get() = p.getLong("scenesAt", 0)
         set(v) = p.edit().putLong("scenesAt", v).apply()
+    /** Timers running (set here or on the phone), as JSON [{id, at, label}], for the countdown. */
+    var timersJson: String
+        get() = p.getString("timers", "[]") ?: "[]"
+        set(v) = p.edit().putString("timers", v).apply()
     val ready get() = uplink.startsWith("https://") && code.isNotBlank()
 }
 
@@ -186,6 +190,27 @@ class Uplink(private val prefs: Prefs) {
             if (c.responseCode != 200) throw errorOf(c)
             return Song.of(JSONObject(c.inputStream.bufferedReader().readText()).optJSONObject("local"))
         } finally { c.disconnect() }
+    }
+
+    /** Every timer the uplink is running (phone and watch), soonest first. */
+    fun timers(): List<WatchTimer> {
+        val c = URL(prefs.uplink + "/alarms").openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000; c.readTimeout = 10_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            val a = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("items") ?: JSONArray()
+            val now = System.currentTimeMillis()
+            return (0 until a.length()).map { a.getJSONObject(it) }
+                .filter { it.optString("kind") == "timer" && it.optLong("at") > now }
+                .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("text")) }
+                .sortedBy { it.at }
+        } finally { c.disconnect() }
+    }
+
+    fun cancelTimer(id: String) {
+        val c = post("/alarms", JSONObject().put("cancel", id), 10_000)
+        try { if (c.responseCode != 200) throw errorOf(c) } finally { c.disconnect() }
     }
 
     /** The newest build on the watch-latest release (0 if unknown). */
