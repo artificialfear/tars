@@ -1,0 +1,64 @@
+# Builds the Galaxy Watch app (watch/) and publishes the APK on the "watch-latest" release.
+# Signing: if the repo has secrets WATCH_KEYSTORE_B64 (base64 of a .jks with key alias "tars") and
+# WATCH_KEYSTORE_PASS, every build uses that key so updates install over the old app. Without them the
+# debug key is used and an update needs an uninstall first.
+name: Watch app
+
+on:
+  push:
+    branches: [main]
+    paths: ["watch/**", ".github/workflows/watch.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Signing key (if the secrets are set)
+        env:
+          KS_B64: ${{ secrets.WATCH_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/tars-watch.jks"
+            echo "TARS_KEYSTORE=$RUNNER_TEMP/tars-watch.jks" >> "$GITHUB_ENV"
+            echo "Signing with the TARS key."
+          else
+            echo "No signing secrets: using the debug key."
+          fi
+
+      - name: Build
+        env:
+          TARS_KEYSTORE_PASS: ${{ secrets.WATCH_KEYSTORE_PASS }}
+        run: gradle -p watch --no-daemon assembleRelease
+
+      - name: Name the APK
+        run: cp watch/app/build/outputs/apk/release/app-release.apk tars-watch.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tars-watch
+          path: tars-watch.apk
+
+      - name: Publish on the watch-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete watch-latest --yes --cleanup-tag || true
+          gh release create watch-latest tars-watch.apk \
+            --title "TARS for Galaxy Watch (build ${{ github.run_number }})" \
+            --notes "Built from ${{ github.sha }}. Install steps: watch/README.md" \
+            --prerelease

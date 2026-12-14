@@ -1,0 +1,46 @@
+package com.artificialfear.tars.watch
+
+import android.os.Bundle
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Uplink address, access code, and whether replies are spoken. The SAVE button checks the code first. */
+class SetupActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_setup)
+        val prefs = Prefs(this)
+        val url = findViewById<EditText>(R.id.uplink)
+        val code = findViewById<EditText>(R.id.code)
+        val speak = findViewById<CheckBox>(R.id.speak)
+        val msg = findViewById<TextView>(R.id.msg)
+        url.setText(prefs.uplink)
+        code.setText(prefs.code)
+        speak.isChecked = prefs.speak
+        findViewById<Button>(R.id.save).setOnClickListener {
+            val oldUrl = prefs.uplink; val oldCode = prefs.code
+            prefs.uplink = url.text.toString().ifBlank { DEFAULT_UPLINK }
+            prefs.code = code.text.toString()
+            prefs.speak = speak.isChecked
+            msg.text = "Checking…"
+            lifecycleScope.launch {
+                try {
+                    val v = withContext(Dispatchers.IO) { Uplink(prefs).ping() }
+                    msg.text = "Connected (uplink $v)."
+                    setResult(RESULT_OK)
+                    finish()
+                } catch (e: Exception) {
+                    prefs.uplink = oldUrl; prefs.code = oldCode
+                    msg.text = e.message ?: "Couldn't reach the uplink."
+                }
+            }
+        }
+    }
+}
