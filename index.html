@@ -518,6 +518,15 @@
     .lcd { left: 4%; right: 4%; }
     .bigscreen { font-size: 18px; }
   }
+/* Timer countdown (2.19.2): one amber pill per running timer, above TALK; ✕ cancels it. */
+.timer-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 10px; }
+.timer-row[hidden] { display: none; }
+.tchip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: 999px; border: 1px solid #e8a33d;
+  background: rgba(232,163,61,.08); color: #e8a33d; font: 700 14px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
+.tchip.up { background: #e8a33d; color: #1a1408; animation: tblink 1s steps(2) infinite; }
+.tchip button { all: unset; cursor: pointer; width: 22px; height: 22px; border-radius: 50%; text-align: center; line-height: 22px; font-size: 12px; opacity: .8; }
+.tchip button:hover, .tchip button:focus-visible { opacity: 1; outline: 1px solid currentColor; }
+@keyframes tblink { 50% { opacity: .55; } }
 </style>
 </head>
 <body>
@@ -603,6 +612,7 @@
   <span id="sub" hidden></span>
 
   <div class="dock">
+  <div class="timer-row" id="timerRow" hidden aria-live="polite"></div>
   <div class="talk-row">
     <div class="talk" id="talk" role="button" tabindex="0" aria-label="Talk to TARS">
       <div>
@@ -721,7 +731,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.19.1";
+const VERSION = "2.19.2";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1788,6 +1798,7 @@ async function timerTag(a) {
     const body = a.cancel !== undefined ? { cancel: a.cancel || "last" } : { add: { kind: "timer", text: a.label || "", minutes: a.minutes, seconds: a.seconds }, device: "phone" };
     const r = await api("/alarms", { method: "POST", body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    if (body.add) phoneTimers.add(j.item); else phoneTimers.drop((j.removed || []).map((x) => x.id));
     logSys(body.add ? "Timer set" + (a.label ? " (" + a.label + ")" : "") + ": " + j.left + ". It'll buzz your phone and watch." : (j.removed || []).length ? "Stopped " + j.removed.length + " timer" + (j.removed.length > 1 ? "s" : "") + "." : "No timer like that was running.");
     ctxCache.at = 0;
   } catch (e) { logSys("Timer didn't start: " + e.message); reportProblem("timer", e.message); }
@@ -1859,6 +1870,36 @@ async function homeTagNow(a) {
   }
 }
 
+// Running timers for the countdown pills: [{ id, at, text }], from /context and from timers TARS just set.
+const phoneTimers = {
+  list: [], upAt: {}, t: null,
+  set(items) { this.list = (items || []).filter((a) => a && a.at).sort((a, b) => a.at - b.at); this.start(); },
+  add(item) { if (item && item.kind !== "reminder") { this.list = this.list.filter((x) => x.id !== item.id).concat(item).sort((a, b) => a.at - b.at); this.start(); } },
+  drop(ids) { this.list = this.list.filter((x) => !ids.includes(x.id)); this.render(); },
+  start() { this.render(); if (!this.t && this.list.length) this.t = setInterval(() => this.render(), 1000); },
+  fmt(ms) { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); },
+  render() {
+    const row = $("timerRow"); if (!row) return;
+    const now = Date.now();
+    // A finished timer shows TIME'S UP for 8 seconds, then goes.
+    this.list = this.list.filter((a) => a.at > now || now - a.at < 8000);
+    if (!this.list.length) { row.hidden = true; row.innerHTML = ""; clearInterval(this.t); this.t = null; return; }
+    row.hidden = false; row.innerHTML = "";
+    for (const a of this.list) {
+      const up = a.at <= now;
+      const chip = document.createElement("span"); chip.className = "tchip" + (up ? " up" : "");
+      const label = (a.text || "").toUpperCase().slice(0, 14);
+      chip.textContent = "⏱ " + (label ? label + " " : "") + (up ? "TIME'S UP" : this.fmt(a.at - now));
+      if (!up) {
+        const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", "Cancel " + (a.text || "the") + " timer");
+        x.onclick = async () => { this.drop([a.id]); try { await api("/alarms", { method: "POST", body: JSON.stringify({ cancel: a.id }) }); logSys("Timer cancelled."); ctxCache.at = 0; } catch {} };
+        chip.appendChild(x);
+      }
+      row.appendChild(chip);
+    }
+  },
+};
 // Timers, routines TARS made, and where Mat is (worker 2.13): one call, every 30 s at most.
 const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [] };
 async function refreshCtx() {
@@ -1866,6 +1907,7 @@ async function refreshCtx() {
     const r = await api("/context"); if (!r.ok) return;
     const j = await r.json();
     Object.assign(ctxCache, { at: Date.now(), timers: j.timers || "", routines: j.routines, location: j.location, routineList: j.routineList || [] });
+    if (Array.isArray(j.timerItems)) phoneTimers.set(j.timerItems);
     if (j.band !== undefined) feat.band = !!j.band;
   } catch {}
 }
@@ -1941,7 +1983,7 @@ const shared = {
 // Same rules as the watch's brain (worker/lib/brain.js); keep the two in step.
 const TIMERS_RULE = `- Timers: for "set a timer for ten minutes" output <timer minutes="10" label="pasta"/> (label only if he names one; seconds="30" also works; for over an hour use minutes). To stop one, <timer cancel="pasta"/> (or cancel="all"). Confirm in a few dry words ("Ten minutes. Clock's running."). The TIMERS section lists what's running and how long is left; answer "how long's left" from it. Reminders at a clock time still use the reminder tag: they buzz his phone and watch when due.`;
 const ROUTINES_RULE = `- Routines (automations): Mat can set up things that happen on their own, like "every weeknight at nine thirty, run Late Night Vinyl", "turn the porch light on at sunset", or "when I get home, turn on the living room lamp". First read the plan back in one short sentence and ask if he wants it ("Late Night Vinyl at nine thirty on weeknights. Set it up?"). Only after he says yes, output one tag: <routine name="Weeknight vinyl" at="21:30" days="weekdays" scene="s3"/> or with lights: <routine name="Porch at sunset" when="sunset" offset="-15" lights="l4" power="on" brightness="60"/>. Triggers: at="HH:MM" (24-hour) with optional days ("weekdays", "weekends", "mon wed fri"; leave out for every day), or when="sunset"/"sunrise" with optional offset minutes (negative is before), or when="arrive home", "leave home", "arrive school", "leave school". Actions: scene="s#" and/or lights="l# l#" with power, brightness, color or kelvin like the lights tag. Add home="true" if it should only happen while he's home. Give it a short name. The ROUTINES section lists the ones you've made ([r1] and so on); to delete one, output <routine delete="its name"/> after he confirms. You can't change routines he built himself in Home Assistant, and to change one of yours, delete it and make a new one. Never make outlets (equipment) part of a routine unless he names them.`;
-const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-offs, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else. Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. The app sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else.`;
+const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-offs, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else: no words before it (don't announce that you're checking). Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. The app sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else.`;
 function systemPrompt() {
   const text = `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
@@ -2674,7 +2716,7 @@ var wake = {
   },
   stop() { this.pause(); },
 };
-document.addEventListener("visibilitychange", () => { if (document.hidden) { wake.pause(); convo.end(); } else if (mode === "standby") wake.resume(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { wake.pause(); convo.end(); } else { if (mode === "standby") wake.resume(); if (feat.timers && uplinkReady()) refreshCtx(); } });
 
 function speakOrLog(line) { cacheGet(line).then((hit) => { if (hit) speak(line); }); }
 function stopListening(cancel = false) { if (rec) { recCancelled = cancel; try { cancel ? rec.abort() : rec.stop(); } catch {} } }
@@ -3427,7 +3469,7 @@ async function powerOn(tap) {
   }
   if (!res.ok) { logSys("Uplink problem: " + res.msg); if (isLightsOnly()) { cfg.panel = true; panel.apply(); $("homeStat").textContent = "CAN'T REACH THE UPLINK: " + res.msg.toUpperCase(); } return; }
   if (isLightsOnly()) { startLights(); return; }
-  refreshWeather(); refreshCalendar(); refreshMemory(); refreshHome();
+  refreshWeather(); refreshCalendar(); refreshMemory(); refreshHome(); if (feat.timers) refreshCtx();
   if (cfg.panel) panel.apply();
   const fromBriefing = new URLSearchParams(location.search).get("briefing");
   if (fromBriefing) history_replace();

@@ -634,6 +634,12 @@ env.HA_TOKEN = "tok";
   const bdone = bl.find((l) => l.type === "done");
   const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1]);
   check(!bl.some((l) => l.type === "sentence") && bdone.tail === "Casey Carter has first chair." && /Raven Band data/.test(fed) && /1\. Casey Carter/.test(fed), "ask: band lookup fed back, answer in the tail");
+  // a preamble spoken before the lookup ("I'll pull it now.") doesn't swallow the answer
+  globalThis.askReplies = ["Casey Carter has first chair."];
+  globalThis.askStream = [["I need band data, so I'll pull it now. ", '<band topic="roster" block="7th grade" instrument="trumpet"/>']];
+  const pres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "first trumpet in 7th", stream: true, device: "watch" }) }), env, ctx);
+  const pl = (await pres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  check(pl.some((l) => l.type === "sentence") && pl.find((l) => l.type === "done").tail === "Casey Carter has first chair.", "ask: answer after a lookup is spoken even when he said something first");
   globalThis.fetch = oldFetch; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
 
   // leave-by decisions and messages

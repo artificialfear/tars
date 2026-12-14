@@ -28,7 +28,23 @@ object Timers {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+    // The countdown's list (prefs): timers set here, plus the phone's when the uplink says so.
+    fun active(context: Context): List<WatchTimer> {
+        val now = System.currentTimeMillis()
+        val a = runCatching { org.json.JSONArray(Prefs(context).timersJson) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONObject(it) }
+            .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("label")) }
+            .filter { it.at > now - 10_000 }.sortedBy { it.at }
+    }
+    fun save(context: Context, list: List<WatchTimer>) {
+        val a = org.json.JSONArray()
+        for (t in list.distinctBy { it.id }.sortedBy { it.at }) a.put(org.json.JSONObject().put("id", t.id).put("at", t.at).put("label", t.label))
+        Prefs(context).timersJson = a.toString()
+    }
+    private fun forget(context: Context, id: String) = save(context, active(context).filter { it.id != id })
+
     fun set(context: Context, t: WatchTimer) {
+        save(context, active(context) + t)
         val am = context.getSystemService(AlarmManager::class.java)
         val pi = intent(context, t.id, t.label)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t.at, pi)
@@ -36,6 +52,7 @@ object Timers {
     }
 
     fun cancel(context: Context, id: String) {
+        forget(context, id)
         context.getSystemService(AlarmManager::class.java).cancel(intent(context, id, ""))
     }
 
@@ -64,6 +81,7 @@ object Timers {
 
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        intent.getStringExtra("id")?.let { id -> Timers.save(context, Timers.active(context).filter { it.id != id }) }
         Timers.ring(context, intent.getStringExtra("label") ?: "")
     }
 }
