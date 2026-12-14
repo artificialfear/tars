@@ -274,3 +274,13 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Watch: Prefs.timersJson [{id, at, label}] kept by Timers.set/cancel/receiver; MainActivity ticks every second while resumed (pill R.id.timer, reply bottom margin 62→86 dp while shown); onResume merges GET /alarms timers (phone ones too) with local ones in their last 90 s (the cron hands those off). Long-press cancels locally + POST /alarms {cancel: id}.
 - Phone: phoneTimers (pills in #timerRow, ✕ → POST /alarms cancel); fed by /context timerItems (power-on, page visible again, each ask) and timerTag responses.
 - askTars: `looked` flag: after a band/mail lookup the tail is the whole final answer (a pre-lookup sentence used to swallow it).
+
+## Session handoff (Dec 13, 2026, late)
+- Versions: phone 2.19.3, worker 2.13.2, watch build 14 (build 13 confirmed installed; 14 published, not yet confirmed).
+- Verified live: shared persona/convo, watch streaming, Scenes tile, watch plays the routine song when the Movie Room TV is off then Stand Down, HA automation rip_and_tear_song_ends, timers/reminders + countdown pills, routines by voice (create/list/delete), location (person.mat, zone.school), Raven Band data (Google reconnected with Sheets; Mat confirmed), email alerts, evening wrap-up (8:30 PM Sun–Thu), welcome home, greetings, minute cron.
+- Built but not yet verified on a device: interrupt-by-talking (beta, off by default), watch 5 s listen window, optional spoken watch greeting (build 14), leave-by alerts (need a real event with an address).
+- Measured cost: band question ≈ $0.0005–0.0012, web search ≈ $0.012, plain reply ≈ $0.0004; ≈ $0.21 this month over 168 replies.
+- Decisions: proactive features are notifications, not speech (the evening wrap-up opens a card with PLAY). Wake word stays off; no "Hey TARS" station. Band data is pass-offs, rosters/chairs and events, read fresh and never stored, and a grade means both its blocks. With the TV off, the song plays on whichever device started it. The watch greeting is text by default, with a spoken toggle.
+- Public repo: never commit student names, sheet IDs, tokens or home coordinates (band sheet IDs live in KV settings.band).
+- Known issues: leave-by has no live traffic; the sccpss.com email rule may be noisy; no HA backup timer if the watch dies mid-song; evening days aren't editable in the app; the old "Stand Down button missing" question (which screen) was never answered.
+- Next: confirm build 14 and test the greeting toggle, listen window and countdown on the watch; tune leave-by/email after real alerts; maybe an HA safety timer for Rip and Tear and editable wrap-up days. Watch face is parked.
