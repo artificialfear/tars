@@ -4,9 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -15,7 +13,7 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
-/** What TARS is doing; the slabs, the status arc and TALK all follow it (build 16). */
+/** What TARS is doing; the slabs, the status colour and TALK all follow it (build 16). */
 enum class FaceState { IDLE, LISTEN, THINK, SPEAK }
 
 /**
@@ -87,35 +85,5 @@ class SlabsView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         }
         // IDLE only needs a slow breath: about 20 frames a second is plenty and saves battery.
         if (isShown) { if (state == FaceState.IDLE) postInvalidateDelayed(50) else postInvalidateOnAnimation() }
-    }
-}
-
-/** The status line, bent along the top edge of the round screen. */
-class ArcTextView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    var text: CharSequence = ""
-        set(v) { if (field.toString() != v.toString()) { field = v; invalidate() } }
-    var color: Int
-        get() = paint.color
-        set(v) { paint.color = v; invalidate() }
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE; textAlign = Paint.Align.CENTER
-        color = Color.rgb(0x9A, 0x9A, 0x9A); letterSpacing = 0.06f
-    }
-    private val path = Path()
-    private val oval = RectF()
-
-    override fun onDraw(c: Canvas) {
-        val t = text.toString(); if (t.isBlank()) return
-        val dp = resources.displayMetrics.density
-        paint.textSize = 11f * resources.displayMetrics.scaledDensity
-        val inset = 8f * dp + paint.textSize          // baseline this far in from the edge
-        val size = min(width, height).toFloat()
-        oval.set(inset, inset, size - inset, size - inset)
-        path.reset()
-        path.addArc(oval, 205f, 130f)                 // the top of the circle, 205° to 335°
-        val arcLen = (oval.width() / 2) * (130f * PI.toFloat() / 180f)
-        var shown = t
-        while (shown.length > 3 && paint.measureText(shown) > arcLen) shown = shown.dropLast(2) + "…"
-        c.drawTextOnPath(shown, path, arcLen / 2, 0f, paint)
     }
 }

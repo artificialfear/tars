@@ -39,7 +39,6 @@ import kotlinx.coroutines.withContext
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
-import androidx.core.widget.doOnTextChanged
 import org.json.JSONObject
 
 /**
@@ -60,7 +59,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var cue: View
     private lateinit var timerPill: TextView
     private lateinit var slabs: SlabsView
-    private lateinit var arc: ArcTextView
     private var pulse: ObjectAnimator? = null
     private var ticker: kotlinx.coroutines.Job? = null
     private var upAt = 0L                 // when a timer last hit zero on screen ("TIME'S UP" for a few seconds)
@@ -135,8 +133,6 @@ class MainActivity : ComponentActivity() {
         cue = findViewById(R.id.cue)
         timerPill = findViewById(R.id.timer)
         slabs = findViewById(R.id.slabs)
-        arc = findViewById(R.id.arc)
-        status.doOnTextChanged { t, _, _, _ -> arc.text = t ?: "" }      // the arc draws whatever the status says
         timerPill.setOnClickListener { status.text = "Long-press the timer to cancel it." }
         timerPill.setOnLongClickListener { cancelShownTimer(); true }
 
@@ -472,11 +468,11 @@ class MainActivity : ComponentActivity() {
 
     private fun cue(kind: Cue.Kind) = Cue.play(this, kind, prefs.sounds)
 
-    /** Build 16: the slabs, the status arc and TALK all show what TARS is doing. */
+    /** Build 16: the slabs, the status colour and TALK all show what TARS is doing. */
     private fun face(s: FaceState) {
         slabs.state = s
         pulse?.cancel(); pulse = null; mic.scaleX = 1f; mic.scaleY = 1f
-        arc.color = if (s == FaceState.LISTEN) 0xFFEFEFEF.toInt() else 0xFF9A9A9A.toInt()
+        status.setTextColor(if (s == FaceState.LISTEN) 0xFFEFEFEF.toInt() else 0xFF878787.toInt())
         when (s) {
             FaceState.IDLE -> { mic.setBackgroundResource(R.drawable.mic_bg); mic.text = "TALK"; mic.setTextColor(0xFF412402.toInt()); mic.textSize = 14f }
             FaceState.LISTEN -> {
