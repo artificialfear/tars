@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.20.0 / Worker 2.14.0 / Watch build 15 (Dec 13, 2026)
+- **Response speed, measured.** The phone and the watch now time every spoken turn: how long until your words are recognised, until his first sentence is ready, and until his voice actually starts. The uplink times its own part too (gathering context, Claude's first words, lookups, doing actions). Each turn goes to the uplink, which keeps the last 100.
+- Phone: **Settings › Response speed › SHOW TIMES** shows the typical and slow time for each step, per device. START OVER clears them. Typed questions aren't timed.
+- Nothing about how TARS answers has changed yet: this is to find what to speed up.
+
 ## Watch build 14 (Dec 13, 2026)
 - New setting **"Say a greeting when opened"** (off by default; long-press TALK → setup): he says the greeting out loud, then listens. Each greeting's voice is saved on the watch the first time, so after that it starts instantly. Tap TALK during the greeting to skip it and talk.
 

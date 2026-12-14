@@ -80,6 +80,7 @@ data class Answer(
     val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "",
     val song: Song? = null, val standDown: Boolean = false,
     val timers: List<WatchTimer> = emptyList(), val timerCancel: List<String> = emptyList(),
+    val timing: JSONObject? = null, val kind: String = "plain",
 )
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
@@ -143,7 +144,8 @@ class Uplink(private val prefs: Prefs) {
             o.optJSONObject("timer")?.let { t -> if (t.optLong("at") > 0) timers.add(WatchTimer(t.optString("id"), t.optLong("at"), t.optString("label"))) }
             o.optJSONArray("timerCancel")?.let { c -> for (k in 0 until c.length()) cancels.add(c.optString(k)) }
         }
-        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels)
+        return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels,
+            j.optJSONObject("timing"), j.optString("kind", "plain"))
     }
 
     /**
@@ -170,6 +172,12 @@ class Uplink(private val prefs: Prefs) {
             }
             throw UplinkError("The uplink stopped mid-answer")
         } finally { c.disconnect() }
+    }
+
+    /** One response-speed trace for /perf (build 15). */
+    fun postPerf(body: JSONObject) {
+        val c = post("/perf", body, 10_000)
+        try { c.responseCode } finally { c.disconnect() }
     }
 
     /** Scenes and routines from the house: (entity id, name). */

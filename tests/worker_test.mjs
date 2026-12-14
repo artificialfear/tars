@@ -652,5 +652,30 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- response-speed traces (/perf, worker 2.14)
+{
+  const Pf = await import("../worker/lib/perf.js");
+  const t = Pf.cleanTrace({ device: "watch", kind: "bogus", m: { heard: 900, sent: 905, sentence: 2300, audio: 2900, junk: 4, bad: -3 }, server: { context: 300, token: 1100, nope: 1 } });
+  check(t && t.kind === "plain" && t.m.junk === undefined && t.m.bad === undefined && t.server.nope === undefined && t.server.context === 300, "perf: trace cleaned");
+  check(Pf.cleanTrace({ device: "toaster", m: { audio: 1 } }) === null && Pf.cleanTrace({ device: "phone", m: {} }) === null, "perf: unknown device or empty trace refused");
+  const st = Pf.stagesOf(t);
+  check(st.listen === 900 && st.prep === 5 && st.think === 1395 && st.voice === 600 && st.total === 2900, "perf: stages worked out from marks");
+  let list = [];
+  for (let i = 1; i <= 105; i++) list = Pf.addTrace(list, { device: "phone", m: { heard: i, sent: i + 10, sentence: 1000 + i, audio: 1500 + i * 10 } }).list;
+  check(list.length === 100, "perf: keeps the last 100");
+  const sum = Pf.summarize([...list.slice(-10), t]);
+  check(sum.phone.turns === 10 && sum.phone.stages.total.median === 1500 + 100 * 10 && sum.phone.stages.total.slow === 1500 + 104 * 10 && sum.watch.server.context.median === 300, "perf: median and slow per device");
+  check(/PHONE · 10 turns/.test(Pf.summaryText(sum)) && /You stop → he speaks: 2\.5 s typical/.test(Pf.summaryText(sum)), "perf: summary text");
+  store.delete("perf");
+  r = await call("/perf", { device: "watch", kind: "action", m: { heard: 800, sent: 810, sentence: 2000, audio: 2600 }, server: { context: 250 } });
+  await settle();
+  check(r.j.ok === true, "perf: POST stores a trace");
+  r = await call("/perf", undefined, "GET");
+  check(r.j.turns === 1 && r.j.summary.watch.kinds.action.turns === 1 && /WATCH · 1 turn/.test(r.j.text), "perf: GET summary");
+  r = await call("/perf", { device: "watch", m: {} }); check(r.j.ok === false, "perf: empty trace not stored");
+  globalThis.askReplies = ["Deck light's on."];
+  r = await call("/ask", { text: "deck light", device: "watch" });
+  check(r.j.timing && Number.isFinite(r.j.timing.context) && Number.isFinite(r.j.timing.total) && r.j.timing.total >= r.j.timing.context && typeof r.j.kind === "string", "perf: /ask returns the uplink's own timings");
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

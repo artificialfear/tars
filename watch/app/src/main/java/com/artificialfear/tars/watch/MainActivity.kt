@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.RecognitionListener
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * One screen: tap TALK (or open TARS from the app list, the double-press, the tile or a complication,
@@ -68,6 +70,23 @@ class MainActivity : ComponentActivity() {
     private var gen = 0                  // bumps when an answer is stopped, so late sentences are dropped
     private var updateNote = ""
     private var windowJob: kotlinx.coroutines.Job? = null
+
+    // Response-speed trace (build 15): ms from when Mat stopped talking to each step of the answer,
+    // posted to the uplink's /perf once his voice starts (or the answer ends, if replies aren't spoken).
+    private var tEnd = 0L                // SystemClock.elapsedRealtime() at onEndOfSpeech
+    private var tHeard = 0L              // … at onResults
+    private var trace: Trace? = null
+    private inner class Trace(val base: Long, val gen: Int) {
+        val m = JSONObject(); var server: JSONObject? = null; var kind = "plain"; var sent = false
+        fun mark(k: String, at: Long = SystemClock.elapsedRealtime()) { if (!m.has(k) && at >= base) m.put(k, at - base) }
+        fun send(voice: Boolean = true) {
+            if (sent) return
+            sent = true
+            val body = JSONObject().put("device", "watch").put("kind", kind).put("m", m).put("voice", voice)
+            server?.let { body.put("server", it) }
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.postPerf(body) } }
+        }
+    }
     private var barge: Barge? = null
     private val greetings = listOf(
         "What's on your mind, Mat?", "Go ahead, Mat.", "TARS here. What's the mission?", "Listening. What do you need?",
@@ -173,6 +192,7 @@ class MainActivity : ComponentActivity() {
     private fun listenInline(window: Boolean = false) {
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
         var heard = false
+        tEnd = 0L; tHeard = 0L
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 status.text = if (window) "Anything else?" else "Listening…"
@@ -184,13 +204,14 @@ class MainActivity : ComponentActivity() {
             override fun onBeginningOfSpeech() { heard = true; windowJob?.cancel() }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { status.text = "…" }
+            override fun onEndOfSpeech() { tEnd = SystemClock.elapsedRealtime(); status.text = "…" }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(partialResults: Bundle?) {
                 partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     ?.takeIf { it.isNotBlank() }?.let { status.text = "“$it”" }
             }
             override fun onResults(results: Bundle?) {
+                tHeard = SystemClock.elapsedRealtime()
                 stopListeningUi()
                 val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (said.isNullOrBlank()) idle("Didn't catch that.") else ask(said)
@@ -245,6 +266,12 @@ class MainActivity : ComponentActivity() {
         if (System.currentTimeMillis() - lastTalk > 5 * 60_000) history.clear()
         lastTalk = System.currentTimeMillis()
         val myGen = ++gen
+        val now = SystemClock.elapsedRealtime()
+        val base = if (tEnd > 0 && now - tEnd < 15_000) tEnd else if (tHeard > 0 && now - tHeard < 15_000) tHeard else now
+        val tr = Trace(base, myGen).also { trace = it }
+        if (tHeard > 0 && now - tHeard < 15_000) tr.mark("heard", tHeard)
+        tr.mark("sent", now)
+        tEnd = 0L; tHeard = 0L
         busy = true
         answerDone = false
         keepAwake(true)
@@ -259,7 +286,7 @@ class MainActivity : ComponentActivity() {
                     uplink.askStream(text, history.toList()) { sentence ->
                         runOnUiThread {
                             if (myGen != gen) return@runOnUiThread
-                            if (shown.isEmpty()) buzz()
+                            if (shown.isEmpty()) { buzz(); tr.mark("sentence") }
                             shown.append(if (shown.isEmpty()) "" else " ").append(sentence)
                             reply.text = shown
                             enqueue(sentence)
@@ -267,6 +294,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (myGen != gen) return@launch
+                tr.mark("sentence"); tr.server = a.timing; tr.kind = a.kind
+                if (!prefs.speak) tr.send(voice = false) else if (tr.m.has("audio")) tr.send()   // voice already started
                 history.add("user" to text); history.add("assistant" to a.text)
                 lastReply = a.text
                 reply.text = a.text
@@ -316,7 +345,10 @@ class MainActivity : ComponentActivity() {
                 if (state == Player.STATE_ENDED && player === p && answerDone) finishAnswer()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (player === p && isPlaying) startBarge()
+                if (player === p && isPlaying) {
+                    trace?.let { if (it.gen == gen) { it.mark("audio"); if (it.server != null || answerDone) it.send() } }
+                    startBarge()
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
