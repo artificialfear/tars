@@ -152,3 +152,9 @@ House Lights is the light panel on its own, for Emily's phone or a wall tablet. 
 - The access code stops strangers who find your worker URL from spending your credit. Don't post it anywhere public.
 - The worker only accepts requests from `artificialfear.github.io` (and localhost for testing).
 - The Anthropic spend limit from step 1 is your safety net.
+
+## Galaxy Watch app
+
+See [watch/README.md](watch/README.md): download the APK from the `watch-latest` release, install it with
+`adb` over Wi-Fi from the Mac, enter the full access code on the watch, then add the TARS tile or
+complication.

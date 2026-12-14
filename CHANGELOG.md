@@ -1,5 +1,8 @@
 # Changelog
 
+## Watch app 1.0 (Dec 13, 2026)
+- New: **TARS for Galaxy Watch** (`watch/`). Tap TALK, the TARS tile, or a TARS watch-face complication, speak, and he answers on screen and in his voice through `/ask` and `/tts`. GitHub builds the APK on every change (`watch-latest` release). Install steps in `watch/README.md`.
+
 ## Worker 2.10.0 (Dec 13, 2026)
 - **`POST /ask`: TARS on the uplink**, for the Galaxy Watch app (and anything else that can't run the page). Send `{ text, history, persona }`; get back `{ text, joke, actions }`. The worker builds the status (weather, calendar under weekday headings, date key, memory, lights) and runs Claude with web search, then does the tags itself: lights, scenes (a routine's song goes to the Movie Room TV if it's on), undo, calendar adds and reminders (read back in the reply), remember/forget, and Gmail lookups (read-only; no actions while answering from email). The House Lights code can't use it.
 - `/tts` uses TARS's voice when no voice is sent (`TARS_VOICE` overrides).
