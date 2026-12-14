@@ -33,6 +33,10 @@ class Prefs(context: Context) {
     var listenWindow: Boolean
         get() = p.getBoolean("listenWindow", true)
         set(v) = p.edit().putBoolean("listenWindow", v).apply()
+    /** Say the greeting out loud when TARS is opened (then listen). */
+    var speakGreeting: Boolean
+        get() = p.getBoolean("speakGreeting", false)
+        set(v) = p.edit().putBoolean("speakGreeting", v).apply()
     /** Beta: start talking while TARS answers and he stops and listens. */
     var barge: Boolean
         get() = p.getBoolean("barge", false)
@@ -233,6 +237,17 @@ class Uplink(private val prefs: Prefs) {
             val f = File(cacheDir, "reply.mp3")
             c.inputStream.use { input -> f.outputStream().use { input.copyTo(it) } }
             return f
+        } finally { c.disconnect() }
+    }
+
+    /** TARS's voice for [text], saved to [f] (written to a temp file first so a cut-off download is never kept). */
+    fun speechTo(text: String, f: File) {
+        val c = post("/tts", JSONObject().put("text", text), 30_000)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            val tmp = File(f.parentFile, f.name + ".part")
+            c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (tmp.length() > 1000) tmp.renameTo(f) else tmp.delete()
         } finally { c.disconnect() }
     }
 

@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
         "What's on your mind, Mat?", "Go ahead, Mat.", "TARS here. What's the mission?", "Listening. What do you need?",
         "Standing by. What's on your mind?", "All systems green. Go ahead.", "What are we doing, Mat?",
     )
+    private var greetPlayer: ExoPlayer? = null
+    private var greetDone: (() -> Unit)? = null
     private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     // Kept as a fallback; the uplink's shared log (phone + watch) is what TARS normally remembers.
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
     }
     private val setup = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         idle(if (prefs.ready) "Tap to talk." else "Set up the uplink first.")
+        if (prefs.ready && prefs.speakGreeting) saveGreetings()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
         mic.setOnClickListener {
             when {
+                greetPlayer != null -> { stopGreeting(); listen() }
                 listening -> recognizer?.stopListening()
                 busy -> stopAnswer()
                 else -> listen()
@@ -140,8 +144,14 @@ class MainActivity : ComponentActivity() {
         val fromLauncher = fresh && intent?.action == Intent.ACTION_MAIN &&
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         intent?.removeExtra("listen")
-        if (fresh && !busy && (fromTile || fromLauncher)) { lastReply = ""; reply.text = greetings.random() }
-        if (fromTile || (fromLauncher && prefs.listenOnOpen)) listen()
+        val wantListen = fromTile || (fromLauncher && prefs.listenOnOpen)
+        if (fresh && !busy && (fromTile || fromLauncher)) {
+            lastReply = ""
+            val g = greetings.random()
+            reply.text = g
+            if (prefs.speakGreeting && prefs.speak) { sayGreeting(g) { if (wantListen) listen() }; return }
+        }
+        if (wantListen) listen()
         else if (!busy) idle(if (lastReply.isBlank()) "Tap to talk." else "")
     }
 
@@ -424,6 +434,49 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    // ---------------- spoken greeting (setting "Say a greeting when opened") ----------------
+
+    private fun greetFile(g: String) = java.io.File(filesDir, "greet_" + Integer.toHexString(g.hashCode()) + ".mp3")
+
+    /** Plays the greeting (saved on the watch after the first time, so it starts at once), then [then]. */
+    private fun sayGreeting(g: String, then: () -> Unit) {
+        stopGreeting()
+        val f = greetFile(g)
+        val p = ExoPlayer.Builder(this).setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_000, 20_000, 250, 500).build()).build()
+        greetPlayer = p
+        greetDone = then
+        status.text = ""
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED && greetPlayer === p) finishGreeting() }
+            override fun onPlayerError(error: PlaybackException) { if (greetPlayer === p) finishGreeting() }
+        })
+        if (f.exists()) p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))) else p.setMediaSource(ttsSource(g))
+        p.prepare(); p.play()
+        lifecycleScope.launch { delay(8000); if (greetPlayer === p) finishGreeting() }      // never hold the mic up for long
+        saveGreetings()
+    }
+
+    private fun finishGreeting() {
+        val then = greetDone
+        stopGreeting()
+        then?.invoke()
+    }
+
+    private fun stopGreeting() {
+        greetDone = null
+        val p = greetPlayer ?: return
+        greetPlayer = null
+        runCatching { p.stop() }
+        p.release()
+    }
+
+    /** Saves every greeting's voice on the watch (once), so the next ones play instantly. */
+    private fun saveGreetings() {
+        val missing = greetings.filter { !greetFile(it).exists() }
+        if (missing.isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) { for (g in missing) runCatching { uplink.speechTo(g, greetFile(g)) } }
+    }
+
     // ---------------- timer countdown ----------------
 
     override fun onResume() {
@@ -489,6 +542,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        stopGreeting()
         windowJob?.cancel()
         if (busy) stopAnswer()
         if (listening) { recognizer?.cancel(); stopListeningUi() }
