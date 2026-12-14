@@ -1,5 +1,8 @@
 # Changelog
 
+## Watch build 17 (Dec 14, 2026)
+- The curved status line along the top edge is gone: it ran together and got cut off on the round screen. The status is a plain line under the slabs again, as in build 14 (white while he's listening). The animated slabs, TALK states and cues are unchanged.
+
 ## 2.21.0 / Worker 2.15.0 / Watch build 16 (Dec 13, 2026)
 - **He checks the lights.** After switching lights by voice, TARS reads them back from Home Assistant (about 3 seconds at most). If one didn't change, he corrects himself once he's done talking: "Correction: Desk Lamp didn't answer. The rest are off." Phone and watch. The panel's own buttons aren't slowed down by this.
 - **Watch: sound and buzz cues.** Listening: two rising notes and a tick. Heard you: two falling notes and a click. Something failed (didn't catch that, no uplink, a light that didn't answer, no voice): two low notes and a double buzz. New setting "Sounds when listening, heard, or failed" (on); the buzzes always happen.

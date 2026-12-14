@@ -4,29 +4,28 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#FF0B0B0B">
 
-    <!-- Build 16: the status bends along the top edge; the slabs below it move with what TARS is doing. -->
-    <com.artificialfear.tars.watch.ArcTextView android:id="@+id/arc"
-        android:layout_width="match_parent" android:layout_height="match_parent" />
-
+    <!-- The slabs move with what TARS is doing (build 16). The curved status was removed in build 17
+         (it overlapped and cut off on the round screen); the status is a plain line under the slabs again. -->
     <com.artificialfear.tars.watch.SlabsView android:id="@+id/slabs"
-        android:layout_width="54dp" android:layout_height="40dp"
-        android:layout_gravity="top|center_horizontal" android:layout_marginTop="26dp"
+        android:layout_width="54dp" android:layout_height="38dp"
+        android:layout_gravity="top|center_horizontal" android:layout_marginTop="14dp"
         android:contentDescription="TARS" />
 
     <View android:id="@+id/cue"
         android:layout_width="8dp" android:layout_height="8dp"
-        android:layout_gravity="top|center_horizontal" android:layout_marginTop="31dp" android:layout_marginStart="44dp"
+        android:layout_gravity="top|center_horizontal" android:layout_marginTop="19dp" android:layout_marginStart="44dp"
         android:background="@drawable/cue_dot" android:visibility="invisible" />
 
-    <!-- Holds the status text for the code (and screen readers); the arc above draws it. -->
     <TextView android:id="@+id/status"
-        android:layout_width="1dp" android:layout_height="1dp"
-        android:layout_gravity="top" android:alpha="0" android:importantForAccessibility="yes"
-        android:maxLines="1" android:textSize="10sp" />
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="top" android:layout_marginTop="52dp"
+        android:paddingStart="44dp" android:paddingEnd="44dp"
+        android:gravity="center" android:maxLines="1" android:ellipsize="end"
+        android:fontFamily="monospace" android:textColor="#FF878787" android:textSize="10sp" />
 
     <ScrollView android:id="@+id/scroll"
         android:layout_width="match_parent" android:layout_height="match_parent"
-        android:layout_marginTop="70dp" android:layout_marginBottom="62dp"
+        android:layout_marginTop="68dp" android:layout_marginBottom="62dp"
         android:fadingEdgeLength="14dp" android:requiresFadingEdge="vertical"
         android:scrollbars="none">
         <TextView android:id="@+id/reply"
