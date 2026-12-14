@@ -19,7 +19,12 @@
 //   GET/POST /media           routine sounds (audio kept in KV, played by the app)
 //   GET /media/cast           a routine sound for the 4K Streamer to fetch (signed link, no code; 3 hours)
 //   GET  /google/connect?code=ACCESS_CODE, /google/callback   one-time Google sign-in (no header)
-// Scheduled (cron, every 15 min): morning briefing / evening preview pushes, daily credit check.
+//   GET/POST /alarms          timers and reminders (fired as notifications by the cron)
+//   GET/POST /routines        routines TARS set up by voice (Home Assistant automations "tars_*")
+//   GET  /context             timers, routines and where Mat is, as status text for the page
+//   GET  /band?topic=&block=&instrument=   Raven Band data from Mat's Google Sheets (read-only)
+// Scheduled (cron, every minute): timers and reminders, leave-by alerts, important email, welcome home,
+// morning briefing / evening wrap-up pushes, daily credit check.
 //
 // Settings (Cloudflare > Worker > Settings > Variables and Secrets), kept across deploys:
 //   ANTHROPIC_API_KEY, FISH_API_KEY, ACCESS_CODE (secrets)
@@ -42,8 +47,12 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from "./lib/home.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
+import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText } from "./lib/alarms.js";
+import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
+import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
+import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.12.0";
+const VERSION = "2.13.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -51,7 +60,10 @@ const PRICE = { input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01, s
 const SAVANNAH = { lat: 32.0809, lon: -81.0912 };
 const DEFAULT_SETTINGS = {
   briefing: { enabled: true, time: "06:15", days: [1, 2, 3, 4, 5] },
-  evening: { enabled: false, time: "20:00", days: [0, 1, 2, 3, 4] },
+  evening: { enabled: true, time: "20:30", days: [0, 1, 2, 3, 4] },
+  leave: { enabled: true, buffer: 10 },          // leave-by alerts: minutes of slack on top of the drive
+  mail: { enabled: true, q: DEFAULT_MAIL_WATCH },   // important email: a Gmail search, checked every 10 minutes
+  welcome: { enabled: true },                     // a short note when Mat gets home
   fishLow: 1,            // warn when Fish Audio credit drops below this (USD)
   anthropicLow: 5,       // warn when estimated Anthropic credit drops below this (USD)
   anthropic: null,       // { amount, asOf, expires, baseline } set from the app
@@ -123,6 +135,7 @@ export default {
             memory: !!env.KV, logs: !!env.KV, live: true,
             home: homeReady(env),
             gmail: await gmailReady(env),
+            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env),
             push: !!env.KV, vapidPublicKey: env.KV ? (await vapidKeys(env)).publicKey : "",
           });
 
@@ -189,7 +202,9 @@ export default {
           if (!env.GOOGLE_REFRESH_TOKEN) return json({ error: "Google Calendar sign-in isn't set up yet." }, 400);
           try {
             const fn = { "/calendar/add": () => addEvent(env, tz, body), "/calendar/update": () => updateEvent(env, tz, body), "/calendar/delete": () => deleteEvent(env, body) }[url.pathname];
-            return json({ ok: true, ...(await fn()) });
+            const res = await fn();
+            if (url.pathname === "/calendar/add") await reminderAlarm(env, tz, body, String(body.device || "phone")).catch((e) => log("alarms", e.message));
+            return json({ ok: true, ...res });
           } catch (e) { log("calendar-write", url.pathname + ": " + e.message); return json({ error: e.message }, 502); }
         }
 
@@ -234,6 +249,10 @@ export default {
           if (request.method === "POST") {
             for (const k of ["briefing", "evening"]) if (body[k]) s[k] = { ...s[k], ...cleanSchedule(body[k]) };
             for (const k of ["fishLow", "anthropicLow"]) if (Number.isFinite(Number(body[k]))) s[k] = Number(body[k]);
+            if (body.leave) { if (typeof body.leave.enabled === "boolean") s.leave.enabled = body.leave.enabled; if (Number.isFinite(Number(body.leave.buffer))) s.leave.buffer = Math.max(0, Math.min(60, Number(body.leave.buffer))); }
+            if (body.mail) { if (typeof body.mail.enabled === "boolean") s.mail.enabled = body.mail.enabled; if (typeof body.mail.q === "string") s.mail.q = body.mail.q.trim().slice(0, 400) || DEFAULT_MAIL_WATCH; }
+            if (body.welcome && typeof body.welcome.enabled === "boolean") s.welcome.enabled = body.welcome.enabled;
+            if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
             if (body.anthropic && Number.isFinite(Number(body.anthropic.amount))) {
               const totals = await kvGet(env, "spend:total", { usd: 0 });
               s.anthropic = { amount: Number(body.anthropic.amount), asOf: new Date().toISOString().slice(0, 10), expires: String(body.anthropic.expires || "").slice(0, 10), baseline: totals.usd };
@@ -256,6 +275,43 @@ export default {
           await env.KV.put("push:subs", JSON.stringify(subs));
           return json({ ok: true, count: subs.length });
         }
+        case "/alarms": {
+          if (!env.KV) return json({ error: "Timers need the KV store." }, 400);
+          if (request.method === "POST") {
+            if (body.add) {
+              const a = body.add;
+              const at = a.at ? wallToUtc(String(a.at), tz) : undefined;
+              const item = await addAlarm(env, { kind: a.kind, text: a.text, at, minutes: a.minutes, seconds: a.seconds, device: body.device || a.device });
+              return json({ ok: true, item, left: leftText(item.at - Date.now()) });
+            }
+            if (body.cancel !== undefined) return json({ ok: true, removed: await cancelAlarms(env, body.cancel, body.kind === "reminder" ? "reminder" : "timer") });
+          }
+          const items = await listAlarms(env);
+          return json({ ok: true, items, text: alarmsText(items, tz) });
+        }
+        case "/routines": {
+          if (!homeReady(env)) return json({ error: "Home Assistant isn't connected to the uplink yet." }, 400);
+          try {
+            if (request.method === "POST" && body.delete) return json({ ok: true, deleted: await deleteRoutine(env, body.delete) });
+            if (request.method === "POST" && body.save) return json({ ok: true, saved: await saveRoutine(env, body.save) });
+            const list = await routineSummaries(env);
+            return json({ ok: true, items: list, text: routinesText(list) });
+          } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
+        }
+        case "/context": {
+          const [alarms, routines, loc, band] = await Promise.all([
+            listAlarms(env).catch(() => []),
+            homeReady(env) ? routineSummaries(env).catch(() => null) : null,
+            homeReady(env) ? whereIsMat(env).catch(() => null) : null,
+            bandReady(env).catch(() => false),
+          ]);
+          return json({ ok: true, timers: alarmsText(alarms, tz), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band });
+        }
+        case "/band": {
+          try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
+          catch (e) { log("band", e.message); return json({ error: e.message }, 502); }
+        }
+
         case "/push/test": {
           const r = await pushAll(env, { title: "TARS", body: "Notification check. If you can read this, it works.", tag: "test", url: "./" });
           return json(r);
@@ -650,6 +706,9 @@ async function getSettings(env) {
     ...DEFAULT_SETTINGS, ...s,
     briefing: { ...DEFAULT_SETTINGS.briefing, ...(s.briefing || {}) },
     evening: { ...DEFAULT_SETTINGS.evening, ...(s.evening || {}) },
+    leave: { ...DEFAULT_SETTINGS.leave, ...(s.leave || {}) },
+    mail: { ...DEFAULT_SETTINGS.mail, ...(s.mail || {}) },
+    welcome: { ...DEFAULT_SETTINGS.welcome, ...(s.welcome || {}) },
   };
 }
 
@@ -818,7 +877,7 @@ async function askTars(body, env, origin, log, emit) {
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
   const homeOn = homeReady(env);
-  const [weather, cal, memory, home, media, gmail, persona, convo] = await Promise.all([
+  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     env.KV ? kvGet(env, "memory", []) : null,
@@ -827,15 +886,22 @@ async function askTars(body, env, origin, log, emit) {
     gmailReady(env).catch(() => false),
     env.KV ? kvGet(env, "persona", null) : null,
     env.KV ? kvGet(env, "convo", []) : [],
+    env.KV ? listAlarms(env).catch(() => []) : [],
+    homeOn ? routineSummaries(env).catch(() => null) : null,
+    homeOn ? whereIsMat(env).catch(() => null) : null,
+    bandReady(env).catch(() => false),
   ]);
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
-  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, device: body.device || "watch" });
+  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, device: body.device || "watch" });
   const status = brain.statusBlock({
     nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today),
     memory, lightsText: homeOn ? lights.text : undefined,
+    timers: env.KV ? alarmsText(alarms, tz) : undefined,
+    routines: routines ? routinesText(routines) : undefined,
+    location: loc ? locationText(loc) : undefined,
   });
   // History: the shared log (phone and watch) from the last 15 minutes; else whatever the device sent.
   const recent = (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 15 * 60000);
@@ -894,9 +960,16 @@ async function askTars(body, env, origin, log, emit) {
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
   for (let depth = 0; depth < 3; depth++) {
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail");
-    if (!t || !gmail) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band");
+    if (!t || (t.type !== "band" && !gmail) || (t.type === "band" && !band)) break;
     let data;
+    if (t.type === "band") {
+      try { data = "[Raven Band data from Mat's sheets, read just now. Answer briefly from it.]\n" + await bandLookup(env, t); }
+      catch (e) { data = "[Band lookup failed: " + e.message + "]"; log("band", e.message); }
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
+      reply = await run();
+      continue;
+    }
     try {
       if (t.type === "mail") {
         const j = await searchMail(env, t.q, 8);
@@ -920,7 +993,7 @@ async function askTars(body, env, origin, log, emit) {
   const actions = [], extra = [];
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -940,6 +1013,34 @@ async function askTars(body, env, origin, log, emit) {
         const r = await addEvent(env, tz, ev);
         act(t.type, true, ev.title + " " + ev.start);
         extra.push(brain.confirmLine(t.type, ev, today, r.calendar));
+        if (t.type === "reminder") await reminderAlarm(env, tz, ev, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+      } else if (t.type === "timer" && env.KV) {
+        if (t.cancel !== undefined) {
+          const gone = await cancelAlarms(env, t.cancel, "timer");
+          act("timer", true, gone.length ? "stopped " + gone.length : "none running", { timerCancel: gone.map((a) => a.id) });
+          if (!gone.length) extra.push("No timer like that is running.");
+        } else {
+          const device = String(body.device || "watch");
+          const item = await addAlarm(env, { kind: "timer", text: t.label || "", minutes: t.minutes, seconds: t.seconds, hours: t.hours, device });
+          act("timer", true, (t.label ? t.label + ", " : "") + leftText(item.at - Date.now()), { timer: { id: item.id, at: item.at, label: item.text } });
+        }
+      } else if (t.type === "routine" && homeOn) {
+        if (t.delete) {
+          const gone = await deleteRoutine(env, t.delete);
+          act("routine", true, "deleted " + gone.name);
+        } else {
+          const ref = (r) => lights.refs[String(r || "").toLowerCase()];
+          const sceneId = t.scene ? ref(t.scene) : null;
+          const ids = String(t.lights || "").split(/[\s,]+/).map(ref).filter((x) => x && !/^(scene|script)\./.test(x));
+          const named = (id) => ((home.lights || []).find((l) => l.id === id) || {}).name || id;
+          const saved = await saveRoutine(env, {
+            name: t.name, at: t.at, days: t.days, when: t.when, offset: t.offset, scene: sceneId,
+            sceneName: sceneId ? ((home.scenes || []).find((x) => x.id === sceneId) || {}).name : undefined,
+            ids, lightNames: ids.map(named).join(", "), power: t.power, brightness: t.brightness, color: t.color, kelvin: t.kelvin,
+            onlyHome: /^(true|yes|1)$/i.test(t.home || ""),
+          });
+          act("routine", true, saved.name + ": " + saved.summary);
+        }
       } else if (t.type === "undo" && homeOn) {
         await setLights(env, { undo: true }); act("undo", true, "");
       } else if (t.type === "scene" && homeOn) {
@@ -976,6 +1077,8 @@ async function askTars(body, env, origin, log, emit) {
     } catch (e) {
       act(t.type, false, e.message); log("ask", t.type + ": " + e.message);
       if (t.type === "event" || t.type === "reminder") extra.push("Google wouldn't take it, so it isn't on the calendar.");
+      else if (t.type === "routine") extra.push("Home Assistant wouldn't take that routine: " + e.message);
+      else if (t.type === "timer") extra.push("The timer didn't start: " + e.message);
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }
@@ -992,19 +1095,20 @@ async function makeBriefing(env, kind, persona) {
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
   const dayName = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [weather, cal, memory] = await Promise.all([
+  const [weather, cal, memory, alarms] = await Promise.all([
     weatherFor(env, 3).catch(() => "Weather unavailable."),
     readAllCalendars(env, tz, 7).catch(() => ({ events: [] })),
     kvGet(env, "memory", []),
+    listAlarms(env).catch(() => []),
   ]);
   const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
-    ? "Write Mat's evening preview of TOMORROW: tomorrow's weather, tomorrow's events with times, and anything to prepare tonight."
+    ? "Write Mat's evening wrap-up: tomorrow's first event and when he needs to be up and out, tomorrow's weather (what to wear or bring), any reminders set for tomorrow, and anything to prepare tonight."
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming.";
   const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences and under 70 words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.`;
-  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nSAVED NOTES:\n${mem}`;
+  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nTIMERS AND REMINDERS:\n${alarmsText(alarms, tz)}\n\nSAVED NOTES:\n${mem}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
   if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 200));
@@ -1015,6 +1119,84 @@ async function makeBriefing(env, kind, persona) {
   return b;
 }
 
+// A calendar reminder (title "Reminder: …" at a time) also buzzes the phone and watch when it's due.
+async function reminderAlarm(env, tz, ev, device) {
+  if (!env.KV || !ev || ev.allDay || !/^Reminder:/i.test(String(ev.title || "")) || !/T\d{2}:\d{2}/.test(String(ev.start || ""))) return null;
+  const at = wallToUtc(String(ev.start).slice(0, 16), tz);
+  if (!Number.isFinite(at) || at < Date.now()) return null;
+  return addAlarm(env, { kind: "reminder", text: String(ev.title).replace(/^Reminder:\s*/i, ""), at, device });
+}
+
+// Every minute: timers and reminders due in the next minute fire on the dot (the run waits for them).
+async function fireAlarms(env) {
+  const due = await takeDue(env, Date.now() + 60000);
+  await Promise.all(due.map(async (a) => {
+    if (a.kind === "timer" && a.device === "watch") return;        // the watch rings its own timers
+    const wait = a.at - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    await pushAll(env, alarmMessage(a));
+  }));
+}
+
+// Every 5 minutes: is it time to leave for something?
+async function leaveCheck(env, tz, s, wall) {
+  const cal = await readAllCalendars(env, tz, 1);
+  const mine = (cal.events || []).filter((e) => !e.calendar);
+  const cands = leaveCandidates(mine, wall.getTime());
+  if (!cands.length) return;
+  let here = null;
+  if (homeReady(env)) { const loc = await whereIsMat(env).catch(() => null); if (loc && Number.isFinite(loc.lat)) here = { lat: loc.lat, lon: loc.lon }; }
+  if (!here) here = { lat: SAVANNAH.lat, lon: SAVANNAH.lon };
+  for (const e of cands) {
+    const k = "leave:" + (e.id || e.title) + ":" + e.start;
+    if (await env.KV.get(k)) continue;
+    const dest = await geocode(env, e.location, here).catch(() => null);
+    if (!dest) { await env.KV.put(k, "nowhere", { expirationTtl: 86400 }); continue; }
+    const drive = await driveMinutes(here, dest).catch(() => null);
+    const d = leaveDecision({ startMs: e.startMs, nowMs: wall.getTime(), drive, bufferMin: Number(s.leave.buffer) || 0, distanceKm: km(here, dest) });
+    if (d === "wait") continue;
+    await env.KV.put(k, d, { expirationTtl: 86400 });
+    if (d === "send") await pushAll(env, leaveMessage(e, drive, clock12(e.start)));
+  }
+}
+
+// Every 10 minutes: new email on Mat's watch list. The first run only learns what's already there.
+async function mailCheck(env, s) {
+  if (!(await gmailReady(env))) return;
+  const j = await searchMail(env, s.mail.q || DEFAULT_MAIL_WATCH, 10);
+  const seen = await kvGet(env, "mail:seen", null);
+  const ids = j.results.map((m) => m.id);
+  const fresh = seen ? j.results.filter((m) => !seen.includes(m.id)) : [];
+  if (!seen || fresh.length) await env.KV.put("mail:seen", JSON.stringify([...new Set([...ids, ...(seen || [])])].slice(0, 200)));
+  if (fresh.length) await pushAll(env, mailMessage(fresh));
+}
+
+// Every minute: did Mat just get home? (One KV read; a write only when his zone changes.)
+async function arrivalCheck(env, tz, s, wall, minutes) {
+  const loc = await whereIsMat(env);
+  const zone = loc.zone;
+  if (!zone || zone === "unknown" || zone === "unavailable") return;
+  const last = await env.KV.get("loc:last");
+  if (last === zone) return;
+  await env.KV.put("loc:last", zone);
+  if (zone !== "home" || !last || !s.welcome.enabled) return;
+  if (minutes < 5 * 60 || minutes >= 23 * 60) return;                 // no notes in the middle of the night
+  const lastHi = Number(await env.KV.get("sent:welcome")) || 0;
+  if (Date.now() - lastHi < 3 * 3600000) return;
+  await env.KV.put("sent:welcome", String(Date.now()), { expirationTtl: 86400 });
+  const cal = await readAllCalendars(env, tz, 2).catch(() => ({ events: [] }));
+  const nowWall = fmtWall(wall);
+  const next = (cal.events || []).filter((e) => !e.calendar && !e.allDay && e.start > nowWall).slice(0, 1)[0];
+  const today = fmtWall(wall, true);
+  const nextEvent = next ? next.title.trim() + (next.start.slice(0, 10) === today ? " at " : " tomorrow at ") + clock12(next.start) + "." : "";
+  let weatherNow = "";
+  try {
+    const w = await fetch("https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({ latitude: SAVANNAH.lat, longitude: SAVANNAH.lon, current: "temperature_2m,weather_code", temperature_unit: "fahrenheit" }));
+    const j = await w.json(); weatherNow = Math.round(j.current.temperature_2m) + " and " + wmo(j.current.weather_code) + ".";
+  } catch {}
+  await pushAll(env, welcomeMessage({ nextEvent, weatherNow }));
+}
+
 async function runSchedule(env) {
   if (!env.KV) return;
   const tz = tzOf(env);
@@ -1023,6 +1205,15 @@ async function runSchedule(env) {
   const dow = wall.getUTCDay();
   const minutes = wall.getUTCHours() * 60 + wall.getUTCMinutes();
   const s = await getSettings(env);
+  // One time (Dec 2026): Mat asked for the evening wrap-up, so it starts on even if settings were saved with it off.
+  if (!s.v || s.v < 2) { s.v = 2; s.evening.enabled = true; await env.KV.put("settings", JSON.stringify(s)); }
+  const step = (name, fn) => fn().catch((e) => writeLog(env, "schedule", name + ": " + e.message));
+  await Promise.all([
+    step("alarms", () => fireAlarms(env)),
+    homeReady(env) ? step("arrival", () => arrivalCheck(env, tz, s, wall, minutes)) : null,
+    s.leave.enabled && minutes % 5 === 0 && env.GOOGLE_REFRESH_TOKEN ? step("leave", () => leaveCheck(env, tz, s, wall)) : null,
+    s.mail.enabled && minutes % 10 === 3 ? step("mail", () => mailCheck(env, s)) : null,
+  ]);
   const due = (sched) => {
     if (!sched.enabled || !sched.days.includes(dow)) return false;
     const [h, m] = sched.time.split(":").map(Number);
@@ -1034,7 +1225,7 @@ async function runSchedule(env) {
     await env.KV.put("sent:" + kind, today, { expirationTtl: 3 * 86400 });
     const b = await makeBriefing(env, kind === "evening" ? "evening" : "morning");
     await pushAll(env, {
-      title: kind === "evening" ? "TARS · Tomorrow" : "TARS · Morning briefing",
+      title: kind === "evening" ? "TARS · Evening wrap-up" : "TARS · Morning briefing",
       body: b.text, tag: "briefing", url: "./?briefing=1",
     });
   }

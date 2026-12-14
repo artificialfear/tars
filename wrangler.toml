@@ -15,7 +15,7 @@ binding = "KV"
 id = "4a8c61e8adde434798ec7d11894f6e7c"
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["* * * * *"]
 
 [observability]
 enabled = true

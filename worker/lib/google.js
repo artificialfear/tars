@@ -55,7 +55,7 @@ async function googleSignIn(url, env) {
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.search = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: "code",
-      scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly",
+      scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
       include_granted_scopes: "true",
       access_type: "offline", prompt: "consent", state,
     }).toString();
@@ -81,7 +81,7 @@ async function googleSignIn(url, env) {
   if (!r.ok || !j.refresh_token) {
     return page("TARS", "<h2>Google didn't return a refresh token</h2><p>" + String(j.error_description || j.error || "Try /google/connect again.").replace(/[<>&]/g, "") + "</p>");
   }
-  return page("TARS: Google connected", `<h2>Google connected (Calendar, and Gmail read-only)</h2>
+  return page("TARS: Google connected", `<h2>Google connected (Calendar, plus Gmail and Sheets read-only)</h2>
 <p>Last step: copy this token into your Cloudflare worker as a <b>Secret</b> named <code>GOOGLE_REFRESH_TOKEN</code>, then deploy.</p>
 <textarea id="t" readonly>${j.refresh_token}</textarea>
 <button onclick="navigator.clipboard.writeText(document.getElementById('t').value).then(()=>this.textContent='Copied')">Copy token</button>

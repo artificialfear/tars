@@ -27,9 +27,9 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 
 export const homeReady = (env) => !!(env.HA && env.HA_TOKEN);
 
-async function ha(env, path, body) {
+export async function ha(env, path, body, method) {
   const r = await env.HA.fetch("http://homeassistant/api" + path, {
-    method: body ? "POST" : "GET",
+    method: method || (body ? "POST" : "GET"),
     headers: { Authorization: "Bearer " + env.HA_TOKEN, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(8000),
@@ -100,7 +100,7 @@ export async function listHome(env) {
 }
 
 // Lights with no white LEDs (RGB_ONLY_LIGHTS, comma-separated, overrides the default).
-const rgbOnlyLights = (env) => (env.RGB_ONLY_LIGHTS || "light.movie_room_lower_movie_screen_lights").split(",").map((x) => x.trim()).filter(Boolean);
+export const rgbOnlyLights = (env) => (env.RGB_ONLY_LIGHTS || "light.movie_room_lower_movie_screen_lights").split(",").map((x) => x.trim()).filter(Boolean);
 // Color temperature to an RGB approximation (Tanner Helland's fit), 2000–6500 K.
 export function kelvinToRgb(k) {
   const t = k / 100, c = (x) => Math.max(0, Math.min(255, Math.round(x)));
