@@ -60,6 +60,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.includes("api.anthropic.com")) {
     const body = JSON.parse(opts.body);
     if (globalThis.searchRefuse && body.tools) return new Response(JSON.stringify({ error: { message: "web search is not enabled for this organization" } }), { status: 400 });
+    if (!body.stream && globalThis.askReplies && globalThis.askReplies.length) { globalThis.askSent.push(body); return new Response(JSON.stringify({ content: [{ type: "text", text: globalThis.askReplies.shift() }], usage: { input_tokens: 1200, output_tokens: 30 } })); }
     if (!body.stream) return new Response(JSON.stringify({ content: [{ type: "text", text: "Good morning. Rain later; bring the umbrella. Dentist at three." }], usage: { input_tokens: 900, output_tokens: 40 } }));
     return new Response(sse([
       { type: "message_start", message: { usage: { input_tokens: 20, cache_read_input_tokens: 5000, cache_creation_input_tokens: 100, output_tokens: 1 } } },
@@ -362,6 +363,53 @@ r = await call("/home");
 check(r.status === 502 && /rejected the access token/.test(r.j.error), "bad token reported plainly");
 env.HA_TOKEN = "tok";
 
+
+// --- /ask: TARS on the uplink (the watch)
+{
+  globalThis.askSent = [];
+  const brain = await import("../worker/lib/brain.js");
+  check(JSON.stringify(brain.parseTags('<scene ref="s1"/>Rip and tear.<remember>Mat likes tea</remember> <lights ref="l1 l2" power="off"/>').map((t) => t.type)) === '["scene","remember","lights"]', "brain: tags parsed in order");
+  check(brain.spokenText('<cue/>Copy that. <lights ref="l1" power="off"/>') === "Copy that.", "brain: spoken text has no tags");
+  check(brain.confirmLine("event", { title: "Dentist", start: "2026-12-10T15:00", allDay: false }, "2026-12-07") === "Dentist, Thursday at 3 PM. It's on the calendar.", "brain: calendar read-back with the right weekday");
+  check(brain.calendarBody({ type: "event", title: "X", start: "soon" }) === null, "brain: unreadable date refused");
+
+  // lights + memory from one reply; status has calendar headings, date key and lights; history passed through
+  globalThis.askReplies = ['<remember>Mat\'s favorite scene is Showtime</remember><cue/>Back deck is lit. <lights ref="l1" power="on" brightness="40"/>'];
+  haCalls.length = 0;
+  r = await call("/ask", { text: "turn on the back deck light", history: [{ role: "assistant", text: "skip me" }, { role: "user", text: "hi" }, { role: "assistant", text: "Hello." }], persona: { humor: 20 } });
+  const sentAsk = globalThis.askSent.pop();
+  const last = sentAsk.messages[sentAsk.messages.length - 1].content;
+  check(r.j.text === "Back deck is lit." && r.j.joke === true, "ask: spoken text and joke flag");
+  check(/Today, \w+day, \w+ \d+/.test(last) && /DATE KEY/.test(last) && /LIGHTS\n/.test(last) && /humor 20%/.test(last) && /turn on the back deck light$/.test(last), "ask: status block with day headings, date key, lights, persona");
+  check(sentAsk.messages.length === 3 && sentAsk.messages[0].content === "hi", "ask: history kept, starting with a user turn");
+  check(/Galaxy Watch/.test(sentAsk.system[0].text) && sentAsk.tools && sentAsk.tools[0].name === "web_search", "ask: watch prompt with web search");
+  const lt = haCalls.find((c) => c.url.endsWith("/services/light/turn_on"));
+  check(lt && r.j.actions.some((a) => a.type === "lights" && a.ok), "ask: lights tag switched the light");
+  check((await KV.get("memory", "json")).some((m) => /favorite scene is Showtime/.test(m.text)), "ask: remember saved a note");
+
+  // calendar add reads back the details
+  const before = calls.filter((c) => c.url.includes("googleapis.com/calendar") && c.opts.method === "POST").length;
+  globalThis.askReplies = [`<event title="Dentist" start="${d(3)}T15:00"/>`];
+  r = await call("/ask", { text: "add dentist" });
+  check(calls.filter((c) => c.url.includes("googleapis.com/calendar") && c.opts.method === "POST").length === before + 1 && /^Dentist, \w+ at 3 PM\. It's on the calendar\.$/.test(r.j.text), "ask: event added and read back");
+
+  // scene by ref; outlets dropped from a group
+  globalThis.askReplies = ['<scene ref="s1"/>Showtime.'];
+  haCalls.length = 0; r = await call("/ask", { text: "showtime" });
+  check(haCalls.some((c) => /\/services\/(scene|script)\/turn_on/.test(c.url)) && r.j.actions[0].ok, "ask: scene run");
+
+  // mail: search, then answer; actions ignored while answering from email
+  gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+  globalThis.askReplies = ['<mail q="from:amazon"/>', 'Your package ships Friday. <lights ref="l1" power="off"/>'];
+  haCalls.length = 0; r = await call("/ask", { text: "any amazon email?" });
+  const mailTurn = globalThis.askSent.pop();
+  check(/Gmail search results/.test(mailTurn.messages[mailTurn.messages.length - 1].content) && r.j.text === "Your package ships Friday.", "ask: email searched and answered");
+  check(!haCalls.some((c) => c.url.includes("/services/light/")) && r.j.actions.some((a) => a.ok === false && /email/.test(a.detail)), "ask: no actions while answering from email");
+  gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+
+  r = await call("/ask", { text: "" }); check(r.status === 502 || /Nothing/.test(r.j.error || ""), "ask: empty question refused");
+  globalThis.askReplies = [];
+}
 // briefing calendar: day headings with weekdays worked out (the model mixed up days from bare ISO dates)
 {
   const m = await import("../worker/worker.js");

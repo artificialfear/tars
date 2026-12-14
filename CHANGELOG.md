@@ -1,5 +1,9 @@
 # Changelog
 
+## Worker 2.10.0 (Dec 13, 2026)
+- **`POST /ask`: TARS on the uplink**, for the Galaxy Watch app (and anything else that can't run the page). Send `{ text, history, persona }`; get back `{ text, joke, actions }`. The worker builds the status (weather, calendar under weekday headings, date key, memory, lights) and runs Claude with web search, then does the tags itself: lights, scenes (a routine's song goes to the Movie Room TV if it's on), undo, calendar adds and reminders (read back in the reply), remember/forget, and Gmail lookups (read-only; no actions while answering from email). The House Lights code can't use it.
+- `/tts` uses TARS's voice when no voice is sent (`TARS_VOICE` overrides).
+
 ## Worker 2.9.10 (Dec 7, 2026)
 - **Fixed: the briefing put events on the wrong days.** The calendar reached the briefing as bare dates ("2026-12-12") and the writing model worked out weekdays itself, often wrongly (the Wednesday concert became "Friday"; a Saturday birthday became "today"). Events now come grouped under headings with the weekday already worked out ("Today, Monday, December 7", "Wednesday, December 9"), plus a date key so saved notes like "Dustin's birthday is December 12th" land on the right weekday.
 
