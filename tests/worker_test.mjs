@@ -410,6 +410,14 @@ env.HA_TOKEN = "tok";
   r = await call("/ask", { text: "" }); check(r.status === 502 || /Nothing/.test(r.j.error || ""), "ask: empty question refused");
   globalThis.askReplies = [];
 }
+// GET /tts streams with TARS's default voice
+{
+  const before = calls.length;
+  const g = await worker.fetch(new Request("https://w/tts?text=Copy%20that.", { headers: { "X-Access-Code": "c" } }), env, ctx);
+  const fishCall = calls.slice(before).find((c) => c.url.includes("fish.audio"));
+  check(fishCall && JSON.parse(fishCall.opts.body).text === "Copy that." && JSON.parse(fishCall.opts.body).reference_id === "6a57e35f5c8244dbb5d012a3c434ec16", "GET /tts: text from the URL, TARS's voice by default");
+  const n = await worker.fetch(new Request("https://w/tts?text=hi"), env, ctx); check(n.status === 401, "GET /tts needs the access code");
+}
 // briefing calendar: day headings with weekdays worked out (the model mixed up days from bare ISO dates)
 {
   const m = await import("../worker/worker.js");

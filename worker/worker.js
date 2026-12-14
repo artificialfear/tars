@@ -43,7 +43,7 @@ import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from 
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.10.0";
+const VERSION = "2.10.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -132,7 +132,8 @@ export default {
         case "/ask":
           try { return json(await askTars(body, env, url.origin, log)); }
           catch (e) { log("ask", e.message); return json({ error: e.message }, 502); }
-        case "/tts": return await tts(body, env, cors, json, log);
+        // GET /tts?text=… streams the same MP3, for players that can only fetch a URL (the watch).
+        case "/tts": return await tts(request.method === "GET" ? { text: url.searchParams.get("text") || "", voice: url.searchParams.get("voice") || "" } : body, env, cors, json, log);
 
         case "/gmail/search":
           try { return json(await searchMail(env, body.q, body.n)); }

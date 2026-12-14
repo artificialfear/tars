@@ -6,7 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -20,6 +20,12 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var mic: TextView
     private lateinit var cue: View
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
     private var busy = false
@@ -77,7 +83,7 @@ class MainActivity : ComponentActivity() {
         mic.setOnClickListener {
             when {
                 listening -> recognizer?.stopListening()
-                player?.isPlaying == true -> stopVoice()
+                player != null -> stopVoice()
                 else -> listen()
             }
         }
@@ -206,34 +212,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // His voice streams from GET /tts?text=…: playback starts with the first audio, not after the whole clip.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun speak(text: String) {
+        stopVoice()
         busy = true
         mic.isEnabled = true
         mic.text = "■"
         keepAwake(true)
-        lifecycleScope.launch {
-            try {
-                val f = withContext(Dispatchers.IO) { uplink.speech(text, cacheDir) }
-                stopVoice()
-                val am = getSystemService(AUDIO_SERVICE) as AudioManager
-                if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
-                player = MediaPlayer().apply {
-                    setDataSource(f.absolutePath)
-                    setOnCompletionListener { done() }
-                    setOnErrorListener { _, _, _ -> done(); true }
-                    prepare()
-                    start()
-                }
-            } catch (e: Exception) {
-                status.text = "No voice: " + (e.message ?: "")
-                done()
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
+        val http = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(mapOf("X-Access-Code" to prefs.code))
+            .setConnectTimeoutMs(10_000)
+            .setReadTimeoutMs(30_000)
+        val uri = Uri.parse(prefs.uplink + "/tts").buildUpon().appendQueryParameter("text", text.take(1200)).build()
+        val p = ExoPlayer.Builder(this).build()
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && player === p) { stopVoice(); done() }
             }
-        }
+            override fun onPlayerError(error: PlaybackException) {
+                if (player !== p) return
+                status.text = "No voice: " + error.errorCodeName
+                stopVoice(); done()
+            }
+        })
+        p.setMediaSource(ProgressiveMediaSource.Factory(http).createMediaSource(MediaItem.fromUri(uri)))
+        p.playWhenReady = true
+        p.prepare()
+        player = p
     }
 
     private fun stopVoice() {
-        player?.let { runCatching { it.stop() }; it.release() }
+        val p = player ?: return
         player = null
+        runCatching { p.stop() }
+        p.release()
         if (busy && mic.text == "■") done()
     }
 
