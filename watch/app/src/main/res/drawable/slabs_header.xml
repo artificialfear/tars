@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TARS's four slabs, the second carrying his amber display strip -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp" android:height="44dp" android:viewportWidth="76" android:viewportHeight="44">
+    <path android:fillColor="#FF5E5E5E" android:pathData="M0,0h16v44h-16z" />
+    <path android:fillColor="#FFB3B3B3" android:pathData="M20,0h16v44h-16z" />
+    <path android:fillColor="#FFEF9F27" android:pathData="M23,8h10v5h-10z" />
+    <path android:fillColor="#FFB3B3B3" android:pathData="M40,0h16v44h-16z" />
+    <path android:fillColor="#FF5E5E5E" android:pathData="M60,0h16v44h-16z" />
+</vector>
