@@ -43,7 +43,7 @@ import { homeReady, listHome, setLights, castTarget, castSound, stopCast } from 
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 
-const VERSION = "2.11.0";
+const VERSION = "2.12.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -287,8 +287,14 @@ export default {
               await setLights(env, { scene: id });
               const meta = (await mediaList(env)).find((x) => x.for === id);
               let cast = null;
-              if (meta) cast = await castSound(env, castTarget(env), await castLink(env, url.origin, id), sc ? sc.name : id, meta.type).catch((e) => ({ ok: false, reason: e.message }));
-              return json({ ok: true, cast, ...(await listHome(env)) });
+              let local = null;
+              if (meta) {
+                const link = await castLink(env, url.origin, id);
+                cast = await castSound(env, castTarget(env), link, sc ? sc.name : id, meta.type).catch((e) => ({ ok: false, reason: e.message }));
+                // Movie Room TV off: the asking device (the watch) plays the song itself and runs Stand Down when it ends.
+                if (!cast.ok) local = { url: link, name: sc ? sc.name : id, standDown: standDownId((await listHome(env)).scenes) };
+              }
+              return json({ ok: true, cast, local, ...(await listHome(env)) });
             }
             if (request.method === "POST") await setLights(env, body);
             return json({ ok: true, ...(await listHome(env)), media: await mediaList(env) });
@@ -345,6 +351,11 @@ async function castSig(env, id, exp) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("cast:" + env.ACCESS_CODE), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id + "|" + exp));
   return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// The Stand Down scene/script, for a device that plays a routine's song itself and ends the routine after it.
+function standDownId(scenes) {
+  const sd = (scenes || []).find((x) => /stand ?down/i.test(x.name || ""));
+  return sd ? sd.id : null;
 }
 async function castLink(env, origin, id) {
   const exp = Math.floor(Date.now() / 1000) + CAST_HOURS * 3600;
@@ -907,7 +918,7 @@ async function askTars(body, env, origin, log, emit) {
 
   // Carry out the tags.
   const actions = [], extra = [];
-  const act = (type, ok, detail) => actions.push({ type, ok, detail });
+  const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
     if (["mail", "readmail", "set"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
@@ -940,10 +951,17 @@ async function askTars(body, env, origin, log, emit) {
         let detail = sc.name;
         const meta = media.find((m) => m.for === id);
         if (meta) {
-          const c = await castSound(env, castTarget(env), await castLink(env, origin, id), sc.name, meta.type).catch((e) => ({ ok: false, reason: e.message }));
-          detail += c.ok ? " (song on the Movie Room TV)" : " (no song: " + (c.reason || "the Movie Room TV is off") + ")";
+          const link = await castLink(env, origin, id);
+          const c = await castSound(env, castTarget(env), link, sc.name, meta.type).catch((e) => ({ ok: false, reason: e.message }));
+          if (c.ok) detail += " (song on the Movie Room TV)";
+          else if (body.device === "watch") {
+            // The watch plays it itself, then runs Stand Down when it ends.
+            detail += " (song on the watch)";
+            act("scene", true, detail, { song: { url: link, name: sc.name, standDown: standDownId(home.scenes) } });
+            continue;
+          } else detail += " (no song: " + (c.reason || "the Movie Room TV is off") + ")";
         }
-        act("scene", true, detail);
+        act("scene", true, detail, /stand ?down/i.test(sc.name) ? { standDown: true } : null);
       } else if (t.type === "lights" && homeOn) {
         let ids = String(t.ref || "").split(/[\s,]+/).map((r) => lights.refs[r.toLowerCase()]).filter((x) => x && !/^(scene|script)\./.test(x));
         if (ids.length > 1) ids = ids.filter((id) => { const l = (home.lights || []).find((x) => x.id === id); return !(l && brain.isOutlet(l)); });

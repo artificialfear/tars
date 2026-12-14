@@ -19,10 +19,14 @@ class SceneActivity : ComponentActivity() {
         val prefs = Prefs(this)
         if (!prefs.ready) { Toast.makeText(this, "Set up TARS first", Toast.LENGTH_SHORT).show(); finish(); return }
         lifecycleScope.launch {
-            val err = withContext(Dispatchers.IO) { runCatching { Uplink(prefs).runScene(id) }.exceptionOrNull() }
+            val res = withContext(Dispatchers.IO) { runCatching { Uplink(prefs).runScene(id) } }
+            val err = res.exceptionOrNull()
             if (err == null) {
                 runCatching { (getSystemService(VIBRATOR_SERVICE) as Vibrator).vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE)) }
-                Toast.makeText(this@SceneActivity, "✓ $name", Toast.LENGTH_SHORT).show()
+                val song = res.getOrNull()
+                if (Regex("stand ?down", RegexOption.IGNORE_CASE).containsMatchIn(name)) SongService.stop(this@SceneActivity)
+                if (song != null) SongService.play(this@SceneActivity, song)
+                Toast.makeText(this@SceneActivity, "✓ $name" + if (song != null) " (song on the watch)" else "", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this@SceneActivity, "✗ " + (err.message ?: "The house didn't answer"), Toast.LENGTH_LONG).show()
             }
