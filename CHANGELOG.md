@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.23.0 / Worker 2.17.0 (Dec 14, 2026)
+- **He reads your quest board.** "What's on my quest board today?", "Anything overdue?", "What's due this week?": TARS reads The Crawl fresh and answers: overdue, due today, no due day, the next 7 days. Phone and watch. He still can't finish, change or delete quests; that happens in The Crawl.
+
 ## 2.22.0 / Worker 2.16.0 (Dec 14, 2026)
 - **Quests in The Crawl by voice.** "Add mow the lawn to my quests", "put grade the seventh grade tests on my to-do list for Thursday": TARS puts the quest straight onto your board in The Crawl, with a due day if you name one, a time estimate, and the stat it trains. Works on the phone and the watch (no watch update needed). Open copies of The Crawl show it right away. If it doesn't go in, he corrects himself.
 - Setup, once: add The Crawl's service-account key to the uplink as the secret CRAWL_SA, then Settings › The Crawl › your Google email › LINK.
