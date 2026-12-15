@@ -7,6 +7,8 @@
 //   POST /chat                Anthropic Messages API (+ web search), streamed back; usage is tracked
 //   POST /tts                 Fish Audio text-to-speech for one clip (MP3)
 //   GET  /tts/live?code=…     WebSocket: streaming speech for a whole reply in one take (PCM 16-bit, 44.1 kHz)
+//   GET  /phones / POST /tell  phones with the Home Assistant app; send one a note ("tell Emily…")
+//   GET  /youtube             Artificial Fear channel stats as text (needs /google/connect?for=youtube)
 //   POST /warm                the watch opened its mic: gather the slow context now (kept 30 s) and warm Claude's cache
 //   GET  /calendar?days=N     events from all calendars (Google API with ids; iCal feed as fallback)
 //   POST /calendar/add | /calendar/update | /calendar/delete
@@ -45,7 +47,8 @@ import { googleSignIn } from "./lib/google.js";
 import { readCalendars, addEvent, updateEvent, deleteEvent, calendarList } from "./lib/calendar.js";
 import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
-import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights } from "./lib/home.js";
+import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
+import { ytReady, ytStats } from "./lib/youtube.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
@@ -57,7 +60,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.26.0";
+const VERSION = "2.27.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -140,7 +143,7 @@ export default {
             memory: !!env.KV, logs: !!env.KV, live: true,
             home: homeReady(env),
             gmail: await gmailReady(env),
-            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env), crawl: await crawlReady(env),
+            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env), crawl: await crawlReady(env), youtube: await ytReady(env).catch(() => false),
             push: !!env.KV, vapidPublicKey: env.KV ? (await vapidKeys(env)).publicKey : "",
           });
 
@@ -391,21 +394,43 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl, places] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places, phones, youtube] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
             bandReady(env).catch(() => false),
             crawlReady(env).catch(() => false),
             listPlaces(env).catch(() => []),
+            homeReady(env) ? listPhones(env).catch(() => []) : [],
+            ytReady(env).catch(() => false),
           ]);
-          return json({ ok: true, timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl });
+          return json({ ok: true, timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
+            phones: phones.map((p) => p.name), youtube });
         }
         case "/band": {
           try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
           catch (e) { log("band", e.message); return json({ error: e.message }, 502); }
         }
 
+        case "/youtube": {
+          try { return json({ ok: true, text: await ytStats(env) }); }
+          catch (e) { log("youtube", e.message); return json({ error: e.message }, 502); }
+        }
+        // Phones with the Home Assistant app, and a note to one of them (the phone sends this after Mat says yes).
+        case "/phones": {
+          if (!homeReady(env)) return json({ ok: true, phones: [] });
+          try { return json({ ok: true, phones: (await listPhones(env)).map((p) => ({ name: p.name })) }); }
+          catch (e) { log("phones", e.message); return json({ ok: true, phones: [], error: e.message }); }
+        }
+        case "/tell": {
+          if (!homeReady(env)) return json({ error: "Home Assistant isn't connected to the uplink yet." }, 400);
+          const text = String(body.text || "").trim();
+          if (!text) return json({ error: "No message." }, 400);
+          const phone = phoneFor(await listPhones(env), body.who);
+          if (!phone) return json({ ok: false, error: "No phone for " + String(body.who || "them").slice(0, 40) + " in Home Assistant.", say: "Correction: " + String(body.who || "their").slice(0, 40) + "'s phone isn't set up for TARS messages yet, so nothing was sent." }, 404);
+          try { await tellPhone(env, phone, text); log("tell", "Sent to " + phone.name); return json({ ok: true, to: phone.name }); }
+          catch (e) { log("tell", e.message); return json({ ok: false, error: e.message, say: "Correction: that message didn't go through." }, 502); }
+        }
         case "/push/test": {
           const r = await pushAll(env, { title: "TARS", body: "Notification check. If you can read this, it works.", tag: "test", url: "./" });
           return json(r);
@@ -1000,7 +1025,7 @@ async function slowContext(env, tz, homeOn, saved) {
     const c = await kvGet(env, "ctx:warm", null).catch(() => null);
     if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at) return { ...c.v, warm: true };
   }
-  const [weather, cal, home, media, gmail, routines, loc, band, crawl] = await Promise.all([
+  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     homeOn ? listHome(env).catch(() => null) : null,
@@ -1010,14 +1035,17 @@ async function slowContext(env, tz, homeOn, saved) {
     homeOn ? whereIsMat(env).catch(() => null) : null,
     bandReady(env).catch(() => false),
     crawlReady(env).catch(() => false),
+    homeOn ? listPhones(env).catch(() => []) : [],
+    ytReady(env).catch(() => false),
   ]);
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl };
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube };
 }
 
 function askSystem(env, slow, homeOn, device) {
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
-    routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV, device });
+    routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
+    phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, device });
 }
 
 function askTools(tz) {
@@ -1061,6 +1089,9 @@ async function askTars(body, env, origin, log, emit, voice) {
   const today = fmtWall(nowWall, true);
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
+  const dayWords = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 86400000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  const [nowH, nowM] = fmtWall(nowWall).slice(11, 16).split(":").map(Number);
+  const nowLine = brain.nowNote(nowH, nowM, dayWords(0), dayWords(1), dayWords(-1));
   const homeOn = homeReady(env);
   // The slow parts (Google, Home Assistant, weather…) come from /warm when the watch fetched them in the last
   // 30 s while Mat was talking; the quick ones (memory, conversation, timers) are always read fresh.
@@ -1072,7 +1103,8 @@ async function askTars(body, env, origin, log, emit, voice) {
     env.KV ? listAlarms(env).catch(() => []) : [],
     env.KV ? listPlaces(env).catch(() => []) : [],
   ]);
-  const { weather, cal, home, media, gmail, routines, loc, band, crawl } = slow;
+  const { weather, cal, home, media, gmail, routines, loc, band, crawl, youtube } = slow;
+  const phones = slow.phones || [];
   mark("context");
   if (slow.warm) timing.warm = 1;
   const calRefs = {};          // [e1] → event, for <change>/<cancel> from the watch
@@ -1081,12 +1113,13 @@ async function askTars(body, env, origin, log, emit, voice) {
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
   const system = askSystem(env, slow, homeOn, body.device || "watch");
   const status = brain.statusBlock({
-    nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
+    nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null),
     memory, lightsText: homeOn ? lights.text : undefined,
     timers: env.KV ? [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n") : undefined,
     routines: routines ? routinesText(routines) : undefined,
     location: loc ? locationText(loc) : undefined,
+    phones: homeOn ? phones : undefined,
   });
   // History: the shared log (phone and watch) from the last 15 minutes; else whatever the device sent.
   const recent = (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 15 * 60000);
@@ -1164,8 +1197,8 @@ async function askTars(body, env, origin, log, emit, voice) {
     return r;
   };
   for (let depth = 0; depth < 3; depth++) {
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests");
-    if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube");
+    if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
     if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
     let data;
@@ -1173,6 +1206,15 @@ async function askTars(body, env, origin, log, emit, voice) {
     if (t.type === "quests") {
       try { const s = await getSettings(env); data = await crawlBoard(env, s.crawl && s.crawl.uid, today); }
       catch (e) { data = "[Quest board lookup failed: " + e.message + "]"; log("crawl", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
+      looked = true;
+      reply = await followUp();
+      continue;
+    }
+    if (t.type === "youtube") {
+      try { data = "[Artificial Fear channel numbers from YouTube, read just now. Answer briefly from them.]\n" + await ytStats(env); }
+      catch (e) { data = "[YouTube lookup failed: " + e.message + "]"; log("youtube", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
       looked = true;
@@ -1218,7 +1260,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   const actions = [], extra = [];
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band", "quests"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests", "youtube"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -1268,6 +1310,12 @@ async function askTars(body, env, origin, log, emit, voice) {
           act("change", true, ev.title + " → " + (patch.start || patch.title || patch.location || ""));
           extra.push(brain.changeLine("change", ev, patch, today));
         }
+      } else if (t.type === "tell" && homeOn) {
+        const ph = phoneFor(phones, t.who);
+        if (!ph) { act("tell", false, "no phone for " + (t.who || "?")); extra.push("Correction: " + (t.who || "their") + "'s phone isn't set up for TARS messages yet, so nothing was sent."); continue; }
+        if (!String(t.text || "").trim()) { act("tell", false, "no message"); continue; }
+        await tellPhone(env, ph, t.text);
+        act("tell", true, "to " + ph.name + ": " + String(t.text).slice(0, 60));
       } else if (t.type === "place" && env.KV) {
         if (t.cancel !== undefined) { const gone = await cancelPlace(env, t.cancel); act("place", true, "dropped " + gone.length); }
         else {
@@ -1359,6 +1407,7 @@ async function askTars(body, env, origin, log, emit, voice) {
       else if (t.type === "timer") extra.push("The timer didn't start: " + e.message);
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
+      else if (t.type === "tell") extra.push("Correction: that message didn't go through.");
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }

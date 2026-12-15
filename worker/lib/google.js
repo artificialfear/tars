@@ -50,14 +50,18 @@ async function googleSignIn(url, env) {
     if (!env.ACCESS_CODE || url.searchParams.get("code") !== env.ACCESS_CODE) {
       return page("TARS", "<h2>Access code rejected</h2><p>Open <code>/google/connect?code=YOUR_ACCESS_CODE</code>.</p>");
     }
-    const nonce = crypto.randomUUID();
+    // ?for=youtube (worker 2.27): a separate sign-in just for the channel's stats (pick the Artificial Fear
+    // account, even a brand account); the calendar/Gmail sign-in isn't touched.
+    const forYt = url.searchParams.get("for") === "youtube";
+    const nonce = (forYt ? "yt-" : "") + crypto.randomUUID();
     const state = nonce + "." + (await hmac(env.ACCESS_CODE, nonce));
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.search = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: "code",
-      scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
-      include_granted_scopes: "true",
-      access_type: "offline", prompt: "consent", state,
+      scope: forYt ? "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly"
+        : "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
+      ...(forYt ? {} : { include_granted_scopes: "true" }),
+      access_type: "offline", prompt: forYt ? "consent select_account" : "consent", state,
     }).toString();
     return Response.redirect(auth.toString(), 302);
   }
@@ -80,6 +84,11 @@ async function googleSignIn(url, env) {
   const j = await r.json();
   if (!r.ok || !j.refresh_token) {
     return page("TARS", "<h2>Google didn't return a refresh token</h2><p>" + String(j.error_description || j.error || "Try /google/connect again.").replace(/[<>&]/g, "") + "</p>");
+  }
+  if (nonce.startsWith("yt-")) {
+    if (!env.KV) return page("TARS", "<h2>No storage</h2><p>The uplink needs its KV store to keep the YouTube sign-in.</p>");
+    await env.KV.put("yt:refresh", j.refresh_token);
+    return page("TARS: YouTube connected", `<h2>YouTube connected</h2><p>TARS can now read your channel's stats (views, subscribers, watch time). Nothing else to copy: you can close this tab and ask him "How's the channel doing?"</p>`);
   }
   return page("TARS: Google connected", `<h2>Google connected (Calendar, plus Gmail and Sheets read-only)</h2>
 <p>Last step: copy this token into your Cloudflare worker as a <b>Secret</b> named <code>GOOGLE_REFRESH_TOKEN</code>, then deploy.</p>

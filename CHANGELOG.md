@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.32.0 / Worker 2.27.0 (Dec 15, 2026)
+- **Fixed: reminders for later today after midnight.** At 12:33 AM TARS refused 11:30 AM "today" as already past, and took "tomorrow" to mean the day after. His status now spells out the time in words (everything later today is still ahead), and between midnight and 4 AM he knows you're still up from the night before: "tomorrow" means the day that just started. He says the weekday when he reads a time back, so you can correct him.
+- **"Tell Emily…"** (needs the Home Assistant app on her phone): "Tell Emily I'm leaving school now." TARS reads it back ("Send Emily: leaving school now?") and only sends after you say yes. It pops up on her phone as a notification from Home Assistant. Anyone whose phone has the Home Assistant app signed in to your house can get one.
+- **YouTube stats** (needs a one-time sign-in): "How's the channel doing?", "How's the new video doing?" Views, subscribers, watch time, your latest uploads and the week's top videos. The weekly numbers run about two days behind (YouTube's own delay).
+
 ## 2.31.0 / Worker 2.26.0 (Dec 15, 2026)
 - **Reminders go on your quest board automatically.** "Remind me to call Mom tomorrow at six thirty" sets the reminder alert as before and also adds "Call Mom" to The Crawl, due that day (phone and watch). "When I get to school, remind me to grab the stands" goes on the board too, with no due day. TARS says "It's on your quest board too." If The Crawl is down, the reminder is still set.
 

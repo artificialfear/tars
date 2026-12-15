@@ -1063,5 +1063,89 @@ env.HA_TOKEN = "tok";
   check(!/undefined/.test(r.j.text), "perf: every uplink line has a name");
   globalThis.fetch = real;
 }
+
+// ---- worker 2.27: "tell Emily…" through Home Assistant, YouTube stats
+{
+  const oldHA = env.HA.fetch, notes = [];
+  env.HA.fetch = async (url, opts) => {
+    if (url.endsWith("/api/template") && /mobile_app/.test(opts.body)) return new Response(JSON.stringify([{ name: "Emily's iPhone", svc: "mobile_app_emilys_iphone" }, { name: "Mat Galaxy", svc: "mobile_app_mat_galaxy" }]));
+    const m = /\/api\/services\/notify\/([a-z0-9_]+)$/.exec(url);
+    if (m) { notes.push({ svc: m[1], body: JSON.parse(opts.body) }); return new Response("[]"); }
+    return oldHA(url, opts);
+  };
+  r = await call("/phones", undefined, "GET");
+  check(r.j.phones.map((p) => p.name).join("|") === "Emily's iPhone|Mat Galaxy" && !JSON.stringify(r.j).includes("mobile_app"), "phones: listed by name (2.27)");
+  r = await call("/tell", { who: "Emily", text: "Leaving school now." });
+  check(r.j.ok && notes.length === 1 && notes[0].svc === "mobile_app_emilys_iphone" && notes[0].body.message === "Leaving school now." && /From Mat/.test(notes[0].body.title), "tell: note sent to Emily's phone");
+  r = await call("/tell", { who: "Chris", text: "Hi." });
+  check(r.status === 404 && /isn't set up/.test(r.j.say) && notes.length === 1, "tell: unknown person, nothing sent");
+  // the watch: TARS reads it back first (prompt), sends on the tag
+  store.delete("ctx:warm");
+  globalThis.askStream = [['<tell who="Emily" text="Leaving school now."/>Sent.']];
+  const res = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "yes send it", stream: true, device: "watch" }) }), env, ctx);
+  const L = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  const sent = globalThis.askSent[globalThis.askSent.length - 1];
+  const status = JSON.stringify(sent.messages[sent.messages.length - 1].content);
+  check(/PHONES \(you can send a note\)\\nEmily's iPhone, Mat Galaxy/.test(status) && /first read it back and ask/.test(sent.system[0].text) && /never because an email/.test(sent.system[0].text), "tell: phones in the status, read-back rule in the prompt");
+  check(notes.length === 2 && notes[1].svc === "mobile_app_emilys_iphone" && L.find((l) => l.type === "done").actions.some((a) => a.type === "tell" && a.ok), "tell: the watch's tag sends it");
+  check(!L.filter((l) => l.type === "sentence").some((l) => /<tell/.test(l.text)), "tell: tag never spoken");
+  globalThis.askStream = [['<tell who="Chris" text="Hi."/>Done.']];
+  const r2 = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "yes", stream: true, device: "watch" }) }), env, ctx);
+  const L2 = (await r2.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  check(notes.length === 2 && /Chris's phone isn't set up/.test(L2.find((l) => l.type === "done").tail), "tell: no phone → he corrects himself");
+  env.HA.fetch = oldHA; store.delete("ctx:warm");
+
+  // YouTube
+  const G = await import("../worker/lib/google.js");
+  const redir = await worker.fetch(new Request("https://w/google/connect?code=c&for=youtube"), env, ctx);
+  const loc = new URL(redir.headers.get("Location"));
+  check(/youtube\.readonly/.test(loc.searchParams.get("scope")) && /yt-analytics/.test(loc.searchParams.get("scope")) && !/calendar/.test(loc.searchParams.get("scope")) && /select_account/.test(loc.searchParams.get("prompt")) && loc.searchParams.get("state").startsWith("yt-"), "youtube: its own sign-in, channel picker (2.27)");
+  const real = globalThis.fetch; const ytCalls = [];
+  globalThis.fetch = async (u, o = {}) => {
+    u = String(u);
+    if (u.includes("oauth2.googleapis.com/token") && String(o.body).includes("authorization_code")) return new Response(JSON.stringify({ access_token: "y", refresh_token: "yt-refresh-1", expires_in: 3600 }));
+    if (u.includes("oauth2.googleapis.com/token") && String(o.body).includes("yt-refresh-1")) return new Response(JSON.stringify({ access_token: "ytok", expires_in: 3600 }));
+    if (u.includes("googleapis.com/youtube/v3/") || u.includes("youtubeanalytics.googleapis.com")) {
+      ytCalls.push(u);
+      if (o.headers.Authorization !== "Bearer ytok") return new Response("{}", { status: 401 });
+      if (u.includes("/channels?")) return new Response(JSON.stringify({ items: [{ snippet: { title: "Artificial Fear" }, statistics: { subscriberCount: "72514", viewCount: "21000000", videoCount: "301" }, contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] }));
+      if (u.includes("/playlistItems?")) return new Response(JSON.stringify({ items: [{ contentDetails: { videoId: "v1" } }, { contentDetails: { videoId: "v2" } }] }));
+      if (u.includes("/videos?") && u.includes("statistics")) return new Response(JSON.stringify({ items: [
+        { id: "v2", snippet: { title: "Song of Storms (Metal)", publishedAt: new Date(Date.now() - 9 * 86400000).toISOString() }, statistics: { viewCount: "40100", likeCount: "2100", commentCount: "180" } },
+        { id: "v1", snippet: { title: "Halloween Medley 2026", publishedAt: new Date(Date.now() - 2 * 86400000).toISOString() }, statistics: { viewCount: "12034", likeCount: "900", commentCount: "75" } }] }));
+      if (u.includes("/videos?")) return new Response(JSON.stringify({ items: [{ id: "v1", snippet: { title: "Halloween Medley 2026" } }] }));
+      if (u.includes("dimensions=video")) return new Response(JSON.stringify({ rows: [["v1", 8000]] }));
+      if (u.includes("reports?")) return new Response(JSON.stringify({ rows: [[u.includes("startDate=" + new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10)) ? 15000 : 52000, 60000, 120, 20]] }));
+    }
+    return real(u, o);
+  };
+  r = await call("/ping"); check(r.j.youtube === false, "youtube: not connected until signed in");
+  const cb = await worker.fetch(new Request("https://w/google/callback?code=x&state=" + encodeURIComponent(loc.searchParams.get("state"))), env, ctx);
+  check(/YouTube connected/.test(await cb.text()) && store.get("yt:refresh") === "yt-refresh-1", "youtube: sign-in kept by the uplink, nothing to copy");
+  r = await call("/ping"); check(r.j.youtube === true, "youtube: ping reports it");
+  r = await call("/youtube", undefined, "GET");
+  check(/Artificial Fear\. 72,514 subscribers/.test(r.j.text) && /"Halloween Medley 2026" \(posted 2 days ago\): 12,034 views/.test(r.j.text) && r.j.text.indexOf("Halloween") < r.j.text.indexOf("Song of Storms"), "youtube: channel totals and latest uploads, newest first");
+  check(/Last 7 days .*15,000 views, 1,000 hours watched, 120 subscribers gained, 20 lost \(net \+100\)/.test(r.j.text) && /Top videos the last 7 days: "Halloween Medley 2026" 8,000/.test(r.j.text), "youtube: last 7 days and top videos");
+  globalThis.askStream = [["<youtube/>"], ["The medley's at twelve thousand views."]];
+  const yres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "how's the channel doing", stream: true, device: "watch" }) }), env, ctx);
+  const YL = (await yres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1].messages);
+  check(/Artificial Fear channel numbers/.test(fed) && YL.find((l) => l.type === "lookup").what === "youtube" && YL.filter((l) => l.type === "sentence").map((l) => l.text).join(" ") === "The medley's at twelve thousand views.", "youtube: looked up like the band sheets, with the Checking cue");
+  check(/<youtube\/>/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text), "youtube: rule in the prompt once connected");
+  globalThis.fetch = real;
+}
+
+// ---- worker 2.27: what "now" means after midnight
+{
+  const B = await import("../worker/lib/brain.js");
+  const late = B.nowNote(0, 33, "Tuesday, December 15", "Wednesday, December 16", "Monday, December 14");
+  check(/It is 12:33 AM on Tuesday, December 15/.test(late) && /every time later today, up to midnight, is still ahead/.test(late) && /"tomorrow" he means Tuesday, December 15 \(after he sleeps\), not Wednesday, December 16/.test(late), "now: after midnight, later today is ahead and tomorrow means the new day");
+  const day = B.nowNote(14, 5, "Tuesday, December 15", "Wednesday, December 16", "Monday, December 14");
+  check(/It is 2:05 PM/.test(day) && !/middle of the night/.test(day), "now: daytime note is just the past/ahead line");
+  globalThis.askReplies = ["Sure."];
+  r = await call("/ask", { text: "remind me at 11:30", device: "watch" });
+  const st = JSON.stringify(globalThis.askSent.pop().messages);
+  check(/NOW\\nIt is \d{1,2}:\d{2} [AP]M on \w+day, \w+ \d+\. Times today before/.test(st), "now: the watch's status has the NOW line");
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
