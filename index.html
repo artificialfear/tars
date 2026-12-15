@@ -724,6 +724,12 @@
     <div class="row"><button class="btn" id="crawlLink">LINK</button><span class="progress" id="crawlOut"></span></div>
     <hr>
     <div class="field">
+      <label>RAVEN BAND HUB · YOUTUBE</label>
+      <div class="note">One-time Google sign-ins with your personal Gmail. The Hub lets TARS check what needs you, mark etiquette and open or close the pass-off line; YouTube reads your channel's stats (pick the Artificial Fear channel).</div>
+    </div>
+    <div class="row"><button class="btn" id="hubConnect">CONNECT HUB</button><button class="btn" id="ytConnect">CONNECT YOUTUBE</button><span class="progress" id="connOut"></span></div>
+    <hr>
+    <div class="field">
       <label>MEMORY</label>
       <div class="note">Things TARS keeps about you, shared by all your devices. Say "remember that…" or "forget…", or remove notes here.</div>
       <label class="check"><input type="checkbox" id="cfgAutoMem"> Let TARS save useful things he learns about you on his own (shows "Saved to memory" in the log)</label>
@@ -745,7 +751,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.33.0";
+const VERSION = "2.33.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2962,7 +2968,7 @@ $("typeForm").addEventListener("submit", (e) => {
 
 /* ---------------- settings dialog ---------------- */
 function openSettings() {
-  if (cfg.worker && cfg.code) crawlStatus();
+  if (cfg.worker && cfg.code) { crawlStatus(); connStatus(); }
   $("cfgWorker").value = cfg.worker; $("cfgCode").value = cfg.code; $("cfgVoice").value = cfg.voice;
   $("cfgMediaRoute").checked = cfg.mediaRoute !== false;
   $("cfgCastSongs").checked = cfg.castSongs !== false;
@@ -3129,6 +3135,14 @@ async function crawlStatus() {
     feat.crawl = !!(j.keyed && j.linked);
   } catch (e) { $("crawlOut").textContent = "Couldn't check: " + e.message; }
 }
+// Google sign-ins for the Hub and YouTube (2.33): the link carries the access code, so it's built here, never typed or pasted.
+async function connStatus() {
+  try { const j = await (await api("/ping")).json(); $("connOut").textContent = "Hub: " + (j.hub ? "connected" : "not yet") + " · YouTube: " + (j.youtube ? "connected" : "not yet"); }
+  catch (e) { $("connOut").textContent = ""; }
+}
+function connOpen(kind) { location.href = cfg.worker.replace(/\/+$/, "") + "/google/connect?code=" + encodeURIComponent(cfg.code) + "&for=" + kind; }
+$("hubConnect").onclick = () => connOpen("hub");
+$("ytConnect").onclick = () => connOpen("youtube");
 $("crawlLink").onclick = async () => {
   const email = $("crawlEmail").value.trim();
   if (!email.includes("@")) { $("crawlOut").textContent = "Enter the email first."; return; }

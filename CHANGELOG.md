@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.33.1 (Dec 15, 2026)
+- Settings → RAVEN BAND HUB · YOUTUBE: CONNECT HUB and CONNECT YOUTUBE buttons start the one-time Google sign-ins from the phone (the link carries your access code, so it never has to be copied), with a "connected / not yet" line.
+
 ## 2.33.0 / Worker 2.28.0 (Dec 15, 2026)
 - **TARS can use the Raven Band Hub** (phone and watch; needs the Hub update and a one-time sign-in):
   - "What needs me today?": the Hub's Needs-you list (videos to review, emails, parent notices, etiquette to enter, music to print, new students, supplemental pay) plus how many students have stalled.
