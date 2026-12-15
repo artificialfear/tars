@@ -1189,6 +1189,7 @@ env.HA_TOKEN = "tok";
   const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1].messages);
   check(/Needs-you list/.test(fed) && /3 videos, oldest 6 days/.test(fed) && L.find((l) => l.type === "lookup").what === "hub" && L.filter((l) => l.type === "sentence").map((l) => l.text).join(" ").startsWith("Three videos"), "hub: <hub/> reads the Needs-you list, with the Checking cue");
   check(/<etq who="Rio" reason="no instrument"\/>/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text) && /<passline block="4th" open="yes"\/>/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text), "hub: etiquette and line rules in the prompt");
+  check(/exactly as he said it/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text) && /spelled letters are the name/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text), "hub: names go through as heard, spelled letters win (2.28.1)");
   // etiquette
   globalThis.askReplies = ['<etq who="Rio" block="6th" reason="no instrument"/>'];
   r = await call("/ask", { text: "rio in sixth no instrument", device: "watch" });
