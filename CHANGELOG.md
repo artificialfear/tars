@@ -1,5 +1,8 @@
 # Changelog
 
+## Worker 2.29.1 (2026-12-15)
+- Cloudflare emailed: KV operations at 50% of the free daily cap by noon (1,000 writes a day). Each watch question wrote ~5-8 keys. Now: spend = one key per Claude call (running total inside the month record; spendTotal() falls back to the old spend:total), no claude:at key (last turn's time from convo, last priming kept in ctx:warm), no ctx:warm delete after actions (a copy older than the newest convo turn is ignored), /perf traces batched in the isolate (written every 10 min or 10 traces), dropped-stream answers saved only when the stream was cut. A plain question = 2 writes (spend + convo), plus 1 for /warm.
+
 ## Worker 2.29.0 / app 2.34.0 / watch build 22 (2026-12-15)
 - Watch "Uplink trouble: Software caused connection abort" (several times 12/15, mostly reminders): Wear OS drops the connection mid-answer (usually when it swaps Bluetooth and Wi-Fi), but the uplink finishes anyway (the 9:05 Levi reminder was saved, Mat asked again). The watch now sends a request id; the uplink keeps the finished answer 5 min (KV "ask:<id>"); on a dropped connection the watch shows "Signal dropped · getting his answer…", fetches it from GET /ask/result (waits up to 20 s, never re-runs anything) and says the part he hadn't heard yet.
 - Prompt: no "Stat-wise, that's a CHA task" or "that note isn't durable, so I'll skip it" aloud (shorter reminder answers); a time a minute or two ahead is still ahead (9:03 AM: he refused 9:05).

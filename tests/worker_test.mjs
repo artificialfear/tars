@@ -1029,7 +1029,7 @@ env.HA_TOKEN = "tok";
   check(!L.some((l) => l.type === "lookup"), "lookup: no cue when he already said something");
 
   // /warm saves the slow context; /ask uses it instead of fetching again
-  store.delete("ctx:warm"); store.delete("claude:at");
+  store.delete("ctx:warm"); store.delete("claude:at"); store.delete("convo");
   const before = calls.length;
   r = await call("/warm", { device: "watch" }); await settle();
   const warmCalls = calls.slice(before);
@@ -1052,7 +1052,11 @@ env.HA_TOKEN = "tok";
   r = await call("/warm", { device: "watch" }); await settle();
   globalThis.askStream = [[`<timer minutes="5" label="tea"/>Five minutes.`]];
   await askLines("tea timer");
-  check(!store.has("ctx:warm"), "warm: an action throws the saved context away");
+  const b5 = calls.length;
+  globalThis.askStream = [["Clear skies."]];
+  await askLines("weather now?");
+  check(calls.slice(b5).some((c) => c.url.includes("googleapis.com/calendar")), "warm: a finished turn (here an action) makes the saved context stale (2.29: no delete)");
+  check(!store.has("claude:at"), "warm: no claude:at key written any more (2.29)");
 
   // speed log: voice path
   store.delete("perf");
@@ -1231,6 +1235,12 @@ env.HA_TOKEN = "tok";
   check(!g2.ok && g2.pending && globalThis.askSent.length === sent, "2.29: unknown id → pending, and nothing is asked again");
   const g3 = await worker.fetch(new Request("https://w/ask/result?rid=x", { headers: H }), env, ctx);
   check(g3.status === 400, "2.29: a bad id is refused");
+  const realPut = KV.put; const puts = []; KV.put = async (k, v, o) => { puts.push(k); return realPut.call(KV, k, v, o); };
+  globalThis.askStream = [["All quiet."]];
+  const r9 = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: H, body: JSON.stringify({ text: "anything new?", stream: true, device: "watch", rid: "zzzz9999-aaaa" }) }), env, ctx);
+  await r9.text(); await settle();
+  KV.put = realPut;
+  check(puts.length <= 2 && puts.includes("convo") && !puts.includes("spend:total") && !puts.includes("claude:at"), "2.29.1: one plain question = at most 2 KV writes (was ~5): " + puts.join(", "));
   const brainSrc = (await import("node:fs")).readFileSync(new URL("../worker/lib/brain.js", import.meta.url), "utf8");
   const sys = brainSrc;
   check(/Never mention the stat/.test(sys) && /a minute or two away/.test(sys) && /never say aloud that you are or aren't saving/.test(sys), "2.29: no stat or memory narration; a time two minutes away is still ahead");
