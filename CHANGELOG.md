@@ -1,5 +1,12 @@
 # Changelog
 
+## Worker 2.31.0 / app 2.35.0 / watch build 23 (2026-12-15)
+- Band tools on the watch (ToolsActivity, all on the watch, no network): haptic metronome (nanoTime-timed thread, beat 1 stronger, bezel/±/TAP tempo, beats per bar) and a tuner (YIN on the mic, note + cents needle, Concert/B♭/E♭/F). By voice ("give me 92", "metronome at 120 in three", "open the tuner", "stop the metronome": Local.parse, instant, works offline), by tag (<tool kind="metronome" bpm beats/>, tuner, stop), or the tile's METRO / TUNER chips.
+- Rehearsal plans: <timer plan="Warm-ups 15; Concert piece 20"/> → one timer per part (brain.planParts; phone copy). Offline: a plain "timer for N minutes" is set on the watch when the uplink can't be reached.
+- Raven Band Hub by voice (needs Hub v128): <passoff who num mode=pass|notyet|undo note/>, <linewho block/>, <linecall who block/>; /hub/do takes pass, linewho, call. Student names: the schedule keeps the Hub's roster 12 h (KV "hub:roster"), TARS gets the spellings in its Hub rule, the watch adds them to its speech hints (GET /hub/roster).
+- Between-block heads-ups (lib/headsup.js): a push 2 min before each class (agenda board's regular / IF times; IF = Tuesday until 2027, then Thursday; settings.headsUp {enabled, lead, ifDow}) with the class, the Hub's Needs-you items, that class's line and reminders due during it. Quiet on weekends and on all-day "no school / break / holiday" calendar days.
+- Watch CI: watch-* branches build without publishing.
+
 ## Worker 2.29.1 (2026-12-15)
 - Cloudflare emailed: KV operations at 50% of the free daily cap by noon (1,000 writes a day). Each watch question wrote ~5-8 keys. Now: spend = one key per Claude call (running total inside the month record; spendTotal() falls back to the old spend:total), no claude:at key (last turn's time from convo, last priming kept in ctx:warm), no ctx:warm delete after actions (a copy older than the newest convo turn is ignored), /perf traces batched in the isolate (written every 10 min or 10 traces), dropped-stream answers saved only when the stream was cut. A plain question = 2 writes (spend + convo), plus 1 for /warm.
 

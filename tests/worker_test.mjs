@@ -1301,5 +1301,21 @@ env.HA_TOKEN = "tok";
   check(j.actions.some((a) => a.type === "tool" && !a.ok), "2.30: on the phone the tool is marked not done");
 }
 
+// --- 2.31: between-block heads-ups
+{
+  const HU = await import("../worker/lib/headsup.js");
+  const S = { headsUp: { enabled: true, lead: 2 } };
+  check(HU.blockStarting({ minutes: 9 * 60 + 27, dow: 3, ymd: "2026-12-16", s: S }).block === "3rd", "2.31: regular day, 2 min before 3rd Block (9:29)");
+  check(HU.blockStarting({ minutes: 9 * 60 + 27, dow: 2, ymd: "2026-12-15", s: S }) === null && HU.blockStarting({ minutes: 9 * 60 + 49, dow: 2, ymd: "2026-12-15", s: S }).ifDay, "2.31: fall Tuesday is IF: 3rd Block at 9:51");
+  check(HU.blockStarting({ minutes: 9 * 60 + 49, dow: 4, ymd: "2027-01-14", s: S }).block === "3rd" && !HU.blockStarting({ minutes: 9 * 60 + 49, dow: 2, ymd: "2027-01-12", s: S }), "2.31: IF day moves to Thursday in January");
+  check(HU.blockStarting({ minutes: 7 * 60 + 43, dow: 6, ymd: "2026-12-19", s: S }) === null, "2.31: nothing on weekends");
+  check(HU.noSchool([{ allDay: true, title: "Winter Break" }]) && !HU.noSchool([{ allDay: true, title: "Winterlude concert" }]), "2.31: a no-school day stays quiet");
+  const b = HU.blockStarting({ minutes: 10 * 60 + 19, dow: 3, ymd: "2026-12-16", s: S });
+  const rem = HU.remindersIn([{ title: "Reminder: email Levi", wallMin: 10 * 60 + 40 }, { title: "Reminder: later", wallMin: 12 * 60 }, { title: "Staff meeting", wallMin: 10 * 60 + 30 }], b.startMin, b.endMin);
+  check(rem.length === 1 && rem[0] === "10:40 email Levi", "2.31: only reminders due during that class");
+  const m = HU.headsUpMessage(b, { needs: "Needs Mat (2):\n- Pass-off videos to review: 3 videos, oldest 6 days\n- Emails to send: 2 slip reminders", line: "Nobody is waiting in the pass-off line for 4th Block. That line is closed." }, rem);
+  check(m.title === "TARS · 4th Block at 10:21" && /Hub: Pass-off videos to review: 3 videos/.test(m.body) && /Line: Nobody is waiting/.test(m.body) && /Reminder: 10:40 email Levi/.test(m.body), "2.31: the buzz says class, Hub items, line and reminders");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

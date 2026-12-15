@@ -51,6 +51,7 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
 import { hubReady, hubCall, hubSayLine, validHubUrl } from "./lib/hub.js";
+import { blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
@@ -62,7 +63,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.30.0";
+const VERSION = "2.31.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -74,6 +75,7 @@ const DEFAULT_SETTINGS = {
   leave: { enabled: true, buffer: 10 },          // leave-by alerts: minutes of slack on top of the drive
   mail: { enabled: true, q: DEFAULT_MAIL_WATCH },   // important email: a Gmail search, checked every 10 minutes
   welcome: { enabled: true },                     // a short note when Mat gets home
+  headsUp: { enabled: true, lead: 2 },            // a buzz before each band class (worker 2.31); ifDow 0-6 overrides the IF day
   fishLow: 1,            // warn when Fish Audio credit drops below this (USD)
   anthropicLow: 5,       // warn when estimated Anthropic credit drops below this (USD)
   anthropic: null,       // { amount, asOf, expires, baseline } set from the app
@@ -922,6 +924,7 @@ async function getSettings(env) {
     leave: { ...DEFAULT_SETTINGS.leave, ...(s.leave || {}) },
     mail: { ...DEFAULT_SETTINGS.mail, ...(s.mail || {}) },
     welcome: { ...DEFAULT_SETTINGS.welcome, ...(s.welcome || {}) },
+    headsUp: { ...DEFAULT_SETTINGS.headsUp, ...(s.headsUp || {}) },
   };
 }
 
@@ -1607,6 +1610,31 @@ async function fireAlarms(env) {
   }));
 }
 
+// A couple of minutes before each band class (worker 2.31): the class, what's waiting in the Hub, the line for that
+// class and any reminder due during it. Exact-minute match, so nothing is stored; a skipped cron minute skips one buzz.
+async function headsUpCheck(env, tz, s, wall, today, dow, minutes) {
+  const b = blockStarting({ minutes, dow, ymd: today, s });
+  if (!b) return;
+  const cal = env.GOOGLE_REFRESH_TOKEN ? await readAllCalendars(env, tz, 1).catch(() => ({ events: [] })) : { events: [] };
+  // Calendar times are wall-clock strings ("2026-12-15T11:30…"); all-day events have a date only.
+  const events = (cal.events || []).map((e) => {
+    const st = String(e.start || "");
+    const allDay = e.allDay === true || /^\d{4}-\d{2}-\d{2}$/.test(st);
+    const m = st.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+    return { ...e, allDay, wallMin: m && m[1] === today ? Number(m[2]) * 60 + Number(m[3]) : undefined };
+  });
+  if (noSchool(events)) return;
+  let hub = null;
+  if (await hubReady(env).catch(() => false)) {
+    const [needs, line] = await Promise.all([
+      hubCall(env, { action: "needs" }).catch(() => null),
+      hubCall(env, { action: "linewho", block: b.block }).catch(() => null),
+    ]);
+    hub = { needs: needs && needs.ok ? needs.text : "", line: line && line.ok ? line.text : "" };
+  }
+  await pushAll(env, headsUpMessage(b, hub, remindersIn(events, b.startMin, b.endMin)));
+}
+
 // Every 5 minutes: is it time to leave for something?
 async function leaveCheck(env, tz, s, wall) {
   const cal = await readAllCalendars(env, tz, 1);
@@ -1757,6 +1785,7 @@ async function runSchedule(env) {
     // 6 AM–10 PM, every 4 minutes: touch the band sheets so a band question never waits on a cold spreadsheet.
     minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
     minutes % 15 === 8 ? step("health", () => healthCheck(env, minutes)) : null,
+    s.headsUp.enabled ? step("headsup", () => headsUpCheck(env, tz, s, wall, today, dow, minutes)) : null,
   ]);
   const due = (sched) => {
     if (!sched.enabled || !sched.days.includes(dow)) return false;
