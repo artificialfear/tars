@@ -1,5 +1,11 @@
 # Changelog
 
+## Watch: metronome buzz styles (2026-12-15, build 29)
+- Build 28's repeating pattern was still uneven at 92 BPM on Mat's Watch 9 (timing, not strength). BUZZ button cycles three ways to make
+  the beat, remembered (Prefs.metronomeStyle): CLICK = system haptic click primitives with the gaps inside one composition (chunks of
+  32 beats, halved if refused; tick fallback), TICK = own URGENT_AUDIO thread spinning the last 2 ms, predefined HEAVY_CLICK / CLICK,
+  PULSE = build 28's waveform. Default CLICK when the watch supports primitives.
+
 ## Watch: steady metronome (2026-12-15)
 - Mat: "the vibration speed does not match the tempo, very uneven". One vibrate() call per beat went through the vibrator service with
   uneven delay. Now one repeating waveform holds a whole bar (beat 1 longer/stronger), so the system keeps the time; alarm usage on

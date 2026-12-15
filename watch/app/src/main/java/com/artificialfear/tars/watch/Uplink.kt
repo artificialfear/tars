@@ -26,6 +26,11 @@ class Prefs(context: Context) {
     var rosterAt: Long
         get() = p.getLong("rosterAt", 0L)
         set(v) = p.edit().putLong("rosterAt", v).apply()
+    /** Metronome buzz style (build 29): "click" (system haptic clicks, timed by the watch), "pulse" (one repeating
+     *  pattern), "tick" (TARS's own timer, one click per beat). Mat compares them on his wrist. */
+    var metronomeStyle: String
+        get() = p.getString("metStyle", "") ?: ""
+        set(v) = p.edit().putString("metStyle", v).apply()
     var tunerKey: String
         get() = p.getString("tunerKey", "C") ?: "C"
         set(v) = p.edit().putString("tunerKey", v).apply()
