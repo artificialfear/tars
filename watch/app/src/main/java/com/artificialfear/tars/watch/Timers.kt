@@ -33,13 +33,25 @@ object Timers {
         val now = System.currentTimeMillis()
         val a = runCatching { org.json.JSONArray(Prefs(context).timersJson) }.getOrNull() ?: return emptyList()
         return (0 until a.length()).map { a.getJSONObject(it) }
-            .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("label")) }
+            .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("label"), it.optLong("from")) }
             .filter { it.at > now - 10_000 }.sortedBy { it.at }
     }
     fun save(context: Context, list: List<WatchTimer>) {
+        // Keep the first known start time of each timer (the tile's ring drains from it).
+        val known = runCatching { org.json.JSONArray(Prefs(context).timersJson) }.getOrNull()
+            ?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.associate { it.optString("id") to it.optLong("from") } } ?: emptyMap()
+        val now = System.currentTimeMillis()
         val a = org.json.JSONArray()
-        for (t in list.distinctBy { it.id }.sortedBy { it.at }) a.put(org.json.JSONObject().put("id", t.id).put("at", t.at).put("label", t.label))
-        Prefs(context).timersJson = a.toString()
+        for (t in list.distinctBy { it.id }.sortedBy { it.at }) {
+            val from = listOf(known[t.id] ?: 0L, t.from).filter { it in 1 until t.at }.minOrNull() ?: now
+            a.put(org.json.JSONObject().put("id", t.id).put("at", t.at).put("label", t.label).put("from", from))
+        }
+        val p = Prefs(context)
+        if (p.timersJson != a.toString()) {
+            p.timersJson = a.toString()
+            // The TARS tile shows a running timer as a countdown ring: redraw it.
+            runCatching { androidx.wear.tiles.TileService.getUpdater(context).requestUpdate(TarsTileService::class.java) }
+        }
     }
     private fun forget(context: Context, id: String) = save(context, active(context).filter { it.id != id })
 
