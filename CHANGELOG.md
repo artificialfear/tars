@@ -1,5 +1,9 @@
 # Changelog
 
+## Watch build 19 (Dec 14, 2026)
+- **Timer ring in the app.** While a timer runs, an amber ring around the edge of the TARS screen drains smoothly as time runs out (the pill stays too).
+- **The tile's ring now moves.** The watch works the ring and the minutes out from its own clock, so they count down live instead of waiting for Wear OS to redraw the tile.
+
 ## 2.24.0 / Worker 2.18.0 (Dec 14, 2026)
 - **No more thinking out loud.** TARS sometimes said his plan before answering ("That's the same question as before, so I'll check the band data again") or where an answer came from ("the status says…", "no search needed"). He's told not to, and any sentence like that is now dropped before it's spoken or shown.
 - **The quest board shows all your quests.** The Crawl packs each quest into one field; TARS was only reading the quests he'd added himself. He now reads every quest, and adds new ones in exactly the format The Crawl uses.

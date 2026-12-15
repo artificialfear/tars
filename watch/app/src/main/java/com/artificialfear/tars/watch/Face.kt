@@ -87,3 +87,38 @@ class SlabsView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         if (isShown) { if (state == FaceState.IDLE) postInvalidateDelayed(50) else postInvalidateOnAnimation() }
     }
 }
+
+/**
+ * Build 19: the timer ring around the edge of the app screen (same look as the tile's countdown). A dark track,
+ * and an amber arc from 12 o'clock that drains clockwise as the timer runs out, redrawn every frame while one runs.
+ */
+class TimerRingView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private var at = 0L
+    private var from = 0L
+    private val dp = resources.displayMetrics.density
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f * dp; color = Color.rgb(0x24, 0x24, 0x24) }
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f * dp; strokeCap = Paint.Cap.ROUND; color = Color.rgb(0xEF, 0x9F, 0x27) }
+    private val oval = RectF()
+
+    /** Show a timer ending at [endAt] that was set at [setAt] (0 = unknown: the ring starts full now). Null hides it. */
+    fun show(endAt: Long?, setAt: Long) {
+        val now = System.currentTimeMillis()
+        if (endAt == null || endAt <= now) { if (at != 0L) { at = 0L; invalidate() }; return }
+        if (endAt != at) { at = endAt; from = if (setAt in 1 until endAt) setAt else now; invalidate() }
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (at == 0L) return
+        val now = System.currentTimeMillis()
+        val left = (at - now).coerceAtLeast(0L)
+        val total = (at - from).coerceAtLeast(1L)
+        val inset = track.strokeWidth / 2 + 2f * dp
+        oval.set(inset, inset, width - inset, height - inset)
+        c.drawArc(oval, 0f, 360f, false, track)
+        val sweep = 360f * left / total
+        if (sweep > 0.5f) c.drawArc(oval, -90f, sweep, false, arc)
+        if (left > 0 && isShown) postInvalidateDelayed(33)   // about 30 frames a second: smooth, light on battery
+        else if (left == 0L) { at = 0L; invalidate() }
+    }
+}
+

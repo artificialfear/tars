@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var cue: View
     private lateinit var timerPill: TextView
     private lateinit var slabs: SlabsView
+    private lateinit var ring: TimerRingView
     private var pulse: ObjectAnimator? = null
     private var ticker: kotlinx.coroutines.Job? = null
     private var upAt = 0L                 // when a timer last hit zero on screen ("TIME'S UP" for a few seconds)
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
         cue = findViewById(R.id.cue)
         timerPill = findViewById(R.id.timer)
         slabs = findViewById(R.id.slabs)
+        ring = findViewById(R.id.ring)
         timerPill.setOnClickListener { status.text = "Long-press the timer to cancel it." }
         timerPill.setOnLongClickListener { cancelShownTimer(); true }
 
@@ -602,6 +604,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (shown != null) upAt = 0L
+        ring.show(shown?.at, shown?.from ?: 0L)
         if (text == null || (upAt > 0 && now - upAt > 8000)) {
             if (upAt > 0 && now - upAt > 8000) { Timers.save(this, running); upAt = 0L }
             if (timerPill.visibility != View.GONE) { timerPill.visibility = View.GONE; setReplyBottom(62) }
