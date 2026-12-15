@@ -1,5 +1,9 @@
 # Changelog
 
+## Worker 2.29.0 / app 2.34.0 / watch build 22 (2026-12-15)
+- Watch "Uplink trouble: Software caused connection abort" (several times 12/15, mostly reminders): Wear OS drops the connection mid-answer (usually when it swaps Bluetooth and Wi-Fi), but the uplink finishes anyway (the 9:05 Levi reminder was saved, Mat asked again). The watch now sends a request id; the uplink keeps the finished answer 5 min (KV "ask:<id>"); on a dropped connection the watch shows "Signal dropped · getting his answer…", fetches it from GET /ask/result (waits up to 20 s, never re-runs anything) and says the part he hadn't heard yet.
+- Prompt: no "Stat-wise, that's a CHA task" or "that note isn't durable, so I'll skip it" aloud (shorter reminder answers); a time a minute or two ahead is still ahead (9:03 AM: he refused 9:05).
+
 ## Worker 2.28.2 / app 2.33.3 (2026-12-15)
 - Etiquette by voice: taking a mark off works any time that day ("take no instrument off Lela"), not only right after it. Earlier days still go through the Hub screen.
 
