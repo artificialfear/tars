@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-                .apply { if (android.os.Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, BIAS) }
+                .apply { if (android.os.Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, bias()) }
         )
     }
 
@@ -277,7 +277,24 @@ class MainActivity : ComponentActivity() {
         "flute", "clarinet", "bass clarinet", "alto sax", "tenor sax", "bari sax", "trumpet", "French horn", "trombone",
         "euphonium", "tuba", "percussion", "mallets", "snare", "Band Ninja",
         "quest board", "The Crawl", "quests", "Stand Down", "Showtime", "Intermission", "Rip and Tear", "Movie Room",
+        "metronome", "tuner", "not yet", "take that back", "passed", "who's in line", "call the next student",
     )
+
+    // Build 23: the class roster too (first and full names, from the Hub through the uplink), refreshed twice a day.
+    private fun bias(): ArrayList<String> {
+        val names = prefs.rosterNames.split("\n").filter { it.isNotBlank() }
+        val firsts = names.map { it.substringBefore(' ') }.distinct()
+        return ArrayList((BIAS + firsts + names).distinct().take(500))
+    }
+
+    private fun refreshRoster() {
+        if (!prefs.ready || System.currentTimeMillis() - prefs.rosterAt < 12 * 3600_000L) return
+        lifecycleScope.launch {
+            val names = withContext(Dispatchers.IO) { runCatching { uplink.roster() }.getOrNull() } ?: return@launch
+            if (names.isNotEmpty()) prefs.rosterNames = names.joinToString("\n")
+            prefs.rosterAt = System.currentTimeMillis()
+        }
+    }
 
     private fun stopListeningUi() {
         listening = false
@@ -761,6 +778,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshRoster()
         ticker?.cancel()
         ticker = lifecycleScope.launch { while (true) { tick(); delay(1000) } }
         // Pick up timers set on the phone too (and drop ones cancelled there).
