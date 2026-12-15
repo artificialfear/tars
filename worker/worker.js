@@ -55,7 +55,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.23.0";
+const VERSION = "2.23.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1388,7 +1388,7 @@ const HEALTH = {
   } },
   home: { name: "Home Assistant", on: (env) => homeReady(env), run: (env) => listHome(env) },
   band: { name: "The band sheets", on: (env) => !!env.GOOGLE_REFRESH_TOKEN, run: (env) => bandCheck(env) },
-  crawl: { name: "The Crawl", on: (env) => crawlKeyed(env), run: (env) => crawlToken(env, Date.now() + 3600e3) },
+  crawl: { name: "The Crawl", on: (env) => crawlKeyed(env), run: (env) => crawlToken(env, Date.now(), true) },   // fresh: really ask Google
 };
 async function healthNow(env) {
   const out = {};
