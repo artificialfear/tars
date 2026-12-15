@@ -135,46 +135,46 @@ class ToolsActivity : Activity() {
 
     // =============== METRONOME ===============
 
+    // Build 31 (Mat 12/15: BUZZ/TUNER were off the bottom of the round screen): a tighter layout with the tempo
+    // between − and +, no title or hint lines. Long-press − / + = 10 BPM.
     private fun showMetronome(start: Boolean) {
         stopAll()
         mode = "metronome"
         root.removeAllViews()
         val col = column()
-        col.addView(label("METRONOME", 13f, DIM, bold = true))
-        bpmText = label(bpm.toString(), 54f, CREAM, bold = true)
-        col.addView(bpmText)
-        col.addView(label("BPM · turn the bezel", 11f, DIM))
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        col.addView(dots, lp(wrap = true).apply { topMargin = dp(6); bottomMargin = dp(6) })
+        col.addView(dots, lp(wrap = true).apply { bottomMargin = dp(2) })
         drawDots()
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(pill("−", SKY) { nudge(-1) }.also { it.setOnLongClickListener { nudge(-10); true }; it.setPadding(0, 0, 0, 0); it.textSize = 20f }, round())
+        bpmText = label(bpm.toString(), 44f, CREAM, bold = true).apply { minWidth = dp(86) }
+        top.addView(bpmText)
+        top.addView(pill("+", SKY) { nudge(1) }.also { it.setOnLongClickListener { nudge(10); true }; it.setPadding(0, 0, 0, 0); it.textSize = 20f }, round())
+        col.addView(top)
+        col.addView(label("BPM", 10f, DIM))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(pill("−", SKY) { nudge(-1) }.also { it.setOnLongClickListener { nudge(-5); true } }, small())
-        meterText = pill("$beats/4", SKY) { beats = if (beats >= 7) 1 else beats + 1; prefs.metronomeBeats = beats; meterText.text = meterLabel(); drawDots(); if (running) { ui.removeCallbacks(restart); ui.postDelayed(restart, 350) } }
-        meterText.text = meterLabel()
-        row.addView(meterText, small())
-        row.addView(pill("+", SKY) { nudge(1) }.also { it.setOnLongClickListener { nudge(5); true } }, small())
-        col.addView(row)
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        meterText = pill(meterLabel(), SKY) { beats = if (beats >= 7) 1 else beats + 1; prefs.metronomeBeats = beats; meterText.text = meterLabel(); drawDots(); if (running) { ui.removeCallbacks(restart); ui.postDelayed(restart, 350) } }
+        row.addView(meterText, small(h = 32))
+        row.addView(pill("TAP", SKY) { tap() }, small(h = 32))
+        col.addView(row, lp(wrap = true).apply { topMargin = dp(4) })
         startBtn = pill("START", CORAL) { if (running) stopBeat() else startBeat() }
-        row2.addView(startBtn, small(wide = true))
-        row2.addView(pill("TAP", SKY) { tap() }, small())
-        col.addView(row2, lp(wrap = true).apply { topMargin = dp(6) })
+        col.addView(startBtn, small(wide = true, h = 34).apply { topMargin = dp(5) })
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         styleBtn = pill(styleLabel(), DIM) {
             val list = styles()
             prefs.metronomeStyle = list[(list.indexOf(style()) + 1) % list.size]
             styleBtn.text = styleLabel()
             if (running) startBeat()
-        }
-        row3.addView(styleBtn, small())
-        row3.addView(pill("TUNER ›", DIM) { showTuner() }, small())
-        col.addView(row3, lp(wrap = true).apply { topMargin = dp(6) })
+        }.apply { textSize = 10f; setPadding(dp(8), 0, dp(8), 0) }
+        row3.addView(styleBtn, small(h = 28))
+        row3.addView(pill("TUNER", DIM) { showTuner() }.apply { textSize = 10f; setPadding(dp(8), 0, dp(8), 0) }, small(h = 28))
+        col.addView(row3, lp(wrap = true).apply { topMargin = dp(5) })
         root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.requestFocus()
         if (start) startBeat()
     }
 
-    private fun meterLabel() = if (beats == 1) "no accent" else "$beats beats"
+    private fun meterLabel() = if (beats == 1) "NO ACCENT" else "$beats/BAR"
 
     private fun nudge(d: Int) {
         bpm = (bpm + d).coerceIn(30, 300)
@@ -239,7 +239,7 @@ class ToolsActivity : Activity() {
     }.getOrDefault(false)
     private fun styles(): List<String> = if (clicksOk()) listOf("click", "tick", "pulse") else listOf("tick", "pulse")
     private fun style(): String = prefs.metronomeStyle.takeIf { it in styles() } ?: styles().first()
-    private fun styleLabel() = "BUZZ: " + style().uppercase()
+    private fun styleLabel() = "BUZZ " + style().uppercase()
 
     private fun startBeat() {
         stopAll()
@@ -455,10 +455,11 @@ class ToolsActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
     private fun lp(wrap: Boolean) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    private fun small(wide: Boolean = false) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply {
+    private fun small(wide: Boolean = false, h: Int = 38) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(h)).apply {
         marginStart = dp(3); marginEnd = dp(3)
-        if (wide) width = dp(82)
+        if (wide) width = dp(96)
     }
+    private fun round() = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun label(t: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = t; textSize = sp; setTextColor(color); gravity = Gravity.CENTER
         if (bold) typeface = Typeface.DEFAULT_BOLD
