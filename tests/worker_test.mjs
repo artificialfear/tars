@@ -1212,5 +1212,25 @@ env.HA_TOKEN = "tok";
   r = await call("/hub/do", { action: "rbhLiveMark", row: 3 }); check(r.status === 400 && hubSent[hubSent.length - 1].action !== "rbhLiveMark", "hub: only etiquette and the line can be sent");
   store.delete("hub:refresh"); globalThis.fetch = real; store.delete("ctx:warm");
 }
+// --- 2.29: a dropped watch stream can fetch its finished answer by request id
+{
+  const H = { "X-Access-Code": "c", "Content-Type": "application/json" };
+  globalThis.askReplies = []; globalThis.askStream = [["Copy that. ", "Stand by."]];
+  const rid = "abcd1234-ef56-7890-abcd-1234567890ab";
+  const r1 = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: H, body: JSON.stringify({ text: "status?", stream: true, device: "watch", rid }) }), env, ctx);
+  await r1.text(); await settle();
+  check(store.has("ask:" + rid) && /Stand by/.test(JSON.parse(store.get("ask:" + rid)).text), "2.29: finished answer saved under the request id");
+  const g = await (await worker.fetch(new Request("https://w/ask/result?rid=" + rid, { headers: H }), env, ctx)).json();
+  check(g.ok && /Copy that/.test(g.answer.text), "2.29: /ask/result returns it");
+  const sent = globalThis.askSent.length;
+  const g2 = await (await worker.fetch(new Request("https://w/ask/result?rid=nothere-12345678&wait=1", { headers: H }), env, ctx)).json();
+  check(!g2.ok && g2.pending && globalThis.askSent.length === sent, "2.29: unknown id → pending, and nothing is asked again");
+  const g3 = await worker.fetch(new Request("https://w/ask/result?rid=x", { headers: H }), env, ctx);
+  check(g3.status === 400, "2.29: a bad id is refused");
+  const brainSrc = (await import("node:fs")).readFileSync(new URL("../worker/lib/brain.js", import.meta.url), "utf8");
+  const sys = brainSrc;
+  check(/Never mention the stat/.test(sys) && /a minute or two away/.test(sys) && /never say aloud that you are or aren't saving/.test(sys), "2.29: no stat or memory narration; a time two minutes away is still ahead");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

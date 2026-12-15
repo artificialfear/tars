@@ -327,10 +327,12 @@ class MainActivity : ComponentActivity() {
             started = { runOnUiThread { if (myGen == gen) voiceStarted() } },
             ended = { runOnUiThread { liveEnded(myGen) } },
         ).also { live = it }
+        val rid = java.util.UUID.randomUUID().toString()
+        var gotDone = false
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    uplink.askStream(text, history.toList(), useLive, object : Uplink.Stream {
+                    uplink.askStream(text, history.toList(), useLive, rid = rid, s = object : Uplink.Stream {
                         override fun sentence(text: String) = runOnUiThread {
                             if (myGen != gen) return@runOnUiThread
                             if (shown.isEmpty()) { buzz(); tr.mark("sentence") }
@@ -341,7 +343,7 @@ class MainActivity : ComponentActivity() {
                         }
                         override fun audio(rate: Int, pcm: ByteArray) { if (myGen == gen && liveOk) myLive?.write(rate, pcm) }
                         override fun lookup(what: String) = runOnUiThread { if (myGen == gen && shown.isEmpty()) lookupClip() }
-                        override fun done(a: Answer) = runOnUiThread { if (myGen == gen) answer(text, a, tr, shown) }
+                        override fun done(a: Answer) { gotDone = true; runOnUiThread { if (myGen == gen) answer(text, a, tr, shown) } }
                         override fun voice(state: String, hadAudio: Boolean) {
                             if (state == "end") myLive?.end()
                             else runOnUiThread { if (myGen == gen) liveFailed() }
@@ -350,6 +352,14 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 if (myGen != gen) return@launch
+                // The connection dropped (Wear OS "Software caused connection abort" when it swaps Bluetooth and
+                // Wi-Fi, 12/15) but the uplink finishes the answer anyway: fetch it instead of failing (build 22).
+                if (e is java.io.IOException && !gotDone) {
+                    status.text = "Signal dropped · getting his answer…"
+                    val got = runCatching { withContext(Dispatchers.IO) { uplink.askResult(rid) } }.getOrNull()
+                    if (myGen != gen) return@launch
+                    if (got != null) { recovered(text, got, tr, shown); return@launch }
+                }
                 cue(Cue.Kind.FAIL)
                 reply.text = "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
                 status.text = ""
@@ -357,6 +367,20 @@ class MainActivity : ComponentActivity() {
                 stopVoice(); done()
             }
         }
+    }
+
+    /**
+     * A dropped stream's answer, fetched afterwards. The saved answer has no voice field, so answer() treats the
+     * live voice as failed: what already came plays, then the clip voice says the rest (tail = text not yet received).
+     */
+    private fun recovered(text: String, a: Answer, tr: Trace, shown: StringBuilder) {
+        val got = spoken.joinToString(" ").trim()
+        val rest = when {
+            got.isEmpty() -> a.text
+            a.text.startsWith(got) -> a.text.substring(got.length).trim()
+            else -> ""
+        }
+        answer(text, a.copy(tail = rest), tr, shown)
     }
 
     /** The answer is complete (his voice may still be playing). */

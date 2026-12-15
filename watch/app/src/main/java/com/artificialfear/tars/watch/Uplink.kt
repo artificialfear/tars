@@ -183,11 +183,12 @@ class Uplink(private val prefs: Prefs) {
      * Streamed answer: each sentence as TARS writes it, then the answer; with [live], his voice comes in the same
      * stream (worker 2.25). Returns when the stream ends. Throws if it breaks before the answer is complete.
      */
-    fun askStream(text: String, history: List<Pair<String, String>>, live: Boolean, s: Stream) {
+    fun askStream(text: String, history: List<Pair<String, String>>, live: Boolean, s: Stream, rid: String = "") {
         val hist = JSONArray()
         for ((role, t) in history.takeLast(8)) hist.put(JSONObject().put("role", role).put("text", t))
         val body = JSONObject().put("text", text).put("history", hist).put("device", "watch").put("stream", true)
         if (live) body.put("voice", "live")
+        if (rid.isNotEmpty()) body.put("rid", rid)
         val c = post("/ask", body, 45_000)
         var answered = false
         var voiceSaid = false
@@ -215,6 +216,21 @@ class Uplink(private val prefs: Prefs) {
             if (answered && live && !voiceSaid) s.voice("end", true)        // stream cut after the answer: play what came
             c.disconnect()
         }
+    }
+
+    /**
+     * The answer of an /ask whose connection dropped (worker 2.29, build 22): the uplink keeps finishing it and saves
+     * it under [rid]. Waits up to ~20 s on the uplink's side. Null if it never finished. Never re-runs anything.
+     */
+    fun askResult(rid: String): Answer? {
+        val c = URL(prefs.uplink + "/ask/result?rid=" + java.net.URLEncoder.encode(rid, "UTF-8")).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 30_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) return null
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            return if (j.optBoolean("ok")) j.optJSONObject("answer")?.let { answerOf(it) } else null
+        } finally { c.disconnect() }
     }
 
     /** The mic just opened: the uplink gathers the slow context while Mat talks (worker 2.25). */

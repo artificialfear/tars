@@ -62,7 +62,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.28.2";
+const VERSION = "2.29.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -171,6 +171,10 @@ export default {
           ctx.waitUntil((async () => {
             try {
               const r = await askTars(body, env, url.origin, log, emit, voice);
+              // Keep the finished answer 5 min under the watch's request id, so a dropped connection (Wear OS:
+              // "Software caused connection abort", 12/15) can fetch it instead of asking again (worker 2.29).
+              const rid = askRid(body.rid);
+              if (rid && env.KV) ctx.waitUntil(kvPutRetry(env, "ask:" + rid, JSON.stringify(r), 3, 300).catch(() => {}));
               await emit({ type: "done", ...r, ...(voice ? { voice: voice.live ? "live" : "fail" } : {}) });
               if (voice) { await voice.end(); await emit({ type: "voice", state: voice.failed ? "fail" : "end", bytes: voice.audioBytes }); }
             }
@@ -178,6 +182,19 @@ export default {
             finally { await w.close().catch(() => {}); }
           })());
           return new Response(readable, { headers: { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" } });
+        }
+        // GET /ask/result?rid=…: the answer of an /ask whose stream was cut (worker 2.29). Waits up to 20 s for it
+        // to finish; {ok:false, pending:true} if it hasn't. Never runs anything itself, so nothing is done twice.
+        case "/ask/result": {
+          const rid = askRid(url.searchParams.get("rid"));
+          if (!rid || !env.KV) return json({ ok: false, error: "No request id." }, 400);
+          const until = Date.now() + Math.min(Number(url.searchParams.get("wait")) || 20000, 25000);
+          for (;;) {
+            const r = await env.KV.get("ask:" + rid, "json");
+            if (r) return json({ ok: true, answer: r });
+            if (Date.now() > until) return json({ ok: false, pending: true });
+            await new Promise((res) => setTimeout(res, 1000));
+          }
         }
         // The watch opened its mic (worker 2.25): fetch the slow context while Mat is still talking, so /ask can
         // start Claude at once. Answers right away; the work goes on in the background.
@@ -835,9 +852,12 @@ async function readAllCalendars(env, tz, days) {
 /* ------------------------------------------------------------------ storage helpers */
 
 // KV allows about one write per second to the same key; wait and try again instead of failing.
-async function kvPutRetry(env, key, value, tries = 3) {
+// A request id from the watch: 8-40 letters, digits or dashes, else null.
+function askRid(v) { const s = String(v || ""); return /^[A-Za-z0-9-]{8,40}$/.test(s) ? s : null; }
+
+async function kvPutRetry(env, key, value, tries = 3, ttl = 0) {
   for (let i = 0; ; i++) {
-    try { return await env.KV.put(key, value); }
+    try { return await env.KV.put(key, value, ttl ? { expirationTtl: Math.max(60, ttl) } : undefined); }
     catch (e) { if (i >= tries - 1 || !/429|too many/i.test(String(e && e.message))) throw e; await new Promise((r) => setTimeout(r, 1100 * (i + 1))); }
   }
 }
