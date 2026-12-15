@@ -300,7 +300,33 @@ class MainActivity : ComponentActivity() {
 
     // ---------------- asking ----------------
 
+    /** Metronome / tuner by voice: opened on the watch at once, no uplink (works with no signal; build 23). */
+    private fun runLocal(c: Local.Cmd, text: String) {
+        ++gen
+        busy = false
+        status.text = "“$text”"
+        buzz()
+        when (c) {
+            is Local.Cmd.Metronome -> {
+                val bpm = if (c.bpm > 0) c.bpm else prefs.metronomeBpm
+                reply.text = "Metronome · $bpm"
+                ToolsActivity.metronome(this, bpm, c.beats)
+            }
+            Local.Cmd.Tuner -> { reply.text = "Tuner"; ToolsActivity.tuner(this) }
+            Local.Cmd.StopTool -> { reply.text = "Stopped."; ToolsActivity.stop(this) }
+        }
+    }
+
+    private fun openTool(t: org.json.JSONObject) {
+        when (t.optString("kind")) {
+            "metronome" -> ToolsActivity.metronome(this, t.optInt("bpm", 0).takeIf { it in 30..300 } ?: prefs.metronomeBpm, t.optInt("beats", 0))
+            "tuner" -> ToolsActivity.tuner(this)
+            "stop" -> ToolsActivity.stop(this)
+        }
+    }
+
     private fun ask(text: String) {
+        Local.parse(text)?.let { runLocal(it, text); return }
         if (System.currentTimeMillis() - lastTalk > 5 * 60_000) history.clear()
         lastTalk = System.currentTimeMillis()
         val myGen = ++gen
@@ -360,6 +386,17 @@ class MainActivity : ComponentActivity() {
                     if (myGen != gen) return@launch
                     if (got != null) { recovered(text, got, tr, shown); return@launch }
                 }
+                // No uplink: a plain timer still gets set here (offline basics, build 23).
+                if (e is java.io.IOException) Local.timer(text)?.let { (secs, label) ->
+                    val at = System.currentTimeMillis() + secs * 1000
+                    Timers.set(this@MainActivity, WatchTimer("w" + System.currentTimeMillis(), at, label, System.currentTimeMillis()))
+                    tick()
+                    reply.text = "No signal, so I set it on the watch: " + clock(secs * 1000) + (if (label.isNotBlank()) " · $label" else "") + "."
+                    status.text = "Offline timer"
+                    answerDone = true
+                    stopVoice(); done()
+                    return@launch
+                }
                 cue(Cue.Kind.FAIL)
                 reply.text = "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
                 status.text = ""
@@ -399,6 +436,7 @@ class MainActivity : ComponentActivity() {
         if (liveOk && a.voice != "live") liveFailed()              // an older uplink, or the stream never started
         else if (!liveOk && a.tail.isNotBlank()) enqueue(a.tail)
         if (a.standDown) SongService.stop(this@MainActivity)
+        a.tool?.let { openTool(it) }
         for (t in a.timers) Timers.set(this@MainActivity, t)
         for (id in a.timerCancel) Timers.cancel(this@MainActivity, id)
         if (a.timers.isNotEmpty() || a.timerCancel.isNotEmpty()) tick()

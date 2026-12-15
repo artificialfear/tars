@@ -12,6 +12,16 @@ const val DEFAULT_UPLINK = "https://tars-uplink.mathew-t-graham.workers.dev"
 /** Where the uplink is and the access code, kept on the watch only. */
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("tars", Context.MODE_PRIVATE)
+    /** Band tools (build 23): last metronome tempo / beats per bar, tuner key (C, B♭, E♭, F). */
+    var metronomeBpm: Int
+        get() = p.getInt("metBpm", 92)
+        set(v) = p.edit().putInt("metBpm", v).apply()
+    var metronomeBeats: Int
+        get() = p.getInt("metBeats", 4)
+        set(v) = p.edit().putInt("metBeats", v).apply()
+    var tunerKey: String
+        get() = p.getString("tunerKey", "C") ?: "C"
+        set(v) = p.edit().putString("tunerKey", v).apply()
     var uplink: String
         get() = p.getString("uplink", DEFAULT_UPLINK) ?: DEFAULT_UPLINK
         set(v) = p.edit().putString("uplink", v.trim().trimEnd('/')).apply()
@@ -99,6 +109,8 @@ data class Answer(
     val timing: JSONObject? = null, val kind: String = "plain",
     /** "live" when the uplink is streaming his voice in this answer, "fail" if it couldn't, "" from older uplinks. */
     val voice: String = "",
+    /** A band tool TARS opened by tag (build 23): {kind: metronome|tuner|stop, bpm, beats}. */
+    val tool: JSONObject? = null,
 )
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
@@ -155,15 +167,17 @@ class Uplink(private val prefs: Prefs) {
         var standDown = false
         val timers = mutableListOf<WatchTimer>()
         val cancels = mutableListOf<String>()
+        var tool: JSONObject? = null
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
+            tool = tool ?: o.optJSONObject("tool")
             song = song ?: Song.of(o.optJSONObject("song"))
             if (o.optBoolean("standDown")) standDown = true
             o.optJSONObject("timer")?.let { t -> if (t.optLong("at") > 0) timers.add(WatchTimer(t.optString("id"), t.optLong("at"), t.optString("label"), System.currentTimeMillis())) }
             o.optJSONArray("timerCancel")?.let { c -> for (k in 0 until c.length()) cancels.add(c.optString(k)) }
         }
         return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels,
-            j.optJSONObject("timing"), j.optString("kind", "plain"), j.optString("voice", ""))
+            j.optJSONObject("timing"), j.optString("kind", "plain"), j.optString("voice", ""), tool)
     }
 
     /** What the answer stream sends besides the final answer (build 21). Called on the network thread. */
