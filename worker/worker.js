@@ -62,7 +62,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.29.0";
+const VERSION = "2.29.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -329,12 +329,19 @@ export default {
         case "/perf": {
           if (!env.KV) return json({ error: "No KV." }, 501);
           if (request.method === "POST") {
-            const r = addTrace(await kvGet(env, "perf", []), body);
-            if (r.added) ctx.waitUntil(env.KV.put("perf", JSON.stringify(r.list)).catch(() => {}));
-            return json({ ok: r.added });
+            // Kept here and written at most every 10 min or 10 traces (2.29: KV writes are capped at 1,000 a day).
+            if (!addTrace([], body).added) return json({ ok: false });
+            perfPending.push(body);
+            if (perfPending.length < 10 && Date.now() - perfWroteAt < 10 * 60000) return json({ ok: true, held: perfPending.length });
+            const batch = perfPending.splice(0); perfWroteAt = Date.now();
+            let list = await kvGet(env, "perf", []), added = 0;
+            for (const t of batch) { const r = addTrace(list, t); if (r.added) { list = r.list; added++; } }
+            if (added) ctx.waitUntil(env.KV.put("perf", JSON.stringify(list)).catch(() => {}));
+            return json({ ok: added > 0 });
           }
-          if (url.searchParams.get("clear") === "1") { await env.KV.delete("perf"); return json({ ok: true, cleared: true }); }
-          const list = await kvGet(env, "perf", []);
+          if (url.searchParams.get("clear") === "1") { perfPending.length = 0; await env.KV.delete("perf"); return json({ ok: true, cleared: true }); }
+          let list = await kvGet(env, "perf", []);
+          for (const t of perfPending) { const r = addTrace(list, t); if (r.added) list = r.list; }   // not written yet
           const sum = summarize(list);
           return json({ ok: true, turns: list.length, summary: sum, text: summaryText(sum), ...(url.searchParams.get("raw") === "1" ? { items: list } : {}) });
         }
@@ -372,7 +379,7 @@ export default {
               }
             }
             if (body.anthropic && Number.isFinite(Number(body.anthropic.amount))) {
-              const totals = await kvGet(env, "spend:total", { usd: 0 });
+              const totals = { usd: await spendTotal(env) };
               s.anthropic = { amount: Number(body.anthropic.amount), asOf: new Date().toISOString().slice(0, 10), expires: String(body.anthropic.expires || "").slice(0, 10), baseline: totals.usd };
             }
             await env.KV.put("settings", JSON.stringify(s));
@@ -725,9 +732,22 @@ async function recordSpend(env, u) {
   const month = new Date().toISOString().slice(0, 7);
   const m = await kvGet(env, "spend:" + month, { usd: 0, calls: 0, searches: 0 });
   m.usd += usd; m.calls += 1; m.searches += u.searches;
-  const t = await kvGet(env, "spend:total", { usd: 0 });
-  t.usd += usd;
-  await Promise.all([env.KV.put("spend:" + month, JSON.stringify(m), { expirationTtl: 400 * 86400 }), env.KV.put("spend:total", JSON.stringify(t))]);
+  // The running total rides in the month's record, so each call is ONE KV write (worker 2.29: free plan = 1,000
+  // writes a day). A new month starts from last month's total (or the old "spend:total" key, written until 2.28).
+  if (!Number.isFinite(m.total)) m.total = (await spendTotal(env, month)) - (m.usd - usd);
+  m.total += usd;
+  await env.KV.put("spend:" + month, JSON.stringify(m), { expirationTtl: 400 * 86400 });
+}
+
+// All-time spend: the newest month record's running total, else the old "spend:total" key (worker 2.29).
+async function spendTotal(env, month) {
+  month = month || new Date().toISOString().slice(0, 7);
+  for (let i = 0; i < 3; i++) {
+    const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 - i, 1)).toISOString().slice(0, 7);
+    const m = await kvGet(env, "spend:" + d, null);
+    if (m && Number.isFinite(m.total)) return m.total;
+  }
+  return (await kvGet(env, "spend:total", { usd: 0 })).usd || 0;
 }
 
 function cleanSystem(sys) {
@@ -857,6 +877,9 @@ async function readAllCalendars(env, tz, days) {
 // A request id from the watch: 8-40 letters, digits or dashes, else null.
 function askRid(v) { const s = String(v || ""); return /^[A-Za-z0-9-]{8,40}$/.test(s) ? s : null; }
 
+// /perf traces not yet written to KV (this isolate only; a few may be lost when it shuts down).
+const perfPending = []; let perfWroteAt = 0;
+
 async function kvPutRetry(env, key, value, tries = 3, ttl = 0) {
   for (let i = 0; ; i++) {
     try { return await env.KV.put(key, value, ttl ? { expirationTtl: Math.max(60, ttl) } : undefined); }
@@ -926,7 +949,7 @@ async function usageReport(env, freshFish) {
   const s = await getSettings(env);
   const month = new Date().toISOString().slice(0, 7);
   const spend = await kvGet(env, "spend:" + month, { usd: 0, calls: 0, searches: 0 });
-  const total = await kvGet(env, "spend:total", { usd: 0 });
+  const total = { usd: await spendTotal(env, month) };
   const fish = await fishCredit(env, freshFish === "force");
   const warnings = [];
   // The "-free" Fish models don't use credit, so a zero balance only matters on a paid model.
@@ -1060,8 +1083,11 @@ async function appendConvo(env, turns, device) {
 const WARM_MS = 30000;
 async function slowContext(env, tz, homeOn, saved) {
   if (saved && env.KV) {
-    const c = await kvGet(env, "ctx:warm", null).catch(() => null);
-    if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at) return { ...c.v, warm: true };
+    const [c, convo] = await Promise.all([kvGet(env, "ctx:warm", null).catch(() => null), kvGet(env, "convo", []).catch(() => [])]);
+    // Any turn finished since the copy was made (an action may have changed the house) makes it stale (2.29:
+    // replaces deleting the copy after actions, one KV write fewer).
+    const lastTurn = convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0;
+    if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at && c.at > lastTurn) return { ...c.v, warm: true };
   }
   const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
@@ -1098,10 +1124,14 @@ async function warmUp(env, body, log) {
   if (!env.KV) return { saved: false };
   const tz = tzOf(env), homeOn = homeReady(env);
   const v = await slowContext(env, tz, homeOn, false);
-  await env.KV.put("ctx:warm", JSON.stringify({ at: Date.now(), homeOn, v }), { expirationTtl: 120 });
+  // When Claude was last asked: the newest conversation turn, or the last priming (kept in the warm copy itself),
+  // so no "claude:at" key is written on every question (worker 2.29: 1,000 KV writes a day on the free plan).
+  const [convo, prevWarm] = await Promise.all([kvGet(env, "convo", []).catch(() => []), kvGet(env, "ctx:warm", null).catch(() => null)]);
+  const last = Math.max(convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0, (prevWarm && prevWarm.primedAt) || 0);
+  const coldCache = Date.now() - last > 4 * 60000;
+  await env.KV.put("ctx:warm", JSON.stringify({ at: Date.now(), homeOn, v, primedAt: coldCache && env.ANTHROPIC_API_KEY ? Date.now() : (prevWarm && prevWarm.primedAt) || 0 }), { expirationTtl: 600 });
   let primed = false;
-  const last = Number(await env.KV.get("claude:at")) || 0;
-  if (env.ANTHROPIC_API_KEY && Date.now() - last > 4 * 60000) {
+  if (env.ANTHROPIC_API_KEY && coldCache) {
     const r = await callClaude(env, {
       model: model(env), max_tokens: 1, thinking: { type: "disabled" },
       system: [{ type: "text", text: askSystem(env, v, homeOn, String(body.device || "watch")), cache_control: { type: "ephemeral" } }],
@@ -1112,7 +1142,6 @@ async function warmUp(env, body, log) {
       const j = await r.json().catch(() => ({}));
       const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
       if (j.usage) { addUsage(usage, j.usage); await recordSpend(env, usage).catch(() => {}); }
-      await env.KV.put("claude:at", String(Date.now()), { expirationTtl: 3600 });
     } else log("warm", "Claude " + r.status);
   }
   return { saved: true, primed };
@@ -1183,7 +1212,6 @@ async function askTars(body, env, origin, log, emit, voice) {
     let r = await callClaude(env, payload);
     if (!r.ok && r.status === 400) { delete payload.tools; r = await callClaude(env, payload); }
     if (!r.ok) throw new Error("Claude " + r.status + ": " + (await r.text()).slice(0, 200));
-    if (env.KV) env.KV.put("claude:at", String(Date.now()), { expirationTtl: 3600 }).catch(() => {});   // /warm skips priming
     if (!onText) {
       const j = await r.json();
       if (j.usage) addUsage(usage, j.usage);
@@ -1477,7 +1505,6 @@ async function askTars(body, env, origin, log, emit, voice) {
     if (voice && tail) voice.say(tail);
   }
   // Something changed (lights, calendar, timers…): the context saved by /warm is out of date now.
-  if (actions.length && env.KV) await env.KV.delete("ctx:warm").catch(() => {});
   await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
   timing.total = Date.now() - T0;
   const kind = fromMail || looked ? "lookup" : usage.searches ? "search" : actions.length ? "action" : "plain";
