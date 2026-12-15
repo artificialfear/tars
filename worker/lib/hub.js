@@ -53,5 +53,5 @@ export async function hubCall(env, body) {
 export function hubSayLine(type, r) {
   if (r && r.ok) return r.text || "Done.";
   if (r && r.ask && Array.isArray(r.choices) && r.choices.length) return "Which one: " + r.choices.join(", or ") + "?";
-  return "Correction: " + ((r && r.error) || "the Hub didn't take that.") + (type === "etq" ? " Nothing was marked." : "");
+  return "Correction: " + ((r && r.error) || "the Hub didn't take that.") + (type === "etq" || type === "passoff" ? " Nothing was marked." : "");
 }

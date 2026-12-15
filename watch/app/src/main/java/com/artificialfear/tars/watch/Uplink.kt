@@ -19,6 +19,13 @@ class Prefs(context: Context) {
     var metronomeBeats: Int
         get() = p.getInt("metBeats", 4)
         set(v) = p.edit().putInt("metBeats", v).apply()
+    /** Student names from the Hub (build 23): speech hints so "Lela" isn't heard as "Lila". Newline-separated. */
+    var rosterNames: String
+        get() = p.getString("roster", "") ?: ""
+        set(v) = p.edit().putString("roster", v).apply()
+    var rosterAt: Long
+        get() = p.getLong("rosterAt", 0L)
+        set(v) = p.edit().putLong("rosterAt", v).apply()
     var tunerKey: String
         get() = p.getString("tunerKey", "C") ?: "C"
         set(v) = p.edit().putString("tunerKey", v).apply()
@@ -300,6 +307,18 @@ class Uplink(private val prefs: Prefs) {
     }
 
     /** Every timer the uplink is running (phone and watch), soonest first. */
+    /** Student names the uplink keeps from the Hub (worker 2.30), for speech hints. Empty when the Hub isn't connected. */
+    fun roster(): List<String> {
+        val c = URL(prefs.uplink + "/hub/roster").openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000; c.readTimeout = 10_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) return emptyList()
+            val a = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("names") ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+        } finally { c.disconnect() }
+    }
+
     fun timers(): List<WatchTimer> {
         val c = URL(prefs.uplink + "/alarms").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000; c.readTimeout = 10_000

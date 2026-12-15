@@ -450,9 +450,15 @@ export default {
         }
         case "/hub/do": {
           const action = String(body.action || "");
-          if (!["etq", "line"].includes(action)) return json({ error: "Not a Hub action TARS can do." }, 400);
+          if (!["etq", "line", "pass", "linewho", "call"].includes(action)) return json({ error: "Not a Hub action TARS can do." }, 400);
           try { const r = await hubCall(env, body); return json({ ...r, say: hubSayLine(action, r) }, r.ok || r.ask ? 200 : 400); }
           catch (e) { log("hub", e.message); return json({ ok: false, error: e.message, say: hubSayLine(action, { error: e.message }) }, 502); }
+        }
+        // Student names for the watch's speech hints (worker 2.30): the copy the schedule keeps (12 h).
+        case "/hub/roster": {
+          const c = env.KV ? await kvGet(env, "hub:roster", null) : null;
+          if (!c && env.KV && (await hubReady(env).catch(() => false))) ctx.waitUntil(refreshRoster(env).catch((e) => log("hub", e.message)));
+          return json({ ok: true, names: (c && c.names) || [], at: (c && c.at) || 0 });
         }
         case "/youtube": {
           try { return json({ ok: true, text: await ytStats(env) }); }
@@ -1103,14 +1109,15 @@ async function slowContext(env, tz, homeOn, saved) {
     ytReady(env).catch(() => false),
     hubReady(env).catch(() => false),
   ]);
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub };
+  const roster = hub && env.KV ? ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [] : [];
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster };
 }
 
 function askSystem(env, slow, homeOn, device) {
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
-    phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, device });
+    phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [], device });
 }
 
 function askTools(tz) {
@@ -1386,9 +1393,8 @@ async function askTars(body, env, origin, log, emit, voice) {
           act("change", true, ev.title + " → " + (patch.start || patch.title || patch.location || ""));
           extra.push(brain.changeLine("change", ev, patch, today));
         }
-      } else if ((t.type === "etq" || t.type === "passline") && hub) {
-        const body2 = t.type === "etq" ? { action: "etq", who: t.who, block: t.block, reason: t.reason, mode: t.mode }
-          : { action: "line", block: t.block, open: /^(yes|true|open|1)$/i.test(String(t.open || "")) };
+      } else if (["etq", "passline", "passoff", "linewho", "linecall"].includes(t.type) && hub) {
+        const body2 = hubBodyOf(t);
         const r = await hubCall(env, body2);
         act(t.type, !!r.ok, r.ok ? r.text : r.ask ? "asked which: " + (r.choices || []).join(" / ") : r.error);
         extra.push(hubSayLine(t.type, r));
@@ -1508,7 +1514,7 @@ async function askTars(body, env, origin, log, emit, voice) {
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
       else if (t.type === "tell") extra.push("Correction: that message didn't go through.");
-      else if (t.type === "etq" || t.type === "passline") extra.push(hubSayLine(t.type, { error: e.message }));
+      else if (["etq", "passline", "passoff", "linewho", "linecall"].includes(t.type)) extra.push(hubSayLine(t.type, { error: e.message }));
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }
@@ -1706,6 +1712,27 @@ async function healthCheck(env, minutes) {
   return next;
 }
 
+// A spoken Hub tag → the Hub action's body (worker 2.30).
+function hubBodyOf(t) {
+  switch (t.type) {
+    case "etq": return { action: "etq", who: t.who, block: t.block, reason: t.reason, mode: t.mode };
+    case "passline": return { action: "line", block: t.block, open: /^(yes|true|open|1)$/i.test(String(t.open || "")) };
+    case "passoff": return { action: "pass", who: t.who, block: t.block, num: t.num, mode: t.mode, note: t.note };
+    case "linewho": return { action: "linewho", block: t.block };
+    case "linecall": return { action: "call", who: t.who, block: t.block };
+  }
+}
+
+// Every student's "First Last" from the Hub, kept 12 h in KV for the speech hints and TARS's spelling (worker 2.30).
+const ROSTER_MS = 12 * 3600 * 1000;
+async function refreshRoster(env) {
+  const r = await hubCall(env, { action: "roster" });
+  if (!r.ok || !Array.isArray(r.names)) throw new Error(r.error || "The Hub didn't send the roster.");
+  const names = r.names.map((n) => String(n).slice(0, 60)).filter(Boolean).slice(0, 400);
+  await env.KV.put("hub:roster", JSON.stringify({ at: Date.now(), names }));
+  return names;
+}
+
 async function runSchedule(env) {
   if (!env.KV) return;
   const tz = tzOf(env);
@@ -1719,6 +1746,11 @@ async function runSchedule(env) {
   const step = (name, fn) => fn().catch((e) => writeLog(env, "schedule", name + ": " + e.message));
   await Promise.all([
     step("alarms", () => fireAlarms(env)),
+    step("roster", async () => {
+      if (!(await hubReady(env).catch(() => false))) return;
+      const c = await kvGet(env, "hub:roster", null);
+      if (!c || Date.now() - c.at > ROSTER_MS) await refreshRoster(env);
+    }),
     homeReady(env) ? step("arrival", () => arrivalCheck(env, tz, s, wall, minutes)) : null,
     s.leave.enabled && minutes % 5 === 0 && env.GOOGLE_REFRESH_TOKEN ? step("leave", () => leaveCheck(env, tz, s, wall)) : null,
     s.mail.enabled && minutes % 10 === 3 ? step("mail", () => mailCheck(env, s)) : null,
