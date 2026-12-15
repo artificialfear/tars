@@ -48,6 +48,14 @@ async function batch(env, id, ranges) {
 // Keep Google's copy of the band spreadsheets warm (worker 2.21). The first band question after a quiet spell took
 // ~12 s while Google reloaded the big sheets; reading one cell of each every few minutes keeps them loaded.
 // Nothing is kept: Mat's rule is that band data is read fresh and never stored.
+// For the self-check: throws if the progress sheet can't be read.
+export async function bandCheck(env) {
+  const ids = await sheetIds(env);
+  if (!ids) return false;
+  await batch(env, ids.progress, ["A1"]);
+  return true;
+}
+
 export async function bandWarm(env) {
   const ids = await sheetIds(env);
   if (!ids) return 0;
