@@ -54,7 +54,7 @@ import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.17.0";
+const VERSION = "2.18.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -240,7 +240,11 @@ export default {
         }
         case "/crawl/board": {
           const s = await getSettings(env);
-          try { return json({ ok: true, text: await crawlBoard(env, s.crawl && s.crawl.uid, fmtWall(toWall(new Date(), tzOf(env)), true)) }); }
+          const today = fmtWall(toWall(new Date(), tzOf(env)), true);
+          try {
+            if (url.searchParams.get("raw") === "1") return json({ ok: true, uid: s.crawl && s.crawl.uid, ...(await crawlBoard(env, s.crawl && s.crawl.uid, today, true)) });
+            return json({ ok: true, text: await crawlBoard(env, s.crawl && s.crawl.uid, today) });
+          }
           catch (e) { log("crawl", e.message); return json({ error: e.message }, 502); }
         }
         case "/crawl/add": {
@@ -1174,7 +1178,7 @@ async function askTars(body, env, origin, log, emit) {
     }
   }
   if (actions.length) timing.actions = Date.now() - actionsFrom;
-  const text = [brain.spokenText(reply), ...extra].filter(Boolean).join(" ");
+  const text = [brain.stripMeta(brain.spokenText(reply)), ...extra].filter(Boolean).join(" ");
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;
   // After a lookup (band or email) the answer is a second reply that was never streamed: all of it is still to say.

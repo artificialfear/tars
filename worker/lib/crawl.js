@@ -153,7 +153,7 @@ export function boardText(tasks, today) {
   return out.join("\n");
 }
 
-export async function crawlBoard(env, uid, today) {
+export async function crawlBoard(env, uid, today, raw = false) {
   const k = sa(env);
   if (!k) throw new Error("The Crawl isn't connected (no CRAWL_SA key).");
   if (!validUid(uid)) throw new Error("The Crawl doesn't know which crawler is Mat yet.");
@@ -168,6 +168,7 @@ export async function crawlBoard(env, uid, today) {
     if (!j.nextPageToken) break;
     page = j.nextPageToken;
   }
+  if (raw) return { text: boardText(tasks, today), tasks: tasks.map((t) => ({ title: t && t.title, done: t && t.done, due: t && t.due, rec: !!(t && t.rec), habit: !!(t && t.habit), keys: Object.keys(t || {}).sort().join(",") })) };
   return boardText(tasks, today);
 }
 

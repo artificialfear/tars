@@ -688,6 +688,22 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- no narrating his process (worker 2.18)
+{
+  const B = await import("../worker/lib/brain.js");
+  check(B.stripMeta("The status says it's 73 and overcast. That's from the weather block, so I can answer directly without searching. Right now it's about seventy-three degrees.") === "Right now it's about seventy-three degrees.", "meta: narration sentences dropped");
+  check(B.stripMeta("I'll remind you at four. Copy that.") === "I'll remind you at four. Copy that.", "meta: real confirmations kept");
+  check(B.stripMeta("No search needed.") === "No search needed.", "meta: never empties a reply");
+  const said = []; const S = new B.Sentencer((t) => said.push(t));
+  S.push("That's the same question as before, so I'll check the band data again. "); S.push("Jillian is first. "); S.flush(true);
+  check(said.length === 1 && said[0] === "Jillian is first.", "meta: not streamed to the voice");
+  const said2 = []; const S2 = new B.Sentencer((t) => said2.push(t)); S2.push("<qu"); S2.push("ests/>"); S2.flush(true);
+  check(S2.muted && said2.length === 0, "meta: a <quests/> lookup is muted like <band/>");
+  globalThis.askReplies = ["No search needed for weather. Take the umbrella."];
+  r = await call("/ask", { text: "umbrella?", device: "watch" });
+  check(r.j.text === "Take the umbrella.", "meta: final text cleaned too");
+}
+
 // --- The Crawl quests (worker 2.16)
 {
   const Cr = await import("../worker/lib/crawl.js");
