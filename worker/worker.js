@@ -54,7 +54,7 @@ import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.18.0";
+const VERSION = "2.19.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -984,7 +984,9 @@ async function askTars(body, env, origin, log, emit) {
   const messages = [...history, { role: "user", content: status + "\n\n" + userText }];
 
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
-  const run = async (onText) => {
+  // noSearch: a follow-up after a band/quest/email lookup. The data is the answer; with search on, the small model
+  // sometimes "double-checked" on the web, which made band answers take 11 s instead of 1 (worker 2.19).
+  const run = async (onText, { noSearch = false } = {}) => {
     const payload = {
       model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages,
@@ -992,6 +994,7 @@ async function askTars(body, env, origin, log, emit) {
         user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: tz } }],
     };
     if (onText) payload.stream = true;
+    if (noSearch) delete payload.tools;
     let r = await callClaude(env, payload);
     if (!r.ok && r.status === 400) { delete payload.tools; r = await callClaude(env, payload); }
     if (!r.ok) throw new Error("Claude " + r.status + ": " + (await r.text()).slice(0, 200));
@@ -1032,6 +1035,15 @@ async function askTars(body, env, origin, log, emit) {
   const lookupFrom = Date.now();
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
+  // A band or quest answer is streamed like a first answer, so his first sentence is spoken as soon as it's
+  // written instead of after the whole reply (worker 2.19).
+  let follow = null;
+  const followUp = async () => {
+    follow = emit ? new brain.Sentencer((t) => { mark("sentence"); emit({ type: "sentence", text: t }); }) : null;
+    const r = await run(follow ? (p) => follow.push(p) : null, { noSearch: true });
+    if (follow && !follow.muted) follow.flush(true);
+    return r;
+  };
   for (let depth = 0; depth < 3; depth++) {
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests");
     if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
@@ -1041,7 +1053,7 @@ async function askTars(body, env, origin, log, emit) {
       catch (e) { data = "[Quest board lookup failed: " + e.message + "]"; log("crawl", e.message); }
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
       looked = true;
-      reply = await run();
+      reply = await followUp();
       continue;
     }
     if (t.type === "band") {
@@ -1049,7 +1061,7 @@ async function askTars(body, env, origin, log, emit) {
       catch (e) { data = "[Band lookup failed: " + e.message + "]"; log("band", e.message); }
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
       looked = true;
-      reply = await run();
+      reply = await followUp();
       continue;
     }
     try {
@@ -1067,7 +1079,8 @@ async function askTars(body, env, origin, log, emit) {
     } catch (e) { data = "[Gmail lookup failed: " + e.message + "]"; log("gmail", e.message); }
     messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
     fromMail = true;
-    reply = await run();
+    follow = null;
+    reply = await run(null, { noSearch: true });
   }
   if (fromMail || looked) timing.lookup = Date.now() - lookupFrom;
   if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
@@ -1182,7 +1195,10 @@ async function askTars(body, env, origin, log, emit) {
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;
   // After a lookup (band or email) the answer is a second reply that was never streamed: all of it is still to say.
-  if (sentencer) tail = fromMail || looked || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
+  if (sentencer) {
+    const streamedFollow = looked && !fromMail && follow && !follow.muted && follow.spoken.length;
+    tail = streamedFollow ? extra.join(" ") : fromMail || looked || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
+  }
   await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
   timing.total = Date.now() - T0;
   const kind = fromMail || looked ? "lookup" : usage.searches ? "search" : actions.length ? "action" : "plain";
