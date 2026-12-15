@@ -1,6 +1,7 @@
 // The Crawl (Mat's quest app, artificialfear/the-crawl): TARS adds quests to his board (worker 2.16).
 //
-// The Crawl keeps each quest as its own Firestore doc, data/users/<uid>/player/tasks/<id>, with no revision guard,
+// The Crawl keeps each quest as its own Firestore doc, data/users/<uid>/player/tasks/<id> (the quest packed as JSON
+// text in field j; see taskOfDoc), with no revision guard,
 // and every open copy of the app listens to that collection, so a doc written here shows up on the board at once.
 // The uplink writes with a Firebase service account (secret CRAWL_SA, the key's whole JSON; Mat pastes it himself),
 // which Firestore lets past the security rules. Mat's crawler id (uid) is in KV settings.crawl.uid; /settings can
@@ -98,7 +99,7 @@ export async function addCrawlQuest(env, uid, a, today) {
   const url = `https://firestore.googleapis.com/v1/projects/${k.project_id}/databases/(default)/documents/data/users/${uid}/player/tasks?documentId=${q.id}`;
   const r = await fetch(url, {
     method: "POST", headers: { Authorization: "Bearer " + (await crawlToken(env)), "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: fsFields(q.task) }),
+    body: JSON.stringify(docOfTask(q.id, q.task)),
   });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error("The Crawl wouldn't take it: " + ((j.error && j.error.message) || r.status)); }
   return q;
@@ -153,6 +154,17 @@ export function boardText(tasks, today) {
   return out.join("\n");
 }
 
+// The Crawl saves each quest as { _rev, j: JSON text of the whole quest, at: server time } (its ser()/de() in
+// src/crawl.html); a doc without a j string is read as plain fields. Same here.
+export function taskOfDoc(d) {
+  const f = (d && d.fields) || {};
+  if (f.j && typeof f.j.stringValue === "string") { try { return JSON.parse(f.j.stringValue); } catch (e) { return null; } }
+  return fsDecode({ mapValue: { fields: f } });
+}
+export function docOfTask(id, task, now = new Date()) {
+  return { fields: { _rev: { integerValue: String(task._rev || 1) }, j: { stringValue: JSON.stringify({ id, ...task }) }, at: { timestampValue: now.toISOString() } } };
+}
+
 export async function crawlBoard(env, uid, today, raw = false) {
   const k = sa(env);
   if (!k) throw new Error("The Crawl isn't connected (no CRAWL_SA key).");
@@ -164,7 +176,7 @@ export async function crawlBoard(env, uid, today, raw = false) {
     const r = await fetch(base + (page ? "&pageToken=" + encodeURIComponent(page) : ""), { headers: { Authorization: "Bearer " + (await crawlToken(env)) } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Couldn't read The Crawl: " + ((j.error && j.error.message) || r.status));
-    for (const d of j.documents || []) tasks.push(fsDecode({ mapValue: { fields: d.fields || {} } }));
+    for (const d of j.documents || []) tasks.push(taskOfDoc(d));
     if (!j.nextPageToken) break;
     page = j.nextPageToken;
   }
