@@ -745,7 +745,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.29.0";
+const VERSION = "2.30.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2107,6 +2107,17 @@ function liveContext() {
 // Sentences where he narrates his own process instead of answering ("I'll check the band data", "the status
 // says…", "no search needed"): never spoken or shown. Copy of META_RE in worker/lib/brain.js (2.24).
 const META_RE = /\b((I'll|I will|let me|I need to|I should|I'm going to) (check|look|search|pull|consult|query)|I need (the )?(band|calendar|weather|quest|email) (data|sheets?|board)|so I can answer|answer (it |this )?directly|no (web )?search( is)? needed|no need to search|without (a |any )?search(ing)?|same question as before|(from|in) the (status|weather block|calendar block|band data|band sheets?)|the status (block )?(says|shows)|status block)\b/i;
+// The first chunk he says may end at a comma, after 5+ words, so his voice starts before the sentence is done.
+// Never a clause that sounds like narration or reading data. Copy of earlyClause in worker/lib/brain.js (2.25).
+const EARLY_BLOCK = /\b(I'll|I will|let me|I need|I should|I'm going|I am going|so I|same question|check(ing)?|look(ing)? (up|at)|pull(ing)?|search(ing)?|status|block|data|sheets?|board|according to|based on|from (the|your|my))\b/i;
+function earlyClause(text) {
+  const m = /^([^.!?\n<]*?,)\s/.exec(text);
+  if (!m) return null;
+  const clause = m[1];
+  if (clause.trim().split(/\s+/).length < 5) return null;
+  if (EARLY_BLOCK.test(clause) || META_RE.test(clause) || /\d,$/.test(clause)) return null;
+  return m[0];
+}
 function stripMeta(text) {
   const parts = String(text || "").match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [];
   const kept = parts.filter((p) => !META_RE.test(p));
@@ -2466,7 +2477,7 @@ async function ask(userText, opts = {}) {
   // The first sentence is spoken right away (fast response). After that, sentences are grouped
   // into longer clips: every separate clip is a fresh take from the voice model, and fewer
   // takes means fewer changes in tone between sentences.
-  let batch = "";
+  let batch = "", earlyTried = false;
   // Streaming voice: the whole reply goes to one live take. If it fails before any audio,
   // everything said so far (and the rest) falls back to clips.
   let take = null;
@@ -2497,6 +2508,14 @@ async function ask(userText, opts = {}) {
     if (!final && lt !== -1 && pending.indexOf(">", lt) === -1) safe = pending.slice(0, lt); // partial tag: wait
     const openPair = safe.search(/<(remember|forget)>(?![\s\S]*<\/(remember|forget)>)/i);
     if (!final && openPair !== -1) safe = safe.slice(0, openPair);                       // unfinished <remember>…: wait
+    if (!final && !spokeAny && !earlyTried && !songQuiet) {         // first clause early (2.25)
+      const c = earlyClause(safe.replace(/^\s+/, ""));
+      if (c) {
+        earlyTried = true;
+        const lead = safe.length - safe.replace(/^\s+/, "").length, n = lead + c.length;
+        say(c.trim()); pending = pending.slice(n); safe = safe.slice(n);
+      }
+    }
     const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
     let m, cut = 0;
     while ((m = re.exec(safe)) !== null) {

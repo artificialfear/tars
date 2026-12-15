@@ -26,6 +26,10 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
             android:text="Speak replies" android:textColor="#FFDDDDDD" android:textSize="13sp" />
 
+        <CheckBox android:id="@+id/liveVoice"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Streamed voice (faster)" android:textColor="#FFDDDDDD" android:textSize="13sp" />
+
         <CheckBox android:id="@+id/speakGreeting"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="Say a greeting when opened" android:textColor="#FFDDDDDD" android:textSize="13sp" />

@@ -7,6 +7,7 @@
 //   POST /chat                Anthropic Messages API (+ web search), streamed back; usage is tracked
 //   POST /tts                 Fish Audio text-to-speech for one clip (MP3)
 //   GET  /tts/live?code=…     WebSocket: streaming speech for a whole reply in one take (PCM 16-bit, 44.1 kHz)
+//   POST /warm                the watch opened its mic: gather the slow context now (kept 30 s) and warm Claude's cache
 //   GET  /calendar?days=N     events from all calendars (Google API with ids; iCal feed as fallback)
 //   POST /calendar/add | /calendar/update | /calendar/delete
 //   GET/POST /memory          things Mat asked TARS to remember
@@ -51,11 +52,12 @@ import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, 
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
+import { LiveVoice } from "./lib/livevoice.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.24.0";
+const VERSION = "2.25.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -154,12 +156,29 @@ export default {
           const { readable, writable } = new TransformStream();
           const w = writable.getWriter(); const enc = new TextEncoder();
           const emit = (o) => w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => {});
+          // voice:"live" (watch build 21+): his voice comes back in this same stream as audio lines (worker 2.25).
+          // Fish's connection opens now, while the context is gathered, so it's ready for his first words.
+          const voice = body.voice === "live" && env.FISH_API_KEY ? new LiveVoice({
+            connect: () => fishLive(env),
+            request: (rate) => fishRequest(env.TARS_VOICE || DEFAULT_VOICE, { format: "pcm", sample_rate: rate }),
+            emit, log,
+          }).open() : null;
           ctx.waitUntil((async () => {
-            try { const r = await askTars(body, env, url.origin, log, emit); await emit({ type: "done", ...r }); }
-            catch (e) { log("ask", e.message); await emit({ type: "error", error: e.message }); }
+            try {
+              const r = await askTars(body, env, url.origin, log, emit, voice);
+              await emit({ type: "done", ...r, ...(voice ? { voice: voice.live ? "live" : "fail" } : {}) });
+              if (voice) { await voice.end(); await emit({ type: "voice", state: voice.failed ? "fail" : "end", bytes: voice.audioBytes }); }
+            }
+            catch (e) { log("ask", e.message); if (voice) voice.cancel(); await emit({ type: "error", error: e.message }); }
             finally { await w.close().catch(() => {}); }
           })());
           return new Response(readable, { headers: { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" } });
+        }
+        // The watch opened its mic (worker 2.25): fetch the slow context while Mat is still talking, so /ask can
+        // start Claude at once. Answers right away; the work goes on in the background.
+        case "/warm": {
+          ctx.waitUntil(warmUp(env, body, log).catch((e) => log("warm", e.message)));
+          return json({ ok: true });
         }
         // TARS's humor/honesty/discretion, shared by the phone and the watch.
         case "/persona": {
@@ -708,7 +727,7 @@ async function liveSpeech(env, log) {
 
   server.addEventListener("message", (ev) => {
     let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data)); } catch { return; }
-    if (m.event === "start") toFish({ event: "start", request: fishRequest(m.voice, { format: "pcm", sample_rate: 44100 }) });
+    if (m.event === "start") toFish({ event: "start", request: fishRequest(m.voice, { format: "pcm", sample_rate: [16000, 22050, 24000, 44100].includes(Number(m.rate)) ? Number(m.rate) : 44100 }) });
     else if (m.event === "text" && m.text) toFish({ event: "text", text: String(m.text).slice(0, 2000) });
     else if (m.event === "flush") toFish({ event: "flush" });
     else if (m.event === "stop") toFish({ event: "stop" });
@@ -736,6 +755,16 @@ async function liveSpeech(env, log) {
   })();
 
   return new Response(null, { status: 101, webSocket: client });
+}
+
+// Fish's live text-to-speech WebSocket, accepted and ready to send on.
+async function fishLive(env) {
+  const r = await fetch("https://api.fish.audio/v1/tts/live", {
+    headers: { "Upgrade": "websocket", "Authorization": "Bearer " + env.FISH_API_KEY, "model": fishModel(env) },
+  });
+  if (!r.webSocket) throw new Error("Fish refused the live connection (" + r.status + ")");
+  r.webSocket.accept();
+  return r.webSocket;
 }
 
 /* ------------------------------------------------------------------ calendar */
@@ -958,7 +987,65 @@ async function appendConvo(env, turns, device) {
   await kvPutRetry(env, "convo", JSON.stringify(log));
 }
 
-async function askTars(body, env, origin, log, emit) {
+// The slow parts of /ask's context. saved: use /warm's copy when it's under 30 s old (worker 2.25).
+const WARM_MS = 30000;
+async function slowContext(env, tz, homeOn, saved) {
+  if (saved && env.KV) {
+    const c = await kvGet(env, "ctx:warm", null).catch(() => null);
+    if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at) return { ...c.v, warm: true };
+  }
+  const [weather, cal, home, media, gmail, routines, loc, band, crawl] = await Promise.all([
+    weatherFor(env, 2).catch(() => ""),
+    readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
+    homeOn ? listHome(env).catch(() => null) : null,
+    homeOn ? mediaList(env).catch(() => []) : [],
+    gmailReady(env).catch(() => false),
+    homeOn ? routineSummaries(env).catch(() => null) : null,
+    homeOn ? whereIsMat(env).catch(() => null) : null,
+    bandReady(env).catch(() => false),
+    crawlReady(env).catch(() => false),
+  ]);
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl };
+}
+
+function askSystem(env, slow, homeOn, device) {
+  const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
+  return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
+    routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV, device });
+}
+
+function askTools(tz) {
+  return [{ type: "web_search_20250305", name: "web_search", max_uses: 2,
+    user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: tz } }];
+}
+
+// /warm: gather and save the slow context; if Claude hasn't been asked in 4+ minutes, its prompt cache has
+// expired, so one tiny call puts TARS's instructions back in it (the real question then starts faster).
+async function warmUp(env, body, log) {
+  if (!env.KV) return { saved: false };
+  const tz = tzOf(env), homeOn = homeReady(env);
+  const v = await slowContext(env, tz, homeOn, false);
+  await env.KV.put("ctx:warm", JSON.stringify({ at: Date.now(), homeOn, v }), { expirationTtl: 120 });
+  let primed = false;
+  const last = Number(await env.KV.get("claude:at")) || 0;
+  if (env.ANTHROPIC_API_KEY && Date.now() - last > 4 * 60000) {
+    const r = await callClaude(env, {
+      model: model(env), max_tokens: 1, thinking: { type: "disabled" },
+      system: [{ type: "text", text: askSystem(env, v, homeOn, String(body.device || "watch")), cache_control: { type: "ephemeral" } }],
+      tools: askTools(tz), messages: [{ role: "user", content: "." }],
+    });
+    if (r.ok) {
+      primed = true;
+      const j = await r.json().catch(() => ({}));
+      const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+      if (j.usage) { addUsage(usage, j.usage); await recordSpend(env, usage).catch(() => {}); }
+      await env.KV.put("claude:at", String(Date.now()), { expirationTtl: 3600 });
+    } else log("warm", "Claude " + r.status);
+  }
+  return { saved: true, primed };
+}
+
+async function askTars(body, env, origin, log, emit, voice) {
   const T0 = Date.now(), timing = {};
   const mark = (k) => { if (timing[k] === undefined) timing[k] = Date.now() - T0; };
   const userText = String(body.text || "").trim().slice(0, 1000);
@@ -969,28 +1056,24 @@ async function askTars(body, env, origin, log, emit) {
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
   const homeOn = homeReady(env);
-  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band, crawl, places] = await Promise.all([
-    weatherFor(env, 2).catch(() => ""),
-    readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
+  // The slow parts (Google, Home Assistant, weather…) come from /warm when the watch fetched them in the last
+  // 30 s while Mat was talking; the quick ones (memory, conversation, timers) are always read fresh.
+  const [slow, memory, persona, convo, alarms, places] = await Promise.all([
+    slowContext(env, tz, homeOn, true),
     env.KV ? kvGet(env, "memory", []) : null,
-    homeOn ? listHome(env).catch(() => null) : null,
-    homeOn ? mediaList(env).catch(() => []) : [],
-    gmailReady(env).catch(() => false),
     env.KV ? kvGet(env, "persona", null) : null,
     env.KV ? kvGet(env, "convo", []) : [],
     env.KV ? listAlarms(env).catch(() => []) : [],
-    homeOn ? routineSummaries(env).catch(() => null) : null,
-    homeOn ? whereIsMat(env).catch(() => null) : null,
-    bandReady(env).catch(() => false),
-    crawlReady(env).catch(() => false),
     env.KV ? listPlaces(env).catch(() => []) : [],
   ]);
+  const { weather, cal, home, media, gmail, routines, loc, band, crawl } = slow;
   mark("context");
+  if (slow.warm) timing.warm = 1;
   const calRefs = {};          // [e1] → event, for <change>/<cancel> from the watch
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
-  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, crawl, places: homeOn && !!env.KV, device: body.device || "watch" });
+  const system = askSystem(env, slow, homeOn, body.device || "watch");
   const status = brain.statusBlock({
     nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null),
@@ -1015,14 +1098,14 @@ async function askTars(body, env, origin, log, emit) {
     const payload = {
       model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages,
-      tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 2,
-        user_location: { type: "approximate", city: "Savannah", region: "Georgia", country: "US", timezone: tz } }],
+      tools: askTools(tz),
     };
     if (onText) payload.stream = true;
     if (noSearch) delete payload.tools;
     let r = await callClaude(env, payload);
     if (!r.ok && r.status === 400) { delete payload.tools; r = await callClaude(env, payload); }
     if (!r.ok) throw new Error("Claude " + r.status + ": " + (await r.text()).slice(0, 200));
+    if (env.KV) env.KV.put("claude:at", String(Date.now()), { expirationTtl: 3600 }).catch(() => {});   // /warm skips priming
     if (!onText) {
       const j = await r.json();
       if (j.usage) addUsage(usage, j.usage);
@@ -1054,7 +1137,10 @@ async function askTars(body, env, origin, log, emit) {
   };
 
   // Email lookups take a round trip each (at most three); while answering from email, no actions run.
-  const sentencer = emit ? new brain.Sentencer((t) => { mark("sentence"); emit({ type: "sentence", text: t }); }) : null;
+  // Each sentence goes to the screen and, with the live voice, straight to Fish. The first one may be a clause
+  // ("Your first chair flute in 7th grade,") so his voice starts sooner (worker 2.25).
+  const out = (t) => { mark("sentence"); emit({ type: "sentence", text: t }); if (voice) voice.say(t); };
+  const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
   const lookupFrom = Date.now();
@@ -1065,7 +1151,7 @@ async function askTars(body, env, origin, log, emit) {
   let follow = null;
   const followUp = async () => {
     const f0 = Date.now();
-    follow = emit ? new brain.Sentencer((t) => { mark("sentence"); emit({ type: "sentence", text: t }); }) : null;
+    follow = emit ? new brain.Sentencer(out, { early: !sentencer.spoken.length }) : null;
     const r = await run(follow ? (p) => follow.push(p) : null, { noSearch: true });
     if (follow && !follow.muted) follow.flush(true);
     timing.follow = (timing.follow || 0) + Date.now() - f0;      // Claude's second pass, after the data came back
@@ -1074,6 +1160,8 @@ async function askTars(body, env, origin, log, emit) {
   for (let depth = 0; depth < 3; depth++) {
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests");
     if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
+    if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
     let data;
     const d0 = Date.now();
     if (t.type === "quests") {
@@ -1259,7 +1347,10 @@ async function askTars(body, env, origin, log, emit) {
   if (sentencer) {
     const streamedFollow = looked && !fromMail && follow && !follow.muted && follow.spoken.length;
     tail = streamedFollow ? extra.join(" ") : fromMail || looked || sentencer.muted || !sentencer.spoken.length ? (text || "Copy.") : extra.join(" ");
+    if (voice && tail) voice.say(tail);
   }
+  // Something changed (lights, calendar, timers…): the context saved by /warm is out of date now.
+  if (actions.length && env.KV) await env.KV.delete("ctx:warm").catch(() => {});
   await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
   timing.total = Date.now() - T0;
   const kind = fromMail || looked ? "lookup" : usage.searches ? "search" : actions.length ? "action" : "plain";

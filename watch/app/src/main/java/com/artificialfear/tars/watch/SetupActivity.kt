@@ -27,6 +27,8 @@ class SetupActivity : ComponentActivity() {
         val sounds = findViewById<CheckBox>(R.id.sounds)
         val barge = findViewById<CheckBox>(R.id.barge)
         val greet = findViewById<CheckBox>(R.id.speakGreeting)
+        val liveVoice = findViewById<CheckBox>(R.id.liveVoice)
+        liveVoice.isChecked = prefs.liveVoice
         greet.isChecked = prefs.speakGreeting
         listenOnOpen.isChecked = prefs.listenOnOpen
         followUp.isChecked = prefs.followUp
@@ -47,6 +49,7 @@ class SetupActivity : ComponentActivity() {
             prefs.sounds = sounds.isChecked
             prefs.barge = barge.isChecked
             prefs.speakGreeting = greet.isChecked
+            prefs.liveVoice = liveVoice.isChecked
             msg.text = "Checking…"
             lifecycleScope.launch {
                 try {

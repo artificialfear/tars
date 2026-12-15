@@ -898,5 +898,135 @@ env.HA_TOKEN = "tok";
   r = await call("/ask", { text: "deck light", device: "watch" });
   check(r.j.timing && Number.isFinite(r.j.timing.context) && Number.isFinite(r.j.timing.total) && r.j.timing.total >= r.j.timing.context && typeof r.j.kind === "string", "perf: /ask returns the uplink's own timings");
 }
+
+// ---- worker 2.25: streamed voice for the watch, /warm, first clause early, lookup cue
+{
+  const B = await import("../worker/lib/brain.js");
+  const MP = await import("../worker/lib/msgpack.js");
+  const { LiveVoice } = await import("../worker/lib/livevoice.js");
+  const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+  // early clause
+  const ec = []; const E1 = new B.Sentencer((t) => ec.push(t), { early: true });
+  E1.push("Your first chair flute in 7th grade, "); E1.push("is Ava Brooks. She also leads the section."); E1.flush(true);
+  check(ec[0] === "Your first chair flute in 7th grade," && ec[1] === "is Ava Brooks." && ec.length === 3, "sentencer: first clause goes out at the comma (2.25)");
+  const ec2 = []; const E2 = new B.Sentencer((t) => ec2.push(t), { early: true });
+  E2.push("Same question as before, so I'll check the band data again. Casey has it."); E2.flush(true);
+  check(ec2.join(" ") === "Casey has it.", "sentencer: a narrating clause is never sent early");
+  const ec3 = []; const E3 = new B.Sentencer((t) => ec3.push(t), { early: true });
+  E3.push("Yes, it is. Looking at the band data, Casey is first."); E3.flush(true);
+  check(ec3[0] === "Yes, it is." && !ec3.some((t) => /band data,$/.test(t)), "sentencer: short or data-reading clauses wait for the full sentence");
+  const ec4 = []; const E4 = new B.Sentencer((t) => ec4.push(t));
+  E4.push("Your first chair flute in 7th grade, is Ava."); E4.flush(true);
+  check(ec4.length === 1, "sentencer: early clauses only when asked for");
+  const ec5 = []; const E5 = new B.Sentencer((t) => ec5.push(t), { early: true });
+  E5.push("The total comes to 1,250 dollars and change, I think. "); E5.flush(true);
+  check(ec5[0] === "The total comes to 1,250 dollars and change," , "sentencer: a number's comma isn't a clause break");
+
+  // fake Fish live socket
+  let fishMode = {}; const fishSeen = [];
+  const fakeFish = () => {
+    const L = {}; const sock = { sent: [], closed: false,
+      accept() {}, addEventListener(k, f) { (L[k] = L[k] || []).push(f); },
+      fire(k, ev) { for (const f of L[k] || []) f(ev); },
+      close() { this.closed = true; },
+      send(bytes) {
+        const m = MP.decode(bytes); this.sent.push(m); fishSeen.push(m);
+        if (m.event === "start") { this.rate = m.request.sample_rate; if (fishMode.reject === this.rate) setTimeout(() => this.fire("message", { data: MP.encode({ event: "finish", reason: "error" }) }), 1); }
+        if ((m.event === "flush" || m.event === "stop") && !fishMode.silent && fishMode.reject !== this.rate) {
+          setTimeout(() => { if (!this.closed) this.fire("message", { data: MP.encode({ event: "audio", audio: new Uint8Array([1, 2, 3, 4, 5, 6]) }) }); }, 1);
+          if (m.event === "stop") setTimeout(() => { if (!this.closed) this.fire("message", { data: MP.encode({ event: "finish", reason: "stop" }) }); }, 3);
+        }
+      } };
+    return sock;
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    if (String(u).includes("fish.audio/v1/tts/live")) { const ws = fakeFish(); return { status: 101, webSocket: ws }; }
+    return real(u, o);
+  };
+  const askLines = async (text, extra = {}) => {
+    const res = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text, stream: true, device: "watch", ...extra }) }), env, ctx);
+    const t = await res.text(); await settle();
+    return t.trim().split("\n").map((l) => JSON.parse(l));
+  };
+
+  // live voice in the /ask stream
+  fishMode = {}; fishSeen.length = 0;
+  globalThis.askReplies = []; globalThis.askStream = [["Copy that. ", "The deck light is on now."]];
+  let L = await askLines("deck light?", { voice: "live" });
+  const audio = L.filter((l) => l.type === "audio");
+  const iDone = L.findIndex((l) => l.type === "done"), iEnd = L.findIndex((l) => l.type === "voice" && l.state === "end");
+  check(audio.length >= 1 && audio[0].rate === 22050 && Buffer.from(audio[0].pcm, "base64").length === 6, "live voice: audio comes back in the answer stream, 22.05 kHz (2.25)");
+  check(iDone !== -1 && iEnd > iDone && L[iDone].voice === "live", "live voice: done first, then voice end after the last audio");
+  const texts = fishSeen.filter((m) => m.event === "text").map((m) => m.text.trim());
+  check(texts.join(" ").includes("The deck light is on now.") && fishSeen.findIndex((m) => m.event === "flush") > fishSeen.findIndex((m) => m.event === "text") && fishSeen.some((m) => m.event === "stop"), "live voice: sentences fed to Fish, flushed after the first, stopped at the end");
+  check(fishSeen.find((m) => m.event === "start").request.format === "pcm", "live voice: Fish asked for raw PCM");
+
+  // no voice field: old watches unchanged
+  fishSeen.length = 0; globalThis.askStream = [["Copy."]];
+  L = await askLines("hi");
+  check(!L.some((l) => l.type === "audio" || l.type === "voice") && fishSeen.length === 0, "live voice: only when the watch asks for it");
+
+  // a rate Fish refuses → 44.1 kHz, text sent again
+  fishMode = { reject: 22050 }; fishSeen.length = 0;
+  globalThis.askStream = [["Sure thing. Lights are off."]];
+  L = await askLines("lights off", { voice: "live" });
+  const a2 = L.filter((l) => l.type === "audio");
+  check(a2.length && a2.every((l) => l.rate === 44100) && !L.some((l) => l.type === "voice" && l.state === "fail"), "live voice: refused rate retried at 44.1 kHz");
+
+  // Fish never answers → fail line, watch falls back
+  const v = new LiveVoice({ connect: async () => { const s = fakeFish(); return s; }, request: (r) => ({ sample_rate: r }), emit: (o) => vout.push(o), noAudioMs: 15, endWaitMs: 200 });
+  const vout = []; fishMode = { silent: true };
+  v.open(); await tick(2); v.say("Hello there."); await tick(80); await v.end();
+  check(vout.some((o) => o.type === "voice" && o.state === "fail" && o.audio === false) && v.failed, "live voice: no audio → tries the other rate, then says it failed");
+  fishMode = {};
+
+  // lookup cue
+  const gs = gmailScope; gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "mail" + Math.random();
+  globalThis.askStream = [['<mail q="from:amazon"/>']]; globalThis.askReplies = ["It ships Friday."];
+  L = await askLines("did my package ship");
+  const iLook = L.findIndex((l) => l.type === "lookup"), iDone2 = L.findIndex((l) => l.type === "done");
+  check(iLook !== -1 && L[iLook].what === "mail" && iLook < iDone2 && L[iDone2].tail === "It ships Friday.", "lookup: the watch hears about a lookup before the answer (2.25)");
+  globalThis.askStream = [["Sure thing, Mat. ", '<mail q="from:amazon"/>']]; globalThis.askReplies = ["It ships Friday."];
+  L = await askLines("did my package ship");
+  gmailScope = gs;
+  check(!L.some((l) => l.type === "lookup"), "lookup: no cue when he already said something");
+
+  // /warm saves the slow context; /ask uses it instead of fetching again
+  store.delete("ctx:warm"); store.delete("claude:at");
+  const before = calls.length;
+  r = await call("/warm", { device: "watch" }); await settle();
+  const warmCalls = calls.slice(before);
+  const saved = JSON.parse(store.get("ctx:warm") || "null");
+  check(r.j.ok && saved && saved.v && Array.isArray(saved.v.cal.events) && Date.now() - saved.at < 5000, "warm: slow context gathered and saved (2.25)");
+  check(warmCalls.some((c) => c.url.includes("api.anthropic.com") && JSON.parse(c.opts.body).max_tokens === 1), "warm: Claude's cache primed when it's gone cold");
+  const b2 = calls.length;
+  r = await call("/warm", { device: "watch" }); await settle();
+  check(!calls.slice(b2).some((c) => c.url.includes("api.anthropic.com")), "warm: no priming when Claude was asked in the last 4 minutes");
+  const b3 = calls.length;
+  globalThis.askStream = [["Clear skies."]];
+  L = await askLines("weather?");
+  const askCalls = calls.slice(b3);
+  check(!askCalls.some((c) => c.url.includes("googleapis.com/calendar")) && L.find((l) => l.type === "done").timing.warm === 1, "warm: /ask uses the saved context (no calendar fetch)");
+  const old = JSON.parse(store.get("ctx:warm")); old.at = Date.now() - 31000; store.set("ctx:warm", JSON.stringify(old));
+  const b4 = calls.length;
+  globalThis.askStream = [["Clear skies."]];
+  await askLines("weather?");
+  check(calls.slice(b4).some((c) => c.url.includes("googleapis.com/calendar")), "warm: a copy older than 30 s isn't used");
+  r = await call("/warm", { device: "watch" }); await settle();
+  globalThis.askStream = [[`<timer minutes="5" label="tea"/>Five minutes.`]];
+  await askLines("tea timer");
+  check(!store.has("ctx:warm"), "warm: an action throws the saved context away");
+
+  // speed log: voice path
+  store.delete("perf");
+  await call("/perf", { device: "watch", path: "live", m: { sent: 10, sentence: 1000, audio: 1400 } });
+  await call("/perf", { device: "watch", path: "mp3", m: { sent: 10, sentence: 1000, audio: 2400 } });
+  r = await call("/perf", undefined, "GET");
+  check(r.j.summary.watch.paths.live.turns === 1 && /Streamed voice \(1\): you stop → he speaks 1\.4 s/.test(r.j.text) && /Voice by sentence/.test(r.j.text), "perf: streamed vs by-sentence voice shown separately");
+  check(!/undefined/.test(r.j.text), "perf: every uplink line has a name");
+  globalThis.fetch = real;
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
