@@ -45,6 +45,17 @@ async function batch(env, id, ranges) {
   return (j.valueRanges || []).map((v) => v.values || []);
 }
 
+// Keep Google's copy of the band spreadsheets warm (worker 2.21). The first band question after a quiet spell took
+// ~12 s while Google reloaded the big sheets; reading one cell of each every few minutes keeps them loaded.
+// Nothing is kept: Mat's rule is that band data is read fresh and never stored.
+export async function bandWarm(env) {
+  const ids = await sheetIds(env);
+  if (!ids) return 0;
+  const list = [ids.progress, ids.admin, ids.hub].filter(Boolean);
+  await Promise.all(list.map((id) => batch(env, id, ["A1"]).catch(() => null)));
+  return list.length;
+}
+
 // "Last, First" → "First Last"
 export const nice = (n) => { const [l, f] = String(n || "").split(",").map((x) => x.trim()); return f ? f + " " + l : l; };
 const key = (n) => String(n || "").toLowerCase().replace(/\s+/g, " ").trim();

@@ -1,5 +1,8 @@
 # Changelog
 
+## Worker 2.21.0 (Dec 14, 2026)
+- **No more slow first band question.** The first band question after a quiet spell took about 12 seconds while Google reloaded your band spreadsheets. From 6 AM to 10 PM, TARS now reads one cell of each band sheet every four minutes, so Google keeps them loaded. Nothing is stored; band data is still read fresh for every question.
+
 ## 2.26.0 / Worker 2.20.0 / Watch build 20 (Dec 14, 2026)
 - **Misheard band questions.** The watch heard "first chair flute" as "first share flute", and TARS said he didn't have the roster. He now knows speech recognition mishears band words, looks up anything that could be about the band, and never claims he doesn't have the roster.
 - **Watch: the speech recognizer expects your words** ("first chair", "pass-off", instrument names, blocks, "quest board", scene names), so mishearings like that are less likely.

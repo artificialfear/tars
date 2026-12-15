@@ -663,6 +663,15 @@ env.HA_TOKEN = "tok";
   r = await call("/band?topic=roster&block=7th grade&instrument=trumpet");
   check(/Trumpet \(2\): 1\. Casey Carter \[3rd Block\], 2\. Evan Ellis \[4th Block\]/.test(r.j.text), "band: chair order for a section");
   r = await call("/ping"); check(r.j.band === true, "ping reports band data once Sheets is allowed");
+  {
+    const Bd = await import("../worker/lib/band.js");
+    const seen = [], real = globalThis.fetch;
+    globalThis.fetch = (u, o) => { seen.push(String(u)); return real(u, o); };
+    const n = await Bd.bandWarm(env);
+    globalThis.fetch = real;
+    const hits = seen.filter((u) => u.includes("sheets.googleapis.com")).map((url) => ({ url }));
+    check(n === 3 && hits.length === 3 && hits.every((c) => /ranges=A1&/.test(c.url)), "band: keep-warm reads one cell of each sheet (2.21)");
+  }
   globalThis.askReplies = [];
   globalThis.askStream = [['<band topic="roster" block="7th grade" instrument="trumpet"/>'], ["Casey Carter ", "has first chair."]];
   const bres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "who's first trumpet in 7th", stream: true, device: "watch" }) }), env, ctx);
