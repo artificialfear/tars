@@ -94,6 +94,15 @@ try:
                           {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True},
                           {"id": "switch.daw_outlet", "name": "DAW Outlet", "area": "Studio", "on": True, "offline": False, "brightness": None, "dims": False, "color": False, "temp": False}]
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
+            if path == "/context":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True}))
+            if path == "/tell":
+                state["posts"].append((path, body))
+                ok = body.get("who") == "Emily"
+                return route.fulfill(status=200 if ok else 404, content_type="application/json", body=json.dumps({"ok": True, "to": "Emily's iPhone"} if ok else {"ok": False, "say": "Correction: Chris's phone isn't set up for TARS messages yet, so nothing was sent."}))
+            if path == "/youtube":
+                state.setdefault("yt", []).append(1)
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "Channel: Artificial Fear. 72,514 subscribers."}))
             if path == "/chat":
                 state["chat"].append(body)
                 return route.fulfill(status=200, body=sse(state["replies"].pop(0)), content_type="text/event-stream")
@@ -167,6 +176,20 @@ try:
         adds = [b for (pth, b) in state["posts"] if pth == "/calendar/add"]
         check(adds and adds[-1].get("stat") == "INT" and adds[-1]["title"] == "Reminder: Order reeds", "reminder sent with its quest stat")
         check("Also on your quest board in The Crawl: Order reeds" in page.text_content("#log"), "reminder card says it's on The Crawl too")
+
+        # 2.32: notes to Emily's phone, YouTube stats
+        state["replies"].append(["Sending it. ", '<tell who="Emily" text="Leaving school now."/>'])
+        page.fill("#typeInput", "yes send it"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
+        tells = [b for (pth, b) in state["posts"] if pth == "/tell"]
+        check(tells and tells[-1] == {"who": "Emily", "text": "Leaving school now."} and "Sent to Emily's iPhone" in page.text_content("#log") and "<tell" not in page.text_content("#log"), "tell tag sends the note: %r" % tells)
+        sysp = state["chat"][-1]["system"][0]["text"]; stat = json.dumps(state["chat"][-1]["messages"])
+        check("first read it back and ask" in sysp and "<youtube/>" in sysp and "PHONES (you can send a note)" in stat and "Emily's iPhone" in stat, "tell + youtube rules in the prompt, phones in the status")
+        state["replies"].append(['<tell who="Chris" text="Hi."/>', "Done."])
+        page.fill("#typeInput", "yes"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        check("Chris's phone isn't set up" in page.text_content("#log"), "tell: no phone → he corrects himself")
+        state["replies"].append(["<youtube/>"]); state["replies"].append(["Seventy-two thousand subscribers."])
+        page.fill("#typeInput", "how's the channel doing"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        check(state.get("yt") and "Artificial Fear channel numbers" in json.dumps(state["chat"][-1]["messages"]) and "Seventy-two thousand subscribers." in page.text_content("#log"), "youtube tag looked up, answered from it")
 
         # 1b. lights
         check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0 and "DAW Outlet: on (outlet)" in sys0, "status lists lights by room with ids, outlets marked")

@@ -247,3 +247,35 @@ export async function stopCast(env, entity) {
   await ha(env, "/services/media_player/media_stop", { entity_id: entity });
   return { ok: true, stopped: true };
 }
+
+// ---------------------------------------------------------------- phones (worker 2.27)
+// Phones with the Home Assistant app (mobile_app) can get a notification from TARS: "tell Emily I'm leaving".
+// Their own template call, so a problem here never breaks the lights. The notify service is
+// notify.mobile_app_<device name, slugified>.
+const PHONES = `{%- set ph = namespace(o=[]) -%}
+{%- for e in integration_entities('mobile_app') | select('match', 'device_tracker\\.') -%}
+{%- set dev = device_id(e) -%}
+{%- if dev -%}
+{%- set ph.o = ph.o + [{"name": device_attr(dev, "name_by_user") or device_attr(dev, "name"), "svc": "mobile_app_" + (device_attr(dev, "name") | slugify)}] -%}
+{%- endif -%}
+{%- endfor -%}
+{{ ph.o | tojson }}`;
+
+export async function listPhones(env) {
+  const r = await ha(env, "/template", { template: PHONES });
+  const list = JSON.parse(await r.text());
+  return (Array.isArray(list) ? list : []).filter((p) => p && p.name && /^mobile_app_[a-z0-9_]+$/.test(p.svc));
+}
+
+// "Emily" → the phone whose name has that word ("Emily's iPhone"); null when none or more than one fits.
+export function phoneFor(phones, who) {
+  const w = String(who || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").trim();
+  if (!w) return null;
+  const words = w.split(/\s+/).filter((x) => x.length > 1 && !["phone", "the", "my"].includes(x));
+  const hits = (phones || []).filter((p) => words.some((x) => p.name.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).includes(x) || p.name.toLowerCase().startsWith(x)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+export async function tellPhone(env, phone, text) {
+  await ha(env, "/services/notify/" + phone.svc, { title: "From Mat (via TARS)", message: String(text).slice(0, 300) });
+}
