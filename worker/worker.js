@@ -49,12 +49,12 @@ import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
-import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
+import { bandReady, bandLookup, validSheetId, bandWarm } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.20.1";
+const VERSION = "2.21.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1334,6 +1334,8 @@ async function runSchedule(env) {
     homeReady(env) ? step("arrival", () => arrivalCheck(env, tz, s, wall, minutes)) : null,
     s.leave.enabled && minutes % 5 === 0 && env.GOOGLE_REFRESH_TOKEN ? step("leave", () => leaveCheck(env, tz, s, wall)) : null,
     s.mail.enabled && minutes % 10 === 3 ? step("mail", () => mailCheck(env, s)) : null,
+    // 6 AM–10 PM, every 4 minutes: touch the band sheets so a band question never waits on a cold spreadsheet.
+    minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
   ]);
   const due = (sched) => {
     if (!sched.enabled || !sched.days.includes(dow)) return false;
