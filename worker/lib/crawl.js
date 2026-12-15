@@ -24,10 +24,10 @@ export const crawlKeyed = (env) => !!sa(env);
 let cached = null;
 const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64uText = (s) => b64u(new TextEncoder().encode(s));
-export async function crawlToken(env, now = Date.now()) {
+export async function crawlToken(env, now = Date.now(), fresh = false) {
   const k = sa(env);
   if (!k) throw new Error("The Crawl isn't connected (no CRAWL_SA key).");
-  if (cached && cached.email === k.client_email && cached.exp - 60000 > now) return cached.token;
+  if (!fresh && cached && cached.email === k.client_email && cached.exp - 60000 > now) return cached.token;
   const pem = k.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
   const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
