@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.26.0 / Worker 2.20.0 / Watch build 20 (Dec 14, 2026)
+- **Misheard band questions.** The watch heard "first chair flute" as "first share flute", and TARS said he didn't have the roster. He now knows speech recognition mishears band words, looks up anything that could be about the band, and never claims he doesn't have the roster.
+- **Watch: the speech recognizer expects your words** ("first chair", "pass-off", instrument names, blocks, "quest board", scene names), so mishearings like that are less likely.
+
 ## 2.25.0 / Worker 2.19.0 (Dec 14, 2026)
 - **Faster band and quest answers.** After reading your band sheets or quest board, TARS sometimes searched the web to "double-check", which made some answers take 11+ seconds instead of about 1. He no longer searches after a lookup (the data is the answer), and his answer is now spoken sentence by sentence as he writes it instead of all at once at the end.
 - The narration filter also catches "I need band data, so I'll pull it now."
