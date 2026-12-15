@@ -71,6 +71,16 @@ export async function cancelAlarms(env, match, kind = "timer") {
   return gone;
 }
 
+// A reminder that moved or was deleted on the calendar: drop its alert (exact text, kind reminder).
+export async function dropReminder(env, text) {
+  const t = String(text || "").toLowerCase().trim();
+  if (!t) return 0;
+  const items = await listAlarms(env);
+  const keep = items.filter((a) => !(a.kind === "reminder" && a.text.toLowerCase().trim() === t));
+  if (keep.length !== items.length) await save(env, keep);
+  return items.length - keep.length;
+}
+
 // Takes out everything due before `until` (ms) and returns it (the caller fires them).
 export async function takeDue(env, until) {
   const items = await load(env);
