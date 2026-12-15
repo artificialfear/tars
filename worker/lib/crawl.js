@@ -104,5 +104,72 @@ export async function addCrawlQuest(env, uid, a, today) {
   return q;
 }
 
+// ---- Reading the board (worker 2.17): TARS answers "what's on my quest board?" from it. Read-only.
+// Firestore REST values → plain JS.
+export function fsDecode(v) {
+  if (!v || typeof v !== "object") return null;
+  if ("stringValue" in v) return v.stringValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return v.doubleValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("nullValue" in v) return null;
+  if ("timestampValue" in v) return v.timestampValue;
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(fsDecode);
+  if ("mapValue" in v) return Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fsDecode(x)]));
+  return null;
+}
+
+const dayDiff = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86400000);
+const addDay = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+
+// The board as plain text for Claude: overdue, due today, routines open today, no due day, the next 7 days.
+// Mirrors The Crawl's own rules: done quests are gone; a repeating quest whose next day is after today is resting.
+export function boardText(tasks, today) {
+  const open = tasks.filter((t) => t && t.title && !t.done);
+  const label = (t) => {
+    const bits = [t.title];
+    const steps = Array.isArray(t.steps) && t.steps.length ? ` (${t.steps.filter((x) => x && x.done).length}/${t.steps.length} steps)` : "";
+    const size = CRAWL_SIZES[t.effort] || "";
+    return bits.join("") + steps + " · " + [t.stat, size, t.habit ? "habit" : t.rec ? "routine" : ""].filter(Boolean).join(" ");
+  };
+  const fmt = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const groups = { overdue: [], today: [], none: [], week: [] };
+  let later = 0, resting = 0;
+  for (const t of open) {
+    if (!t.due) { groups.none.push(label(t)); continue; }
+    if (t.due < today) { const late = dayDiff(t.due, today); groups.overdue.push(label(t) + ` · was due ${fmt(t.due)} (${late} day${late === 1 ? "" : "s"} late)`); continue; }
+    if (t.due === today) { groups.today.push(label(t)); continue; }
+    if (t.due <= addDay(today, 7)) { groups.week.push(label(t) + " · " + fmt(t.due)); if (t.rec) resting++; continue; }
+    later++;
+  }
+  const cap = (xs) => xs.slice(0, 15).map((x) => "- " + x).join("\n") + (xs.length > 15 ? `\n- …and ${xs.length - 15} more` : "");
+  const out = [`[Mat's quest board in The Crawl, read just now. Today is ${today}. ${open.length} open quest${open.length === 1 ? "" : "s"}. Answer briefly, in his words; don't read stats or sizes unless he asks.]`];
+  if (groups.overdue.length) out.push("Overdue:\n" + cap(groups.overdue));
+  if (groups.today.length) out.push("Due today:\n" + cap(groups.today));
+  if (groups.none.length) out.push("No due day:\n" + cap(groups.none));
+  if (groups.week.length) out.push("Next 7 days:\n" + cap(groups.week));
+  if (later) out.push(`Later than that: ${later} more.`);
+  if (out.length === 1) out.push("The board is empty.");
+  return out.join("\n");
+}
+
+export async function crawlBoard(env, uid, today) {
+  const k = sa(env);
+  if (!k) throw new Error("The Crawl isn't connected (no CRAWL_SA key).");
+  if (!validUid(uid)) throw new Error("The Crawl doesn't know which crawler is Mat yet.");
+  const base = `https://firestore.googleapis.com/v1/projects/${k.project_id}/databases/(default)/documents/data/users/${uid}/player/tasks?pageSize=300`;
+  const tasks = [];
+  let page = "";
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(base + (page ? "&pageToken=" + encodeURIComponent(page) : ""), { headers: { Authorization: "Bearer " + (await crawlToken(env)) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error("Couldn't read The Crawl: " + ((j.error && j.error.message) || r.status));
+    for (const d of j.documents || []) tasks.push(fsDecode({ mapValue: { fields: d.fields || {} } }));
+    if (!j.nextPageToken) break;
+    page = j.nextPageToken;
+  }
+  return boardText(tasks, today);
+}
+
 // What TARS says when it didn't go in (he's already said it did: speak now, correct after).
 export const crawlFailLine = (title) => "Correction: " + (title ? "“" + title + "” " : "that ") + "didn't make it onto your quest board.";

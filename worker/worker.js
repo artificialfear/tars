@@ -51,10 +51,10 @@ import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, 
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { bandReady, bandLookup, validSheetId } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
-import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine } from "./lib/crawl.js";
+import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.16.0";
+const VERSION = "2.17.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -237,6 +237,11 @@ export default {
         case "/crawl": {
           const s = await getSettings(env);
           return json({ ok: true, keyed: crawlKeyed(env), linked: !!(s.crawl && s.crawl.uid), name: (s.crawl && s.crawl.name) || "" });
+        }
+        case "/crawl/board": {
+          const s = await getSettings(env);
+          try { return json({ ok: true, text: await crawlBoard(env, s.crawl && s.crawl.uid, fmtWall(toWall(new Date(), tzOf(env)), true)) }); }
+          catch (e) { log("crawl", e.message); return json({ error: e.message }, 502); }
         }
         case "/crawl/add": {
           const s = await getSettings(env);
@@ -1024,9 +1029,17 @@ async function askTars(body, env, origin, log, emit) {
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};
   for (let depth = 0; depth < 3; depth++) {
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band");
-    if (!t || (t.type !== "band" && !gmail) || (t.type === "band" && !band)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests");
+    if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     let data;
+    if (t.type === "quests") {
+      try { const s = await getSettings(env); data = await crawlBoard(env, s.crawl && s.crawl.uid, today); }
+      catch (e) { data = "[Quest board lookup failed: " + e.message + "]"; log("crawl", e.message); }
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
+      looked = true;
+      reply = await run();
+      continue;
+    }
     if (t.type === "band") {
       try { data = "[Raven Band data from Mat's sheets, read just now. Answer briefly from it.]\n" + await bandLookup(env, t); }
       catch (e) { data = "[Band lookup failed: " + e.message + "]"; log("band", e.message); }
@@ -1060,7 +1073,7 @@ async function askTars(body, env, origin, log, emit) {
   const actions = [], extra = [];
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {

@@ -41,6 +41,18 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (url.includes("firestore.googleapis.com")) {
     if (crawlDown) return new Response(JSON.stringify({ error: { message: "PERMISSION_DENIED" } }), { status: 403 });
+    if ((opts.method || "GET") === "GET") {
+      const F = (await import("../worker/lib/crawl.js")).fsFields;
+      const docs = [
+        { title: "Grade the tests", stat: "INT", effort: 3, due: d(-2), done: false },
+        { title: "Mow the lawn", stat: "STR", effort: 3, due: today, done: false },
+        { title: "Practice trumpet", stat: "DEX", effort: 2, due: d(3), done: false, rec: true },
+        { title: "Call the vet", stat: "CHA", effort: 1, due: null, done: false },
+        { title: "Old thing", stat: "INT", effort: 1, due: d(-5), done: true },
+        { title: "Far off", stat: "INT", effort: 1, due: d(30), done: false },
+      ].map((t) => ({ fields: F(t) }));
+      return new Response(JSON.stringify({ documents: docs }));
+    }
     crawlDocs.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
     return new Response(JSON.stringify({ name: "x" }));
   }
@@ -714,6 +726,15 @@ env.HA_TOKEN = "tok";
   check(/Correction: “Call the vet” didn't make it onto your quest board\./.test(r.j.text) && r.j.actions.some((a) => a.type === "quest" && !a.ok), "crawl: a refused write is corrected out loud");
   r = await call("/crawl/add", { title: "x" }); check(r.status === 502 && /didn't make it/.test(r.j.say), "crawl: phone route reports failure with a line to say");
   crawlDown = false;
+  // reading the board (worker 2.17)
+  check(Cr.fsDecode({ mapValue: { fields: { a: { arrayValue: { values: [{ stringValue: "x" }] } }, n: { integerValue: "4" } } } }).a[0] === "x", "crawl: Firestore decode");
+  r = await call("/crawl/board", undefined, "GET");
+  const bt = r.j.text || "";
+  check(/Overdue:\n- Grade the tests · INT Elite · was due .* \(2 days late\)/.test(bt) && /Due today:\n- Mow the lawn/.test(bt) && /No due day:\n- Call the vet/.test(bt) && /Next 7 days:\n- Practice trumpet · DEX Grunt routine/.test(bt) && /Later than that: 1 more/.test(bt) && !/Old thing/.test(bt) && /5 open quests/.test(bt), "crawl: board grouped like The Crawl shows it");
+  globalThis.askReplies = ["<quests/>", "Two things: the tests are two days late, and the lawn is due today."];
+  r = await call("/ask", { text: "what's on my quest board today", device: "watch" });
+  sent = globalThis.askSent.pop();
+  check(r.j.text === "Two things: the tests are two days late, and the lawn is due today." && JSON.stringify(sent.messages).includes("Mow the lawn") && r.j.kind === "lookup", "crawl: <quests/> reads the board and answers from it");
   delete env.CRAWL_SA;
   globalThis.askReplies = ['Fine.'];
   r = await call("/ask", { text: "hi", device: "watch" }); sent = globalThis.askSent.pop();
