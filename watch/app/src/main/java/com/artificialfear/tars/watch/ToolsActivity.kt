@@ -116,7 +116,7 @@ class ToolsActivity : Activity() {
     private fun stopAll() {
         running = false; beatThread?.interrupt(); beatThread = null
         runCatching { vibrator().cancel() }
-        if (::startBtn.isInitialized) { ui.removeCallbacks(dotTick); ui.removeCallbacks(restart) }
+        if (::startBtn.isInitialized) { ui.removeCallbacks(dotTick); ui.removeCallbacks(restart); ui.removeCallbacksAndMessages(startToken) }
         listening = false; micThread?.interrupt(); micThread = null
     }
 
@@ -159,7 +159,16 @@ class ToolsActivity : Activity() {
         row2.addView(startBtn, small(wide = true))
         row2.addView(pill("TAP", SKY) { tap() }, small())
         col.addView(row2, lp(wrap = true).apply { topMargin = dp(6) })
-        col.addView(pill("TUNER ›", DIM) { showTuner() }, lp(wrap = true).apply { topMargin = dp(6) })
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        styleBtn = pill(styleLabel(), DIM) {
+            val list = styles()
+            prefs.metronomeStyle = list[(list.indexOf(style()) + 1) % list.size]
+            styleBtn.text = styleLabel()
+            if (running) startBeat()
+        }
+        row3.addView(styleBtn, small())
+        row3.addView(pill("TUNER ›", DIM) { showTuner() }, small())
+        col.addView(row3, lp(wrap = true).apply { topMargin = dp(6) })
         root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.requestFocus()
         if (start) startBeat()
@@ -222,31 +231,100 @@ class ToolsActivity : Activity() {
         }
     }
 
+    // ---- buzz styles (build 29, Mat 12/15: build 28's repeating pattern was still uneven at 92 on the Watch 9) ----
+    private lateinit var styleBtn: TextView
+    private var chunkBeats = 32
+    private fun clicksOk(): Boolean = Build.VERSION.SDK_INT >= 31 && runCatching {
+        vibrator().areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+    }.getOrDefault(false)
+    private fun styles(): List<String> = if (clicksOk()) listOf("click", "tick", "pulse") else listOf("tick", "pulse")
+    private fun style(): String = prefs.metronomeStyle.takeIf { it in styles() } ?: styles().first()
+    private fun styleLabel() = "BUZZ: " + style().uppercase()
+
     private fun startBeat() {
         stopAll()
         running = true
         startBtn.text = "STOP"
+        if (::styleBtn.isInitialized) styleBtn.text = styleLabel()
+        beatStart = android.os.SystemClock.uptimeMillis()
+        when (style()) {
+            "click" -> clickChunk(0L)
+            "tick" -> tickThread()
+            else -> pulsePattern()
+        }
+        ui.post(dotTick)
+    }
+
+    private fun play(vib: Vibrator, effect: VibrationEffect) = runCatching {
+        if (Build.VERSION.SDK_INT >= 33) vib.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+        else vib.vibrate(effect)
+    }
+
+    // CLICK: the system's own haptic clicks with the gaps inside one effect, so the watch's haptic chip keeps the
+    // time (no app or system thread per beat). A new chunk of beats is handed over just before the last one ends.
+    private fun clickChunk(firstBeat: Long) {
+        if (!running) return
+        val vib = vibrator()
+        val beatMs = 60_000.0 / bpm
+        val dur = if (Build.VERSION.SDK_INT >= 31) runCatching { vib.getPrimitiveDurations(VibrationEffect.Composition.PRIMITIVE_CLICK)[0] }.getOrDefault(10) else 10
+        val c = VibrationEffect.startComposition()
+        var prevEnd = 0L
+        for (k in 0 until chunkBeats) {
+            val n = firstBeat + k
+            val at = Math.round(n * beatMs) - Math.round(firstBeat * beatMs)      // ms from this chunk's start
+            val accent = beats > 1 && n % beats == 0L
+            c.addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, if (accent) 1.0f else 0.55f, (at - prevEnd).toInt().coerceAtLeast(0))
+            prevEnd = at + dur
+        }
+        val ok = runCatching { play(vib, c.compose()).getOrThrow() }.isSuccess
+        if (!ok && chunkBeats > 4) { chunkBeats /= 2; clickChunk(firstBeat); return }
+        if (!ok) { tickThread(); return }          // the watch won't take clicks this far apart (very slow tempos): own timer instead
+        val next = firstBeat + chunkBeats
+        ui.postAtTime({ if (running) clickChunk(next) }, startToken, beatStart + Math.round(next * beatMs) - 5)
+    }
+    private val startToken = Any()
+
+    // TICK: TARS's own high-priority timer, one crisp system click per beat (pre-made, so nothing is built on the beat).
+    private fun tickThread() {
+        val vib = vibrator()
+        val strong = if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK) else VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE)
+        val soft = if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK) else VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE)
+        val t0 = System.nanoTime()
+        beatThread = Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+            var n = 0L
+            while (running) {
+                val due = t0 + Math.round(n * 60_000_000_000.0 / bpm)
+                var now = System.nanoTime()
+                if (due - now > 3_000_000L) { LockSupport.parkNanos(due - now - 2_000_000L); continue }
+                while (System.nanoTime() < due) { /* last ~2 ms: spin for an exact start */ }
+                val b = beats
+                runCatching { vib.vibrate(if (b > 1 && n % b == 0L) strong else soft) }
+                n++
+                now = System.nanoTime()
+                if (t0 + Math.round(n * 60_000_000_000.0 / bpm) < now) n = ((now - t0) * bpm / 60_000_000_000.0).toLong() + 1   // fell behind: skip, never double-buzz
+                if (Thread.interrupted()) break
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    // PULSE (build 28): one repeating vibration pattern per bar.
+    private fun pulsePattern() {
         val vib = vibrator()
         val amp = vib.hasAmplitudeControl()
         val b = beats.coerceIn(1, 12)
         val beatMs = 60_000.0 / bpm
-        val at = (0..b).map { Math.round(it * beatMs) }          // each beat's start within the bar, rounded once
+        val at = (0..b).map { Math.round(it * beatMs) }
         val timings = ArrayList<Long>(); val amps = ArrayList<Int>()
         for (i in 0 until b) {
             val accent = b > 1 && i == 0
             val on = if (accent) 55L else 30L
-            val gap = (at[i + 1] - at[i] - on).coerceAtLeast(20L)
             timings.add(on); amps.add(if (accent) 255 else 150)
-            timings.add(gap); amps.add(0)
+            timings.add((at[i + 1] - at[i] - on).coerceAtLeast(20L)); amps.add(0)
         }
         val effect = if (amp) VibrationEffect.createWaveform(timings.toLongArray(), amps.toIntArray(), 0)
-            else VibrationEffect.createWaveform((listOf(0L) + timings).toLongArray(), 0)   // off-first form: start at once
-        beatStart = android.os.SystemClock.uptimeMillis()
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 33) vib.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
-            else vib.vibrate(effect)
-        }
-        ui.post(dotTick)
+            else VibrationEffect.createWaveform((listOf(0L) + timings).toLongArray(), 0)
+        play(vib, effect)
     }
 
     private fun stopBeat() {
