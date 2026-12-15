@@ -57,6 +57,13 @@ class Prefs(context: Context) {
     var scenesAt: Long
         get() = p.getLong("scenesAt", 0)
         set(v) = p.edit().putLong("scenesAt", v).apply()
+    /** The next couple of days' calendar events for the TARS tile, as JSON [{title, start, allDay}], and when fetched. */
+    var eventsJson: String
+        get() = p.getString("events", "") ?: ""
+        set(v) = p.edit().putString("events", v).apply()
+    var eventsAt: Long
+        get() = p.getLong("eventsAt", 0)
+        set(v) = p.edit().putLong("eventsAt", v).apply()
     /** Timers running (set here or on the phone), as JSON [{id, at, label}], for the countdown. */
     var timersJson: String
         get() = p.getString("timers", "[]") ?: "[]"
@@ -78,7 +85,8 @@ data class Song(val url: String, val name: String, val standDown: String?) {
 }
 
 /** A timer the uplink started for the watch: it rings here at [at] (ms since 1970). */
-data class WatchTimer(val id: String, val at: Long, val label: String)
+/** A running timer. from: when it was set (ms), so the tile's ring can drain; 0 if unknown. */
+data class WatchTimer(val id: String, val at: Long, val label: String, val from: Long = 0L)
 
 data class Answer(
     val text: String, val joke: Boolean, val actions: List<String>, val tail: String = "",
@@ -145,7 +153,7 @@ class Uplink(private val prefs: Prefs) {
             val o = a.getJSONObject(i)
             song = song ?: Song.of(o.optJSONObject("song"))
             if (o.optBoolean("standDown")) standDown = true
-            o.optJSONObject("timer")?.let { t -> if (t.optLong("at") > 0) timers.add(WatchTimer(t.optString("id"), t.optLong("at"), t.optString("label"))) }
+            o.optJSONObject("timer")?.let { t -> if (t.optLong("at") > 0) timers.add(WatchTimer(t.optString("id"), t.optLong("at"), t.optString("label"), System.currentTimeMillis())) }
             o.optJSONArray("timerCancel")?.let { c -> for (k in 0 until c.length()) cancels.add(c.optString(k)) }
         }
         return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels,
@@ -208,6 +216,22 @@ class Uplink(private val prefs: Prefs) {
         } finally { c.disconnect() }
     }
 
+    /** Today's and tomorrow's calendar events (for the tile): JSON [{title, start "YYYY-MM-DDTHH:MM", allDay}]. */
+    fun events(): JSONArray {
+        val c = URL(prefs.uplink + "/calendar?days=2").openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 15_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            val a = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("events") ?: JSONArray()
+            val out = JSONArray()
+            for (i in 0 until a.length()) a.getJSONObject(i).let { e ->
+                out.put(JSONObject().put("title", e.optString("title")).put("start", e.optString("start")).put("allDay", e.optBoolean("allDay")))
+            }
+            return out
+        } finally { c.disconnect() }
+    }
+
     /** Every timer the uplink is running (phone and watch), soonest first. */
     fun timers(): List<WatchTimer> {
         val c = URL(prefs.uplink + "/alarms").openConnection() as HttpURLConnection
@@ -219,7 +243,7 @@ class Uplink(private val prefs: Prefs) {
             val now = System.currentTimeMillis()
             return (0 until a.length()).map { a.getJSONObject(it) }
                 .filter { it.optString("kind") == "timer" && it.optLong("at") > now }
-                .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("text")) }
+                .map { WatchTimer(it.optString("id"), it.optLong("at"), it.optString("text"), it.optLong("set")) }
                 .sortedBy { it.at }
         } finally { c.disconnect() }
     }

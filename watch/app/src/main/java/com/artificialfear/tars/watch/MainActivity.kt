@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 cue(Cue.Kind.LISTEN)
-                status.text = if (window) "Anything else?" else "Listening…"
+                status.text = if (window) "Anything else?" else ""     // the big slabs say "listening"
                 if (window) windowJob = lifecycleScope.launch {
                     delay(5000)
                     if (!heard && listening) { recognizer?.cancel(); stopListeningUi(); idle("Tap to talk.") }
@@ -230,14 +230,19 @@ class MainActivity : ComponentActivity() {
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { cue(Cue.Kind.FAIL); idle(if (window) "" else "Didn't catch that.") }
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> { cue(Cue.Kind.FAIL); idle("No connection for speech.") }
-                    // The watch's speech service won't listen in-app: use the system screen instead.
-                    else -> { recognizer?.destroy(); recognizer = null; listenPopup() }
+                    // The watch's speech service won't listen in-app: use the system screen instead,
+                    // but only while TARS is on screen (a dark screen also ends listening with an error).
+                    else -> {
+                        recognizer?.destroy(); recognizer = null
+                        if (backgrounded || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) idle("Tap to talk.")
+                        else listenPopup()
+                    }
                 }
             }
         })
         listening = true
         face(FaceState.LISTEN)
-        status.text = "Listening…"
+        status.text = ""
         r.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -470,21 +475,38 @@ class MainActivity : ComponentActivity() {
 
     /** Build 16: the slabs, the status colour and TALK all show what TARS is doing. */
     private fun face(s: FaceState) {
+        val was = slabs.state
         slabs.state = s
         pulse?.cancel(); pulse = null; mic.scaleX = 1f; mic.scaleY = 1f
         status.setTextColor(if (s == FaceState.LISTEN) 0xFFEFEFEF.toInt() else 0xFF878787.toInt())
         when (s) {
             FaceState.IDLE -> { mic.setBackgroundResource(R.drawable.mic_bg); mic.text = "TALK"; mic.setTextColor(0xFF412402.toInt()); mic.textSize = 14f }
-            FaceState.LISTEN -> {
-                mic.setBackgroundResource(R.drawable.mic_listening); mic.text = "LISTENING"; mic.setTextColor(0xFF412402.toInt()); mic.textSize = 10f
-                pulse = ObjectAnimator.ofPropertyValuesHolder(mic,
-                    PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.07f), PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.07f)).apply {
-                    duration = 600; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start()
-                }
-            }
-            FaceState.THINK -> { mic.setBackgroundResource(R.drawable.mic_wait); mic.text = "WAIT"; mic.setTextColor(0xFFF1E4CC.toInt()); mic.textSize = 14f }
-            FaceState.SPEAK -> { mic.setBackgroundResource(R.drawable.mic_speak); mic.text = "STOP"; mic.setTextColor(0xFFEF9F27.toInt()); mic.textSize = 14f }
+            FaceState.LISTEN -> { mic.setBackgroundResource(R.drawable.mic_quiet); mic.text = "DONE"; mic.setTextColor(0xFFC4C4C4.toInt()); mic.textSize = 13f }
+            FaceState.THINK -> { mic.setBackgroundResource(R.drawable.mic_quiet); mic.text = "STOP"; mic.setTextColor(0xFFC4C4C4.toInt()); mic.textSize = 13f }
+            FaceState.SPEAK -> { mic.setBackgroundResource(R.drawable.mic_speak); mic.text = "STOP"; mic.setTextColor(0xFFEF9F27.toInt()); mic.textSize = 13f }
         }
+        stage(s == FaceState.LISTEN || s == FaceState.THINK, animate = was != s)
+    }
+
+    /**
+     * Build 18: while listening and thinking (nothing to read yet) TARS is big and centred with your words
+     * under him; when his reply appears he shrinks back to the top. Done by scaling and moving the views,
+     * so the layout itself never changes.
+     */
+    private var centred = false
+    private fun stage(big: Boolean, animate: Boolean) {
+        if (big == centred && animate) return
+        centred = big
+        val dp = resources.displayMetrics.density
+        val ms = if (animate) 250L else 0L
+        slabs.pivotX = slabs.width / 2f; slabs.pivotY = slabs.height / 2f
+        slabs.animate().scaleX(if (big) 1.9f else 1f).scaleY(if (big) 1.9f else 1f)
+            .translationY(if (big) 48 * dp else 0f).setDuration(ms).start()
+        status.animate().translationY(if (big) 72 * dp else 0f).setDuration(ms).start()
+        status.textSize = if (big) 12f else 10f
+        status.maxLines = if (big) 2 else 1
+        scroll.animate().alpha(if (big) 0f else 1f).setDuration(ms).start()
+        cue.animate().alpha(if (big) 0f else 1f).setDuration(ms).start()
     }
 
     private fun buzz() {
@@ -604,12 +626,18 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.cancelTimer(t.id) } }
     }
 
+    // Build 18: lowering your wrist darkens the screen and stops the activity, but that isn't "leave".
+    // The answer keeps going (you hear it with your wrist down); listening wraps up with what it heard;
+    // and nothing may open Google's speech screen while we're not on screen.
+    private var backgrounded = false
+    override fun onStart() { super.onStart(); backgrounded = false }
     override fun onStop() {
         super.onStop()
+        backgrounded = true
         stopGreeting()
         windowJob?.cancel()
-        if (busy) stopAnswer()
-        if (listening) { recognizer?.cancel(); stopListeningUi() }
+        if (isFinishing && busy) stopAnswer()
+        if (listening) recognizer?.stopListening()
     }
 
     override fun onDestroy() {

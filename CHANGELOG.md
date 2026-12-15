@@ -1,5 +1,10 @@
 # Changelog
 
+## Watch build 18 (Dec 14, 2026)
+- **TARS takes center stage while you talk.** Listening and thinking, the slabs grow big in the middle of the screen with your words under them; when his reply appears they shrink back to the top (now a little lower, where the round screen is wider). The flashing yellow LISTENING button is gone: the button is a quiet grey DONE while listening and STOP while thinking; TALK is the only amber button.
+- **Lowering your wrist no longer cuts him off.** A dark screen used to cancel the answer; now he finishes and you hear it with your wrist down. If the screen goes dark while he's still listening, he goes with what he heard. And Google's white speech screen can no longer pop up on its own when you raise your wrist.
+- **New TARS tile.** TARS's slabs with his amber strip, "TARS" along the top edge, a TALK pill and your next event. While a timer runs, the tile turns into a countdown: an amber ring that drains around the edge, minutes left, and when it ends.
+
 ## 2.23.0 / Worker 2.17.0 (Dec 14, 2026)
 - **He reads your quest board.** "What's on my quest board today?", "Anything overdue?", "What's due this week?": TARS reads The Crawl fresh and answers: overdue, due today, no due day, the next 7 days. Phone and watch. He still can't finish, change or delete quests; that happens in The Crawl.
 

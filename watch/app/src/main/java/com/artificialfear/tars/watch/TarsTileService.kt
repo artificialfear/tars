@@ -2,7 +2,9 @@ package com.artificialfear.tars.watch
 
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
+import androidx.wear.protolayout.DimensionBuilders.degrees
 import androidx.wear.protolayout.DimensionBuilders.dp
+import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.sp
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
@@ -13,11 +15,51 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 
-/** A tile with one big TALK button that opens TARS already listening. */
+/**
+ * The TARS tile (build 18, "Monolith"): TARS's four slabs with his amber strip, "TARS" curved along the top edge,
+ * a TALK pill, and your next calendar event underneath. While a timer runs it becomes a countdown: an amber ring
+ * around the edge drains toward the end, with the minutes left and the end time in the middle.
+ * Tapping anywhere opens TARS already listening. Tiles can't tick, so it redraws every minute while a timer runs
+ * (and at once when a timer is set or cancelled: Timers.save asks for it).
+ */
 class TarsTileService : TileService() {
 
-    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
+    private val exec = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
+    private val grey = 0xFF9A9A9A.toInt()
+    private val amber = 0xFFEF9F27.toInt()
+
+    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
+        exec.submit<TileBuilders.Tile> { build() }
+
+    override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
+        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())
+
+    override fun onDestroy() { exec.shutdown(); super.onDestroy() }
+
+    private fun build(): TileBuilders.Tile {
+        val now = System.currentTimeMillis()
+        val timer = Timers.active(this).firstOrNull { it.at > now }
+        val content = if (timer != null) countdown(timer, now) else monolith(nextEvent(now))
+        val root = LayoutElementBuilders.Box.Builder()
+            .setWidth(expand()).setHeight(expand())
+            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(talkClick()).build())
+            .apply { content.forEach { addContent(it) } }
+            .build()
+        return TileBuilders.Tile.Builder()
+            .setResourcesVersion("1")
+            .setFreshnessIntervalMillis(if (timer != null) 60_000L else 15 * 60_000L)
+            .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(root))
+            .build()
+    }
+
+    private fun talkClick(): ModifiersBuilders.Clickable {
         val launch = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
                 ActionBuilders.AndroidActivity.Builder()
@@ -26,60 +68,126 @@ class TarsTileService : TileService() {
                     .addKeyToExtraMapping("listen", ActionBuilders.AndroidBooleanExtra.Builder().setValue(true).build())
                     .build()
             ).build()
-        val click = ModifiersBuilders.Clickable.Builder().setId("talk").setOnClick(launch).build()
-
-        // Option B: TARS's four slabs, full height, outer two darker; an amber TALK block across the
-        // middle two. The whole tile is the button.
-        fun slab(color: Int) = LayoutElementBuilders.Box.Builder()
-            .setWidth(dp(26f)).setHeight(dp(112f))
-            .setModifiers(ModifiersBuilders.Modifiers.Builder()
-                .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(color)).build()).build())
-            .build()
-        fun gap() = LayoutElementBuilders.Spacer.Builder().setWidth(dp(4f)).build()
-        val slabs = LayoutElementBuilders.Row.Builder()
-            .addContent(slab(0xFF5E5E5E.toInt())).addContent(gap())
-            .addContent(slab(0xFF878787.toInt())).addContent(gap())
-            .addContent(slab(0xFF878787.toInt())).addContent(gap())
-            .addContent(slab(0xFF5E5E5E.toInt()))
-            .build()
-        val talk = LayoutElementBuilders.Box.Builder()
-            .setWidth(dp(50f)).setHeight(dp(30f))
-            .setModifiers(ModifiersBuilders.Modifiers.Builder()
-                .setBackground(ModifiersBuilders.Background.Builder()
-                    .setColor(argb(0xFFEF9F27.toInt()))
-                    .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(3f)).build()).build()).build())
-            .addContent(LayoutElementBuilders.Text.Builder().setText("TALK")
-                .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(14f))
-                    .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
-                    .setColor(argb(0xFF412402.toInt())).build()).build())
-            .build()
-        val tars = LayoutElementBuilders.Box.Builder()
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(click).build())
-            .addContent(slabs).addContent(talk)
-            .build()
-        val label = LayoutElementBuilders.Text.Builder()
-            .setText("TARS")
-            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(12f)).setColor(argb(0xFF878787.toInt())).build())
-            .build()
-        val column = LayoutElementBuilders.Column.Builder()
-            .addContent(tars)
-            .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(8f)).build())
-            .addContent(label)
-            .build()
-        val root = LayoutElementBuilders.Box.Builder()
-            .setWidth(androidx.wear.protolayout.DimensionBuilders.expand())
-            .setHeight(androidx.wear.protolayout.DimensionBuilders.expand())
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(click).build())
-            .addContent(column)
-            .build()
-
-        val tile = TileBuilders.Tile.Builder()
-            .setResourcesVersion("1")
-            .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(root))
-            .build()
-        return Futures.immediateFuture(tile)
+        return ModifiersBuilders.Clickable.Builder().setId("talk").setOnClick(launch).build()
     }
 
-    override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())
+    // ---- pieces
+
+    private fun text(t: String, size: Float, color: Int, bold: Boolean = false) =
+        LayoutElementBuilders.Text.Builder().setText(t).setMaxLines(1)
+            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(size)).setColor(argb(color))
+                .apply { if (bold) setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD) }
+                .setLetterSpacing(androidx.wear.protolayout.DimensionBuilders.em(0.06f))
+                .build())
+            .build()
+
+    private fun spacer(h: Float) = LayoutElementBuilders.Spacer.Builder().setHeight(dp(h)).build()
+
+    private fun box(w: Float, h: Float, color: Int) = LayoutElementBuilders.Box.Builder()
+        .setWidth(dp(w)).setHeight(dp(h))
+        .setModifiers(ModifiersBuilders.Modifiers.Builder()
+            .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(color)).build()).build())
+        .build()
+
+    /** TARS's slabs: outer two darker, the amber strip near the top of the second. */
+    private fun slabs(w: Float, h: Float, gap: Float): LayoutElementBuilders.LayoutElement {
+        val dark = 0xFF4A4A4A.toInt(); val light = 0xFFA8A8A8.toInt()
+        val withStrip = LayoutElementBuilders.Box.Builder()
+            .setWidth(dp(w)).setHeight(dp(h))
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_TOP)
+            .setModifiers(ModifiersBuilders.Modifiers.Builder()
+                .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(light)).build())
+                .setPadding(ModifiersBuilders.Padding.Builder().setTop(dp(h * 0.15f)).build())
+                .build())
+            .addContent(box(w * 0.66f, h * 0.07f, amber))
+            .build()
+        return LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(box(w, h, dark)).addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(gap)).build())
+            .addContent(withStrip).addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(gap)).build())
+            .addContent(box(w, h, light)).addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(gap)).build())
+            .addContent(box(w, h, dark))
+            .build()
+    }
+
+    /** "TARS" along the top edge. */
+    private fun topLabel() = LayoutElementBuilders.Arc.Builder()
+        .setAnchorAngle(degrees(0f))
+        .addContent(LayoutElementBuilders.ArcText.Builder().setText("TARS")
+            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(11f)).setColor(argb(grey))
+                .setLetterSpacing(androidx.wear.protolayout.DimensionBuilders.em(0.3f)).build())
+            .build())
+        .build()
+
+    // ---- A · Monolith
+
+    private fun monolith(next: String?): List<LayoutElementBuilders.LayoutElement> {
+        val pill = LayoutElementBuilders.Box.Builder()
+            .setWidth(dp(60f)).setHeight(dp(24f))
+            .setModifiers(ModifiersBuilders.Modifiers.Builder()
+                .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(amber))
+                    .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(12f)).build()).build()).build())
+            .addContent(text("TALK", 11f, 0xFF412402.toInt(), bold = true))
+            .build()
+        val col = LayoutElementBuilders.Column.Builder()
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .addContent(spacer(10f))
+            .addContent(slabs(18f, 88f, 4.5f))
+            .addContent(spacer(10f))
+            .addContent(pill)
+            .addContent(spacer(10f))
+            .addContent(text(next ?: "TAP TO TALK", 9.5f, grey))
+            .build()
+        return listOf(topLabel(), col)
+    }
+
+    // ---- C · Countdown (while a timer runs)
+
+    private fun countdown(t: WatchTimer, now: Long): List<LayoutElementBuilders.LayoutElement> {
+        val left = t.at - now
+        val total = (t.at - (if (t.from in 1 until t.at) t.from else now)).coerceAtLeast(left).coerceAtLeast(1L)
+        val sweep = (360f * left / total).coerceIn(4f, 360f)
+        fun ring(len: Float, color: Int) = LayoutElementBuilders.Arc.Builder()
+            .setAnchorAngle(degrees(0f)).setAnchorType(LayoutElementBuilders.ARC_ANCHOR_START)
+            .addContent(LayoutElementBuilders.ArcLine.Builder().setLength(degrees(len)).setThickness(dp(6f)).setColor(argb(color)).build())
+            .build()
+        val mins = (left + 59_999) / 60_000
+        val big = if (mins >= 60) "%d:%02d".format(mins / 60, mins % 60) else "$mins"
+        val unit = if (mins >= 60) "HOURS LEFT" else if (mins == 1L) "MINUTE LEFT" else "MINUTES LEFT"
+        val ends = "ENDS " + SimpleDateFormat("h:mm a", Locale.US).format(Date(t.at)).uppercase()
+        val col = LayoutElementBuilders.Column.Builder()
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .addContent(slabs(11f, 34f, 3f))
+            .addContent(spacer(8f))
+            .addContent(text(t.label.ifBlank { "TIMER" }.uppercase().take(14), 10f, grey))
+            .addContent(text(big, 34f, 0xFFEFEFEF.toInt(), bold = true))
+            .addContent(text(unit, 9f, grey))
+            .addContent(spacer(6f))
+            .addContent(text(ends, 10f, amber))
+            .build()
+        return listOf(ring(360f, 0xFF242424.toInt()), ring(sweep, amber), col)
+    }
+
+    // ---- next event, from the uplink's calendar (cached 15 minutes)
+
+    private fun nextEvent(now: Long): String? {
+        val prefs = Prefs(this)
+        if (prefs.ready && now - prefs.eventsAt > 15 * 60_000) {
+            runCatching { prefs.eventsJson = Uplink(prefs).events().toString(); prefs.eventsAt = now }
+        }
+        val a = runCatching { JSONArray(prefs.eventsJson) }.getOrNull() ?: return null
+        val wall = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val nowWall = wall.format(Date(now))
+        val today = nowWall.take(10)
+        for (i in 0 until a.length()) {
+            val e = a.getJSONObject(i)
+            if (e.optBoolean("allDay")) continue
+            val start = e.optString("start")
+            if (start.length < 16 || start <= nowWall) continue
+            val time = runCatching { SimpleDateFormat("h:mm a", Locale.US).format(wall.parse(start)!!) }.getOrNull() ?: continue
+            val title = e.optString("title").uppercase().let { if (it.length > 16) it.take(15) + "…" else it }
+            return (if (start.take(10) == today) "NEXT · " else "TOMORROW · ") + title + " " + time.uppercase()
+        }
+        return null
+    }
 }
