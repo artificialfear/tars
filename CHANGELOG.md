@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.31.0 / Worker 2.26.0 (Dec 15, 2026)
+- **Reminders go on your quest board automatically.** "Remind me to call Mom tomorrow at six thirty" sets the reminder alert as before and also adds "Call Mom" to The Crawl, due that day (phone and watch). "When I get to school, remind me to grab the stands" goes on the board too, with no due day. TARS says "It's on your quest board too." If The Crawl is down, the reminder is still set.
+
 ## 2.30.0 / Worker 2.25.0 / Watch build 21 (Dec 15, 2026)
 - **Faster answers on the watch: his voice streams.** Before, the watch fetched a separate voice clip for each sentence and waited for it to load. Now the uplink sends his words to the voice service as he writes them, and the audio comes back inside the answer itself, playing the moment it arrives. If the streamed voice ever fails, the watch quietly goes back to the old way for the rest of the answer. Setup has a "Streamed voice (faster)" switch (on).
 - **The watch gets ready while you're still talking.** When the mic opens, the uplink fetches your calendar, weather, the house and the rest, and keeps it for 30 seconds, so TARS can start thinking the moment your words arrive. If you haven't talked to him in a few minutes it also wakes Claude back up. Anything he changes (lights, timers, calendar) clears that saved copy, so he never answers from stale info.
