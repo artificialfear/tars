@@ -1,5 +1,8 @@
 # Changelog
 
+## Worker 2.28.1 / app 2.33.2 (2026-12-15)
+- Etiquette by voice: TARS sends the name exactly as heard instead of stopping to ask "want me to mark her?" when it doesn't match a student he knows (8:48 AM: "Lila White" → he asked, the "yes" lost the thread, it took a third try). The Hub's sound-alike match (v127) does the matching and the read-back says "(closest name)". Spelled-out letters ("L-E-L-A") are the name.
+
 ## 2.33.1 (Dec 15, 2026)
 - Settings → RAVEN BAND HUB · YOUTUBE: CONNECT HUB and CONNECT YOUTUBE buttons start the one-time Google sign-ins from the phone (the link carries your access code, so it never has to be copied), with a "connected / not yet" line.
 
