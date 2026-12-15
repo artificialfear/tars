@@ -73,7 +73,20 @@ class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
     private var pendingSong: Song? = null
     private var answerDone = true        // the uplink has sent everything for this answer
-    private var gen = 0                  // bumps when an answer is stopped, so late sentences are dropped
+    @Volatile private var gen = 0        // bumps when an answer is stopped, so late sentences are dropped
+
+    // Build 21: his streamed voice (audio inside the answer stream). liveOk = this answer is using it; if it
+    // breaks, the sentences said so far (spoken) and the tail go to the MP3 queue instead.
+    private var live: LiveVoice? = null
+    @Volatile private var liveOk = false
+    private var mp3Wait = false          // MP3 sentences wait while the broken stream finishes what it had
+    private val spoken = mutableListOf<String>()
+    private var answerTail = ""
+    private var answered = false
+    // The "Checking." clip on lookups: while it plays, his voice waits.
+    @Volatile private var clipHold = false
+    private var clipPlayer: ExoPlayer? = null
+    private var warmedAt = 0L
     private var updateNote = ""
     private var windowJob: kotlinx.coroutines.Job? = null
 
@@ -83,12 +96,12 @@ class MainActivity : ComponentActivity() {
     private var tHeard = 0L              // … at onResults
     private var trace: Trace? = null
     private inner class Trace(val base: Long, val gen: Int) {
-        val m = JSONObject(); var server: JSONObject? = null; var kind = "plain"; var sent = false
+        val m = JSONObject(); var server: JSONObject? = null; var kind = "plain"; var sent = false; var path = "mp3"
         fun mark(k: String, at: Long = SystemClock.elapsedRealtime()) { if (!m.has(k) && at >= base) m.put(k, at - base) }
         fun send(voice: Boolean = true) {
             if (sent) return
             sent = true
-            val body = JSONObject().put("device", "watch").put("kind", kind).put("m", m).put("voice", voice)
+            val body = JSONObject().put("device", "watch").put("kind", kind).put("m", m).put("voice", voice).put("path", path)
             server?.let { body.put("server", it) }
             lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.postPerf(body) } }
         }
@@ -149,6 +162,7 @@ class MainActivity : ComponentActivity() {
         mic.setOnLongClickListener { setup.launch(Intent(this, SetupActivity::class.java)); true }
         reply.setOnClickListener { if (lastReply.isNotBlank() && !busy) sayAll(lastReply) }
         checkForUpdate()
+        if (prefs.ready && prefs.speak) saveLookClips()
         handle(intent, fresh = savedInstanceState == null)
     }
 
@@ -204,6 +218,7 @@ class MainActivity : ComponentActivity() {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 cue(Cue.Kind.LISTEN)
+                warmUplink()
                 status.text = if (window) "Anything else?" else ""     // the big slabs say "listening"
                 if (window) windowJob = lifecycleScope.launch {
                     delay(5000)
@@ -303,42 +318,36 @@ class MainActivity : ComponentActivity() {
         cue.visibility = View.INVISIBLE
         face(FaceState.THINK)
         val shown = StringBuilder()
+        val useLive = prefs.speak && prefs.liveVoice
+        stopVoice()
+        liveOk = useLive; mp3Wait = false; spoken.clear(); answerTail = ""; answered = false
+        tr.path = if (useLive) "live" else "mp3"
+        val myLive = if (!useLive) null else LiveVoice(
+            hold = { clipHold },
+            started = { runOnUiThread { if (myGen == gen) voiceStarted() } },
+            ended = { runOnUiThread { liveEnded(myGen) } },
+        ).also { live = it }
         lifecycleScope.launch {
             try {
-                val a = withContext(Dispatchers.IO) {
-                    uplink.askStream(text, history.toList()) { sentence ->
-                        runOnUiThread {
+                withContext(Dispatchers.IO) {
+                    uplink.askStream(text, history.toList(), useLive, object : Uplink.Stream {
+                        override fun sentence(text: String) = runOnUiThread {
                             if (myGen != gen) return@runOnUiThread
                             if (shown.isEmpty()) { buzz(); tr.mark("sentence") }
-                            shown.append(if (shown.isEmpty()) "" else " ").append(sentence)
+                            shown.append(if (shown.isEmpty()) "" else " ").append(text)
                             reply.text = shown
-                            enqueue(sentence)
+                            spoken.add(text)
+                            if (!liveOk) enqueue(text)
                         }
-                    }
+                        override fun audio(rate: Int, pcm: ByteArray) { if (myGen == gen && liveOk) myLive?.write(rate, pcm) }
+                        override fun lookup(what: String) = runOnUiThread { if (myGen == gen && shown.isEmpty()) lookupClip() }
+                        override fun done(a: Answer) = runOnUiThread { if (myGen == gen) answer(text, a, tr, shown) }
+                        override fun voice(state: String, hadAudio: Boolean) {
+                            if (state == "end") myLive?.end()
+                            else runOnUiThread { if (myGen == gen) liveFailed() }
+                        }
+                    })
                 }
-                if (myGen != gen) return@launch
-                tr.mark("sentence"); tr.server = a.timing; tr.kind = a.kind
-                if (!prefs.speak) tr.send(voice = false) else if (tr.m.has("audio")) tr.send()   // voice already started
-                history.add("user" to text); history.add("assistant" to a.text)
-                lastReply = a.text
-                reply.text = a.text
-                cue.visibility = if (a.joke) View.VISIBLE else View.INVISIBLE
-                status.text = (a.actions.joinToString(" · ").ifBlank { updateNote }).take(80)
-                if (a.actions.any { it.startsWith("✗") }) cue(Cue.Kind.FAIL)          // something he tried didn't work
-                if (shown.isEmpty()) buzz()
-                if (a.tail.isNotBlank()) enqueue(a.tail)
-                if (a.standDown) SongService.stop(this@MainActivity)
-                for (t in a.timers) Timers.set(this@MainActivity, t)
-                for (id in a.timerCancel) Timers.cancel(this@MainActivity, id)
-                if (a.timers.isNotEmpty() || a.timerCancel.isNotEmpty()) tick()
-                if (a.timers.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                // Movie Room TV off: the routine's song plays here once he's done talking.
-                pendingSong = a.song
-                answerDone = true
-                val p = player
-                if (p == null || p.playbackState == Player.STATE_ENDED) finishAnswer()
             } catch (e: Exception) {
                 if (myGen != gen) return@launch
                 cue(Cue.Kind.FAIL)
@@ -348,6 +357,116 @@ class MainActivity : ComponentActivity() {
                 stopVoice(); done()
             }
         }
+    }
+
+    /** The answer is complete (his voice may still be playing). */
+    private fun answer(text: String, a: Answer, tr: Trace, shown: StringBuilder) {
+        tr.mark("sentence"); tr.server = a.timing; tr.kind = a.kind
+        if (!prefs.speak) tr.send(voice = false) else if (tr.m.has("audio")) tr.send()   // voice already started
+        history.add("user" to text); history.add("assistant" to a.text)
+        lastReply = a.text
+        reply.text = a.text
+        cue.visibility = if (a.joke) View.VISIBLE else View.INVISIBLE
+        status.text = (a.actions.joinToString(" · ").ifBlank { updateNote }).take(80)
+        if (a.actions.any { it.startsWith("✗") }) cue(Cue.Kind.FAIL)          // something he tried didn't work
+        if (shown.isEmpty()) buzz()
+        answered = true
+        answerTail = a.tail
+        if (liveOk && a.voice != "live") liveFailed()              // an older uplink, or the stream never started
+        else if (!liveOk && a.tail.isNotBlank()) enqueue(a.tail)
+        if (a.standDown) SongService.stop(this@MainActivity)
+        for (t in a.timers) Timers.set(this@MainActivity, t)
+        for (id in a.timerCancel) Timers.cancel(this@MainActivity, id)
+        if (a.timers.isNotEmpty() || a.timerCancel.isNotEmpty()) tick()
+        if (a.timers.isNotEmpty() && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Movie Room TV off: the routine's song plays here once he's done talking.
+        pendingSong = a.song
+        answerDone = true
+        if (voiceIdle()) finishAnswer()
+    }
+
+    /** The streamed voice broke (or never started): say the rest the old way, one MP3 per sentence. */
+    private fun liveFailed() {
+        if (!liveOk) return
+        liveOk = false
+        trace?.let { if (it.gen == gen && !it.m.has("audio")) it.path = "mp3" }
+        val l = live
+        if (l == null || !l.gotAudio) {
+            l?.stop(); live = null
+            for (t in spoken) enqueue(t)                          // nothing was heard yet: all of it
+        } else {
+            mp3Wait = true; l.end()                               // let what came play, then the rest
+        }
+        if (answered && answerTail.isNotBlank()) enqueue(answerTail)
+        if (answerDone && voiceIdle()) finishAnswer()
+    }
+
+    private fun liveEnded(myGen: Int) {
+        if (myGen != gen) return
+        val l = live ?: return
+        live = null
+        if (liveOk && !l.gotAudio) { liveFailed(); return }   // the stream ended without a sound
+        if (mp3Wait) { mp3Wait = false; player?.play() }
+        if (answerDone && voiceIdle()) finishAnswer()
+    }
+
+    /** Nothing is (or will be) playing for this answer. */
+    private fun voiceIdle(): Boolean {
+        val p = player
+        return (p == null || p.playbackState == Player.STATE_ENDED) && live == null && clipPlayer == null
+    }
+
+    /** His voice just started (either way): show it, time it, and let Mat interrupt. */
+    private fun voiceStarted() {
+        if (busy) face(FaceState.SPEAK)
+        trace?.let { if (it.gen == gen) { it.mark("audio"); if (it.server != null || answerDone) it.send() } }
+        startBarge()
+    }
+
+    // ---------------- lookups: "Checking." while he reads the band sheets, email or quest board ----------------
+
+    private val lookLines = listOf("Checking.", "One moment.", "Pulling that up.")
+    private fun lookFile(t: String) = java.io.File(filesDir, "look_" + Integer.toHexString(t.hashCode()) + ".mp3")
+
+    private fun lookupClip() {
+        if (!prefs.speak || clipPlayer != null) return
+        val f = lookLines.map { lookFile(it) }.filter { it.exists() }.randomOrNull() ?: return
+        val p = ExoPlayer.Builder(this).build()
+        clipPlayer = p; clipHold = true
+        player?.playWhenReady = false
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) endClip(p) }
+            override fun onPlayerError(error: PlaybackException) { endClip(p) }
+        })
+        p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); p.prepare(); p.play()
+        if (busy) face(FaceState.SPEAK)
+        lifecycleScope.launch { delay(2500); endClip(p) }        // never hold his answer up for long
+    }
+
+    private fun endClip(p: ExoPlayer) {
+        if (clipPlayer !== p) return
+        clipPlayer = null; clipHold = false
+        runCatching { p.stop() }; p.release()
+        if (!mp3Wait) player?.playWhenReady = true
+        if (busy && live?.gotAudio != true && player?.isPlaying != true) face(FaceState.THINK)
+        if (answerDone && voiceIdle()) finishAnswer()
+    }
+
+    /** Saves the lookup lines' voice on the watch (once), so they play instantly. */
+    private fun saveLookClips() {
+        val missing = lookLines.filter { !lookFile(it).exists() }
+        if (missing.isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) { for (t in missing) runCatching { uplink.speechTo(t, lookFile(t)) } }
+    }
+
+    /** The mic is open: the uplink gathers calendar, weather and the house while Mat talks (worker 2.25). */
+    private fun warmUplink() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - warmedAt < 3000) return
+        warmedAt = now
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.warm() } }
     }
 
     // ---------------- his voice ----------------
@@ -367,14 +486,10 @@ class MainActivity : ComponentActivity() {
         val p = ExoPlayer.Builder(this).setLoadControl(load).build()
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED && player === p && answerDone) finishAnswer()
+                if (state == Player.STATE_ENDED && player === p && answerDone && voiceIdle()) finishAnswer()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (player === p && isPlaying) {
-                    if (busy) face(FaceState.SPEAK)
-                    trace?.let { if (it.gen == gen) { it.mark("audio"); if (it.server != null || answerDone) it.send() } }
-                    startBarge()
-                }
+                if (player === p && isPlaying) voiceStarted()
             }
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== p) return
@@ -383,7 +498,7 @@ class MainActivity : ComponentActivity() {
                 stopVoice(); if (answerDone) done()
             }
         })
-        p.playWhenReady = true
+        p.playWhenReady = !clipHold && !mp3Wait
         val am = getSystemService(AUDIO_SERVICE) as AudioManager
         if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) status.text = "Media volume is at zero: turn it up to hear me."
         return p
@@ -397,12 +512,14 @@ class MainActivity : ComponentActivity() {
         p.addMediaSource(ttsSource(text))
         when {
             p.playbackState == Player.STATE_IDLE -> p.prepare()
-            wasEnded -> { p.seekToDefaultPosition(p.mediaItemCount - 1); p.play() }
+            wasEnded -> { p.seekToDefaultPosition(p.mediaItemCount - 1); if (!clipHold && !mp3Wait) p.play() }
         }
     }
 
     private fun sayAll(text: String) {
         val myGen = ++gen
+        stopVoice()
+        liveOk = false
         busy = true; answerDone = true
         face(FaceState.THINK); keepAwake(true)
         stopVoice()
@@ -423,6 +540,8 @@ class MainActivity : ComponentActivity() {
 
     private fun stopVoice() {
         barge?.stop(); barge = null
+        live?.stop(); live = null; mp3Wait = false
+        clipPlayer?.let { clipPlayer = null; clipHold = false; runCatching { it.stop() }; it.release() }
         val p = player ?: return
         player = null
         runCatching { p.stop() }

@@ -41,6 +41,10 @@ class Prefs(context: Context) {
     var sounds: Boolean
         get() = p.getBoolean("sounds", true)
         set(v) = p.edit().putBoolean("sounds", v).apply()
+    /** Build 21: his voice streams inside the answer (faster). Off = one MP3 per sentence, as before. */
+    var liveVoice: Boolean
+        get() = p.getBoolean("liveVoice", true)
+        set(v) = p.edit().putBoolean("liveVoice", v).apply()
     /** Beta: start talking while TARS answers and he stops and listens. */
     var barge: Boolean
         get() = p.getBoolean("barge", false)
@@ -93,6 +97,8 @@ data class Answer(
     val song: Song? = null, val standDown: Boolean = false,
     val timers: List<WatchTimer> = emptyList(), val timerCancel: List<String> = emptyList(),
     val timing: JSONObject? = null, val kind: String = "plain",
+    /** "live" when the uplink is streaming his voice in this answer, "fail" if it couldn't, "" from older uplinks. */
+    val voice: String = "",
 )
 
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
@@ -157,18 +163,34 @@ class Uplink(private val prefs: Prefs) {
             o.optJSONArray("timerCancel")?.let { c -> for (k in 0 until c.length()) cancels.add(c.optString(k)) }
         }
         return Answer(j.optString("text", "…"), j.optBoolean("joke"), acts, j.optString("tail", ""), song, standDown, timers, cancels,
-            j.optJSONObject("timing"), j.optString("kind", "plain"))
+            j.optJSONObject("timing"), j.optString("kind", "plain"), j.optString("voice", ""))
+    }
+
+    /** What the answer stream sends besides the final answer (build 21). Called on the network thread. */
+    interface Stream {
+        fun sentence(text: String)
+        /** His streamed voice: 16-bit mono audio at [rate] Hz. */
+        fun audio(rate: Int, pcm: ByteArray) {}
+        /** He's looking something up (band, email, quests) and hasn't said anything yet. */
+        fun lookup(what: String) {}
+        /** The answer is complete (his voice may still be coming). */
+        fun done(a: Answer)
+        /** state "end": all of his voice has been sent; "fail": the streamed voice broke, speak the rest by sentence. */
+        fun voice(state: String, hadAudio: Boolean) {}
     }
 
     /**
-     * Streamed answer: [onSentence] gets each sentence as TARS writes it (for his voice to start early);
-     * the returned Answer has the full text and the tail (what's still to be said).
+     * Streamed answer: each sentence as TARS writes it, then the answer; with [live], his voice comes in the same
+     * stream (worker 2.25). Returns when the stream ends. Throws if it breaks before the answer is complete.
      */
-    fun askStream(text: String, history: List<Pair<String, String>>, onSentence: (String) -> Unit): Answer {
+    fun askStream(text: String, history: List<Pair<String, String>>, live: Boolean, s: Stream) {
         val hist = JSONArray()
         for ((role, t) in history.takeLast(8)) hist.put(JSONObject().put("role", role).put("text", t))
         val body = JSONObject().put("text", text).put("history", hist).put("device", "watch").put("stream", true)
+        if (live) body.put("voice", "live")
         val c = post("/ask", body, 45_000)
+        var answered = false
+        var voiceSaid = false
         try {
             if (c.responseCode != 200) throw errorOf(c)
             c.inputStream.bufferedReader().useLines { lines ->
@@ -176,14 +198,29 @@ class Uplink(private val prefs: Prefs) {
                     if (line.isBlank()) continue
                     val j = JSONObject(line)
                     when (j.optString("type")) {
-                        "sentence" -> onSentence(j.optString("text"))
-                        "done" -> return answerOf(j)
+                        "sentence" -> s.sentence(j.optString("text"))
+                        "audio" -> runCatching { android.util.Base64.decode(j.optString("pcm"), android.util.Base64.DEFAULT) }
+                            .getOrNull()?.let { s.audio(j.optInt("rate", 22050), it) }
+                        "lookup" -> s.lookup(j.optString("what"))
+                        "done" -> { answered = true; s.done(answerOf(j)); if (!live) return }
+                        "voice" -> { voiceSaid = true; s.voice(j.optString("state"), j.optBoolean("audio", true)) }
                         "error" -> throw UplinkError(j.optString("error", "Uplink error"))
                     }
                 }
             }
-            throw UplinkError("The uplink stopped mid-answer")
-        } finally { c.disconnect() }
+            if (!answered) throw UplinkError("The uplink stopped mid-answer")
+        } catch (e: Exception) {
+            if (!answered) throw e
+        } finally {
+            if (answered && live && !voiceSaid) s.voice("end", true)        // stream cut after the answer: play what came
+            c.disconnect()
+        }
+    }
+
+    /** The mic just opened: the uplink gathers the slow context while Mat talks (worker 2.25). */
+    fun warm() {
+        val c = post("/warm", JSONObject().put("device", "watch"), 5_000)
+        try { c.responseCode } finally { c.disconnect() }
     }
 
     /** One response-speed trace for /perf (build 15). */

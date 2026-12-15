@@ -209,8 +209,21 @@ export function forgetNotes(items, words) {
 // Streaming: splits TARS's reply into speakable sentences as it arrives. Holds back while a tag is half
 // written, and says nothing at all for a reply that's an email lookup (<mail …/> first).
 const ABBREV = /\b(Dr|Mr|Mrs|Ms|St|Mt|vs|approx|e\.g|i\.e)\.\s*$/i;
+// The first spoken chunk may end at a comma (worker 2.25): after 5+ words, so his voice starts before the
+// sentence is finished. Never a clause that sounds like him narrating or reading his data.
+const EARLY_WORDS = 5;
+const EARLY_BLOCK = /\b(I'll|I will|let me|I need|I should|I'm going|I am going|so I|same question|check(ing)?|look(ing)? (up|at)|pull(ing)?|search(ing)?|status|block|data|sheets?|board|according to|based on|from (the|your|my))\b/i;
+export function earlyClause(text) {
+  const m = /^([^.!?\n<]*?,)\s/.exec(text);
+  if (!m) return null;
+  const clause = m[1];
+  if (clause.trim().split(/\s+/).length < EARLY_WORDS) return null;
+  if (EARLY_BLOCK.test(clause) || isMeta(clause) || /\d,$/.test(clause)) return null;
+  return m[0];
+}
+
 export class Sentencer {
-  constructor(onSentence) { this.raw = ""; this.buf = ""; this.muted = false; this.spoken = []; this.on = onSentence; }
+  constructor(onSentence, opts = {}) { this.raw = ""; this.buf = ""; this.muted = false; this.spoken = []; this.on = onSentence; this.early = !!opts.early; }
   push(piece) {
     this.raw += piece;
     if (this.muted) return;
@@ -225,8 +238,18 @@ export class Sentencer {
     if (!final && lt !== -1 && safe.indexOf(">", lt) === -1) safe = safe.slice(0, lt);
     const open = safe.search(/<(remember|forget)>(?![\s\S]*<\/(remember|forget)>)/i);
     if (!final && open !== -1) safe = safe.slice(0, open);
-    const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
     let m, cut = 0;
+    if (this.early && !final && !this.spoken.length) {
+      const c = earlyClause(safe);
+      if (c && !/[.!?\n]/.test(c)) {
+        this.early = false;
+        const chunk = spokenText(c);
+        if (chunk) { this.spoken.push(chunk); this.on(chunk); }
+        this.buf = this.buf.slice(c.length); safe = safe.slice(c.length);
+      }
+    }
+    if (this.spoken.length) this.early = false;
+    const re = /[^.!?\n]*?[.!?]+["')\]]*(\s+|$)|[^\n]*\n+/g;
     while ((m = re.exec(safe)) !== null) {
       if (!m[0]) { re.lastIndex++; continue; }
       const end = m.index + m[0].length;

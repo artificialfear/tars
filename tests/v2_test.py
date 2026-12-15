@@ -145,6 +145,17 @@ try:
         state["replies"].append(["Got it."])
         page.fill("#typeInput", "thanks"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1000)
         check("Mat's dentist is Dr. Patel" in state["chat"][-1]["messages"][-1]["content"][0]["text"], "next status includes the new memory")
+        # 2.30: the first clause goes to his voice at the comma, before the sentence is finished
+        n_ws = len(state["ws_texts"])
+        state["replies"].append(["Your first chair flute in 7th grade, ", "is Ava Brooks."])
+        page.fill("#typeInput", "who's first chair flute in 7th"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        got = state["ws_texts"][n_ws:]
+        check(got[:1] == ["Your first chair flute in 7th grade, "] and "".join(got).strip() == "Your first chair flute in 7th grade, is Ava Brooks.", "first clause spoken at the comma: %r" % got)
+        check("Your first chair flute in 7th grade, is Ava Brooks." in page.text_content("#log"), "the whole sentence still shows as one")
+        n_ws = len(state["ws_texts"])
+        state["replies"].append(["Same question as before, so I'll check the band data. ", "Ava has it."])
+        page.fill("#typeInput", "again?"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        check("".join(state["ws_texts"][n_ws:]).strip() == "Ava has it.", "narration never goes out early: %r" % state["ws_texts"][n_ws:])
         sp = state["chat"][-1]["system"][0]["text"]
         check("<remember>" in sp and '<change ref="e3"' in sp and 'calendar="family"' in sp, "prompt explains memory, changes, family calendar")
 

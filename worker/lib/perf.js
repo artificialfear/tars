@@ -8,6 +8,7 @@ const DEVICES = ["phone", "watch"];
 const KINDS = ["plain", "action", "lookup", "search"];
 const MARKS = ["heard", "sent", "token", "sentence", "audio"];
 const SERVER = ["context", "token", "sentence", "lookup", "fetch", "follow", "actions", "total", "claude"];
+const PATHS = ["live", "mp3"];   // watch voice: streamed in the answer (build 21) or one MP3 per sentence
 
 const ms = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n < 120000 ? n : undefined; };
 const pick = (o, keys) => { const out = {}; for (const k of keys) { const v = ms(o && o[k]); if (v !== undefined) out[k] = v; } return out; };
@@ -23,6 +24,8 @@ export function cleanTrace(t, now = new Date()) {
     device, kind: KINDS.includes(t.kind) ? t.kind : "plain",
     at: now.toISOString(), m, server: pick(t.server, SERVER),
     ...(t.voice === false ? { voice: false } : {}),
+    ...(PATHS.includes(t.path) ? { path: t.path } : {}),
+    ...(t.warm === true ? { warm: true } : {}),
   };
 }
 
@@ -76,7 +79,9 @@ export function summarize(list) {
     };
     const kinds = {};
     for (const k of KINDS) { const ts = mine.filter((t) => t.kind === k); if (ts.length) kinds[k] = block(ts); }
-    out[device] = { ...block(mine), kinds, since: mine[0].at };
+    const paths = {};
+    for (const k of PATHS) { const ts = mine.filter((t) => t.path === k); if (ts.length) paths[k] = block(ts); }
+    out[device] = { ...block(mine), kinds, paths, since: mine[0].at };
   }
   return out;
 }
@@ -86,13 +91,15 @@ export function summaryText(sum) {
   const sec = (v) => (v === undefined ? "–" : (v / 1000).toFixed(1) + " s");
   const lines = [];
   const names = { listen: "Waiting for you to finish", prep: "Getting ready", think: "Thinking (first sentence)", voice: "Voice starting", total: "You stop → he speaks" };
-  const snames = { context: "Uplink: gathering context", token: "Uplink: Claude's first words", sentence: "Uplink: first sentence out", lookup: "Uplink: band/email lookup", actions: "Uplink: doing actions", claude: "Uplink: Claude replies", total: "Uplink: whole turn" };
+  const snames = { context: "Uplink: gathering context", token: "Uplink: Claude's first words", sentence: "Uplink: first sentence out", lookup: "Uplink: band/email lookup", fetch: "Uplink: reading the sheet/board", follow: "Uplink: answering from it", actions: "Uplink: doing actions", claude: "Uplink: Claude replies", total: "Uplink: whole turn" };
   for (const device of DEVICES) {
     const b = sum[device];
     if (!b) continue;
     lines.push(device.toUpperCase() + " · " + b.turns + " turn" + (b.turns === 1 ? "" : "s"));
     for (const [k, v] of Object.entries(b.stages)) lines.push("  " + names[k] + ": " + sec(v.median) + " typical, " + sec(v.slow) + " slow");
     for (const [k, v] of Object.entries(b.server)) lines.push("  " + snames[k] + ": " + sec(v.median) + " typical, " + sec(v.slow) + " slow");
+    const pn = { live: "Streamed voice", mp3: "Voice by sentence" };
+    for (const [k, v] of Object.entries(b.paths || {})) if (v.stages.total) lines.push("  " + pn[k] + " (" + v.turns + "): you stop → he speaks " + sec(v.stages.total.median) + " typical, " + sec(v.stages.total.slow) + " slow");
   }
   return lines.length ? lines.join("\n") : "No timed turns yet. Talk to TARS a few times on each device.";
 }

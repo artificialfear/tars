@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.30.0 / Worker 2.25.0 / Watch build 21 (Dec 15, 2026)
+- **Faster answers on the watch: his voice streams.** Before, the watch fetched a separate voice clip for each sentence and waited for it to load. Now the uplink sends his words to the voice service as he writes them, and the audio comes back inside the answer itself, playing the moment it arrives. If the streamed voice ever fails, the watch quietly goes back to the old way for the rest of the answer. Setup has a "Streamed voice (faster)" switch (on).
+- **The watch gets ready while you're still talking.** When the mic opens, the uplink fetches your calendar, weather, the house and the rest, and keeps it for 30 seconds, so TARS can start thinking the moment your words arrive. If you haven't talked to him in a few minutes it also wakes Claude back up. Anything he changes (lights, timers, calendar) clears that saved copy, so he never answers from stale info.
+- **He starts talking at the first comma** (phone and watch): a long first sentence like "Your first chair flute in 7th grade, is Ava…" starts speaking at the comma instead of waiting for the period. Never for anything that sounds like him narrating.
+- **"Checking." on lookups (watch).** Band, email and quest-board questions play a short "Checking." / "One moment." / "Pulling that up." right away instead of dead silence (the phone already did this).
+- Response-speed panel: streamed vs. by-sentence voice shown separately, and the two unnamed band-lookup lines now have names.
+
 ## 2.29.0 / Worker 2.24.0 (Dec 14, 2026)
 - **Finish quests by voice.** "Mark walk Wolfie done", "I finished the lesson plans": TARS marks it, and The Crawl completes it the normal way (XP, loot, streak, next repeat) as soon as it's open on screen, or the next time you open it. If two quests could match, he asks which.
 - **Rip and Tear safety net** (in Home Assistant): if Rip and Tear is still going 10 minutes in, or the chaos stopped but your lights were never put back, Stand Down runs.
