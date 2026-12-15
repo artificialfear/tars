@@ -1,5 +1,11 @@
 # Changelog
 
+## Watch: metronome SOUND style + round-screen fix (2026-12-15, build 33)
+- Mat's Watch 9 photo: the − button was cut off at the left (the tempo text was wider than its slot) and TICK + PULSE both still uneven;
+  CLICK never appeared (no haptic click primitives on this watch). Tempo now a fixed 84 dp slot at 38 sp; dots moved down 10 dp.
+- New BUZZ styles: SOUND = clicks written sample-exact into one 48 kHz AudioTrack stream (accent 2400 Hz, others 1500 Hz) — can't drift;
+  SOUND+BUZZ = that plus TICK's buzz. Order: [click], sound, sound+buzz, tick, pulse.
+
 ## Watch: metronome fits the round screen (2026-12-15, build 31)
 - Mat: BUZZ / TUNER were off the bottom of the Watch 9 screen. Tighter layout: dots, − tempo + in one row, "BPM", beats/bar + TAP, START,
   BUZZ + TUNER (small). Long-press − / + = 10 BPM (was 5).
