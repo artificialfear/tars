@@ -9,9 +9,10 @@
 
 import { encode as mpEncode, decode as mpDecode } from "./msgpack.js";
 
-// 22.05 kHz is half the data of the phone's 44.1 kHz (the watch's link and speaker don't need more);
+// 24 kHz is about half the data of the phone's 44.1 kHz (the watch's link and speaker don't need more; Fish
+// sends nothing at all at 22.05 kHz, checked Dec 15);
 // 44.1 kHz is the known-good fallback.
-export const VOICE_RATES = [22050, 44100];
+export const VOICE_RATES = [24000, 44100];
 export const NO_AUDIO_MS = 5000;
 export const END_WAIT_MS = 30000;
 
