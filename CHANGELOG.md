@@ -1,5 +1,9 @@
 # Changelog
 
+## Watch: metronome fits the round screen (2026-12-15, build 31)
+- Mat: BUZZ / TUNER were off the bottom of the Watch 9 screen. Tighter layout: dots, − tempo + in one row, "BPM", beats/bar + TAP, START,
+  BUZZ + TUNER (small). Long-press − / + = 10 BPM (was 5).
+
 ## Watch: metronome buzz styles (2026-12-15, build 29)
 - Build 28's repeating pattern was still uneven at 92 BPM on Mat's Watch 9 (timing, not strength). BUZZ button cycles three ways to make
   the beat, remembered (Prefs.metronomeStyle): CLICK = system haptic click primitives with the gaps inside one composition (chunks of
