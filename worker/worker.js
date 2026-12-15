@@ -54,7 +54,7 @@ import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.20.0";
+const VERSION = "2.20.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1039,18 +1039,22 @@ async function askTars(body, env, origin, log, emit) {
   // written instead of after the whole reply (worker 2.19).
   let follow = null;
   const followUp = async () => {
+    const f0 = Date.now();
     follow = emit ? new brain.Sentencer((t) => { mark("sentence"); emit({ type: "sentence", text: t }); }) : null;
     const r = await run(follow ? (p) => follow.push(p) : null, { noSearch: true });
     if (follow && !follow.muted) follow.flush(true);
+    timing.follow = (timing.follow || 0) + Date.now() - f0;      // Claude's second pass, after the data came back
     return r;
   };
   for (let depth = 0; depth < 3; depth++) {
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests");
     if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     let data;
+    const d0 = Date.now();
     if (t.type === "quests") {
       try { const s = await getSettings(env); data = await crawlBoard(env, s.crawl && s.crawl.uid, today); }
       catch (e) { data = "[Quest board lookup failed: " + e.message + "]"; log("crawl", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
       looked = true;
       reply = await followUp();
@@ -1059,6 +1063,7 @@ async function askTars(body, env, origin, log, emit) {
     if (t.type === "band") {
       try { data = "[Raven Band data from Mat's sheets, read just now. Answer briefly from it.]\n" + await bandLookup(env, t); }
       catch (e) { data = "[Band lookup failed: " + e.message + "]"; log("band", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data });
       looked = true;
       reply = await followUp();
@@ -1083,6 +1088,7 @@ async function askTars(body, env, origin, log, emit) {
     reply = await run(null, { noSearch: true });
   }
   if (fromMail || looked) timing.lookup = Date.now() - lookupFrom;
+  if (timing.lookup > 6000) log("slow", `lookup ${timing.lookup} ms (data ${timing.fetch || 0}, Claude ${timing.follow || 0}, searches ${usage.searches || 0})`);
   if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
 
   // Carry out the tags.

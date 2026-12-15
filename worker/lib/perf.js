@@ -7,7 +7,7 @@ export const PERF_KEEP = 100;
 const DEVICES = ["phone", "watch"];
 const KINDS = ["plain", "action", "lookup", "search"];
 const MARKS = ["heard", "sent", "token", "sentence", "audio"];
-const SERVER = ["context", "token", "sentence", "lookup", "actions", "total", "claude"];
+const SERVER = ["context", "token", "sentence", "lookup", "fetch", "follow", "actions", "total", "claude"];
 
 const ms = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && n < 120000 ? n : undefined; };
 const pick = (o, keys) => { const out = {}; for (const k of keys) { const v = ms(o && o[k]); if (v !== undefined) out[k] = v; } return out; };
