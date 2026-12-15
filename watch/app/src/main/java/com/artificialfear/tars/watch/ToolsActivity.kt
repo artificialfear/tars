@@ -115,6 +115,8 @@ class ToolsActivity : Activity() {
 
     private fun stopAll() {
         running = false; beatThread?.interrupt(); beatThread = null
+        runCatching { vibrator().cancel() }
+        if (::startBtn.isInitialized) { ui.removeCallbacks(dotTick); ui.removeCallbacks(restart) }
         listening = false; micThread?.interrupt(); micThread = null
     }
 
@@ -147,7 +149,7 @@ class ToolsActivity : Activity() {
         drawDots()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         row.addView(pill("−", SKY) { nudge(-1) }.also { it.setOnLongClickListener { nudge(-5); true } }, small())
-        meterText = pill("$beats/4", SKY) { beats = if (beats >= 7) 1 else beats + 1; prefs.metronomeBeats = beats; meterText.text = meterLabel(); drawDots() }
+        meterText = pill("$beats/4", SKY) { beats = if (beats >= 7) 1 else beats + 1; prefs.metronomeBeats = beats; meterText.text = meterLabel(); drawDots(); if (running) { ui.removeCallbacks(restart); ui.postDelayed(restart, 350) } }
         meterText.text = meterLabel()
         row.addView(meterText, small())
         row.addView(pill("+", SKY) { nudge(1) }.also { it.setOnLongClickListener { nudge(5); true } }, small())
@@ -169,6 +171,7 @@ class ToolsActivity : Activity() {
         bpm = (bpm + d).coerceIn(30, 300)
         prefs.metronomeBpm = bpm
         bpmText.text = bpm.toString()
+        if (running) { ui.removeCallbacks(restart); ui.postDelayed(restart, 350) }
     }
 
     private fun tap() {
@@ -203,38 +206,51 @@ class ToolsActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java).defaultVibrator
         else @Suppress("DEPRECATION") getSystemService(Vibrator::class.java)
 
+    // Build 27 (Mat 12/15: "the vibration is very uneven"): one buzz call per beat from the app went through the
+    // vibrator service with uneven delay. Now ONE repeating waveform holds a whole bar (buzz, silence, buzz…), so the
+    // system's vibrator keeps the time itself. The dots follow the same start time on the screen.
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private var beatStart = 0L
+    private val restart = Runnable { if (running) startBeat() }
+    private val dotTick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val ms = 60_000.0 / bpm
+            val n = ((android.os.SystemClock.uptimeMillis() - beatStart) / ms).toLong()
+            lightDot(if (beats > 1) (n % beats).toInt() else 0)
+            ui.postDelayed(this, 15)
+        }
+    }
+
     private fun startBeat() {
         stopAll()
         running = true
         startBtn.text = "STOP"
-        beatNum = 0
         val vib = vibrator()
         val amp = vib.hasAmplitudeControl()
-        val strong = VibrationEffect.createOneShot(45, if (amp) 255 else VibrationEffect.DEFAULT_AMPLITUDE)
-        val soft = VibrationEffect.createOneShot(22, if (amp) 120 else VibrationEffect.DEFAULT_AMPLITUDE)
-        // Timed against System.nanoTime on its own thread (not a Handler), so beats don't drift or bunch up.
-        beatThread = Thread {
-            var next = System.nanoTime()
-            var n = 0
-            while (running) {
-                val now = System.nanoTime()
-                if (now >= next) {
-                    val b = beats
-                    val first = b > 1 && n % b == 0
-                    runCatching { vib.vibrate(if (first) strong else soft) }
-                    val shown = if (b > 1) n % b else 0
-                    runOnUiThread { if (running) lightDot(shown) }
-                    n++
-                    next += 60_000_000_000L / bpm
-                    if (next < now) next = now + 60_000_000_000L / bpm   // fell behind (screen hiccup): don't double-buzz
-                } else LockSupport.parkNanos(minOf(next - now, 2_000_000L))
-                if (Thread.interrupted()) break
-            }
-        }.apply { priority = Thread.MAX_PRIORITY; isDaemon = true; start() }
+        val b = beats.coerceIn(1, 12)
+        val beatMs = 60_000.0 / bpm
+        val at = (0..b).map { Math.round(it * beatMs) }          // each beat's start within the bar, rounded once
+        val timings = ArrayList<Long>(); val amps = ArrayList<Int>()
+        for (i in 0 until b) {
+            val accent = b > 1 && i == 0
+            val on = if (accent) 55L else 30L
+            val gap = (at[i + 1] - at[i] - on).coerceAtLeast(20L)
+            timings.add(on); amps.add(if (accent) 255 else 150)
+            timings.add(gap); amps.add(0)
+        }
+        val effect = if (amp) VibrationEffect.createWaveform(timings.toLongArray(), amps.toIntArray(), 0)
+            else VibrationEffect.createWaveform((listOf(0L) + timings).toLongArray(), 0)   // off-first form: start at once
+        beatStart = android.os.SystemClock.uptimeMillis()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) vib.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM))
+            else vib.vibrate(effect)
+        }
+        ui.post(dotTick)
     }
 
     private fun stopBeat() {
-        running = false; beatThread?.interrupt(); beatThread = null
+        stopAll()
         startBtn.text = "START"
         lightDot(-1)
     }

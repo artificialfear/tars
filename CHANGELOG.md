@@ -1,5 +1,10 @@
 # Changelog
 
+## Watch: steady metronome (2026-12-15)
+- Mat: "the vibration speed does not match the tempo, very uneven". One vibrate() call per beat went through the vibrator service with
+  uneven delay. Now one repeating waveform holds a whole bar (beat 1 longer/stronger), so the system keeps the time; alarm usage on
+  Android 13+ so intensity settings don't mute it. The dots follow the same start time. Tempo or meter changes restart it after 350 ms.
+
 ## Worker 2.31.0 / app 2.35.0 / watch build 23 (2026-12-15)
 - Band tools on the watch (ToolsActivity, all on the watch, no network): haptic metronome (nanoTime-timed thread, beat 1 stronger, bezel/±/TAP tempo, beats per bar) and a tuner (YIN on the mic, note + cents needle, Concert/B♭/E♭/F). By voice ("give me 92", "metronome at 120 in three", "open the tuner", "stop the metronome": Local.parse, instant, works offline), by tag (<tool kind="metronome" bpm beats/>, tuner, stop), or the tile's METRO / TUNER chips.
 - Rehearsal plans: <timer plan="Warm-ups 15; Concert piece 20"/> → one timer per part (brain.planParts; phone copy). Offline: a plain "timer for N minutes" is set on the watch when the uplink can't be reached.
