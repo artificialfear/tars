@@ -701,6 +701,38 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- place reminders (worker 2.23)
+{
+  const P = await import("../worker/lib/places.js");
+  check(P.cleanPlace({ text: "x", zone: "mars" }) === null && P.cleanPlace({ text: "Grab stands", zone: "School", on: "arrive" }).zone === "school" && P.cleanPlace({ text: "y", zone: "home", on: "LEAVE" }).on === "leave", "places: cleaned");
+  store.delete("places");
+  r = await call("/places", { text: "Grab the music stands", zone: "school", on: "arrive" });
+  check(r.j.ok && r.j.place.zone === "school", "places: added by route");
+  globalThis.askReplies = ['Noted. <place text="Take the trash out" zone="home" on="arrive"/>'];
+  r = await call("/ask", { text: "when I get home remind me to take the trash out", device: "watch" });
+  let sent = globalThis.askSent[globalThis.askSent.length - 1];
+  check(r.j.actions.some((x) => x.type === "place" && x.ok) && /Place reminders:/.test(sent.system[0].text), "places: watch tag adds one, rule in the prompt");
+  globalThis.askReplies = ["Two."];
+  r = await call("/ask", { text: "what reminders do I have", device: "watch" });
+  sent = globalThis.askSent[globalThis.askSent.length - 1];
+  check(/When he gets to school: Grab the music stands/.test(JSON.stringify(sent.messages)) && /When he gets home: Take the trash out/.test(JSON.stringify(sent.messages)), "places: listed with the timers");
+  let fired = await P.firePlaces(env, "home", "school");
+  check(fired.length === 1 && fired[0].text === "Grab the music stands", "places: arriving at school fires the school one only");
+  fired = await P.firePlaces(env, "school", "school");
+  check(fired.length === 0, "places: no zone change, nothing fires");
+  await call("/places", { text: "Lock the band room", zone: "school", on: "leave" });
+  fired = await P.firePlaces(env, "school", "not_home");
+  check(fired.length === 1 && fired[0].text === "Lock the band room", "places: leaving school fires the leave one");
+  r = await call("/places", { cancel: "trash" });
+  check(r.j.removed === 1 && (await call("/places", undefined, "GET")).j.items.length === 0, "places: cancel by a word");
+}
+
+// --- self-check (worker 2.23)
+{
+  r = await call("/health", undefined, "GET");
+  check(r.j.ok && r.j.now.google && r.j.now.google.ok === true, "health: checks run on demand");
+}
+
 // --- calendar changes from the watch (worker 2.22)
 {
   globalThis.askReplies = ['<change ref="e1" start="' + d(1) + 'T17:00"/>'];
@@ -785,6 +817,11 @@ env.HA_TOKEN = "tok";
   check(/Correction: “Call the vet” didn't make it onto your quest board\./.test(r.j.text) && r.j.actions.some((a) => a.type === "quest" && !a.ok), "crawl: a refused write is corrected out loud");
   r = await call("/crawl/add", { title: "x" }); check(r.status === 502 && /didn't make it/.test(r.j.say), "crawl: phone route reports failure with a line to say");
   crawlDown = false;
+  // the board goes into the briefings (worker 2.23)
+  globalThis.askReplies = ["Rain today. Two quests are due, including mowing the lawn."];
+  r = await call("/briefing", { kind: "morning" });
+  sent = globalThis.askSent.pop();
+  check(r.j.text && /QUEST BOARD \(The Crawl\):/.test(JSON.stringify(sent.messages)) && /skip habits and everyday routines/.test(sent.system), "crawl: quest board in the morning briefing");
   // reading the board (worker 2.17)
   check(Cr.fsDecode({ mapValue: { fields: { a: { arrayValue: { values: [{ stringValue: "x" }] } }, n: { integerValue: "4" } } } }).a[0] === "x", "crawl: Firestore decode");
   r = await call("/crawl/board", undefined, "GET");

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.28.0 / Worker 2.23.0 (Dec 14, 2026)
+- **Place reminders.** "Remind me to grab the music stands when I get to school", "when I leave school…", "when I get home…": they go off on your phone when you arrive or leave (from Home Assistant's location). Listed with your timers; "drop the stands reminder" removes one. Unused ones expire after three weeks.
+- **Your quest board in the briefings.** The morning briefing mentions what's overdue or due today in The Crawl, and the evening wrap-up what's due tomorrow (skipping everyday habits like brushing teeth).
+- **TARS tells you when something breaks.** Every 15 minutes he checks Google Calendar, Home Assistant, the band sheets and The Crawl. If one fails twice in a row you get a phone notification (7 AM–10 PM; overnight problems are reported at 7 if still down), and another when it's back.
+
 ## 2.27.0 / Worker 2.22.0 (Dec 14, 2026)
 - **Change and delete calendar items from the watch.** "Move my spelling bee reminder to three", "push the dentist to Friday": done right away and read back. To delete, TARS asks which one first and deletes after you say yes.
 - **Moving or deleting a reminder now moves or removes its alert** too (phone and watch). Before, a moved reminder still buzzed at the old time.

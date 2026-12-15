@@ -49,12 +49,13 @@ import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
-import { bandReady, bandLookup, validSheetId, bandWarm } from "./lib/band.js";
+import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
-import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
+import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
+import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.22.0";
+const VERSION = "2.23.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -259,6 +260,17 @@ export default {
             return json({ ok: false, error: e.message, say: crawlFailLine(String(body.title || "")) }, 502);
           }
         }
+        // Place reminders: GET lists them; POST { text, zone, on } adds one, { cancel } drops matching ones.
+        case "/places": {
+          if (!env.KV) return json({ error: "No KV." }, 501);
+          if (request.method === "POST") {
+            if (body.cancel !== undefined) { const gone = await cancelPlace(env, body.cancel); return json({ ok: true, removed: gone.length }); }
+            try { return json({ ok: true, place: await addPlace(env, body) }); } catch (e) { return json({ error: e.message }, 400); }
+          }
+          return json({ ok: true, items: await listPlaces(env) });
+        }
+        // Self-check: what TARS can reach right now (runs the checks), plus the last scheduled result.
+        case "/health": return json({ ok: true, now: await healthNow(env), last: await kvGet(env, "health", {}) });
         // Response-speed traces: each device posts one per turn; GET gives the summary.
         case "/perf": {
           if (!env.KV) return json({ error: "No KV." }, 501);
@@ -349,14 +361,15 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
             bandReady(env).catch(() => false),
             crawlReady(env).catch(() => false),
+            listPlaces(env).catch(() => []),
           ]);
-          return json({ ok: true, timers: alarmsText(alarms, tz), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl });
+          return json({ ok: true, timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl });
         }
         case "/band": {
           try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
@@ -951,7 +964,7 @@ async function askTars(body, env, origin, log, emit) {
   const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
     + ", " + clock12(fmtWall(nowWall));
   const homeOn = homeReady(env);
-  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band, crawl] = await Promise.all([
+  const [weather, cal, memory, home, media, gmail, persona, convo, alarms, routines, loc, band, crawl, places] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     env.KV ? kvGet(env, "memory", []) : null,
@@ -965,18 +978,19 @@ async function askTars(body, env, origin, log, emit) {
     homeOn ? whereIsMat(env).catch(() => null) : null,
     bandReady(env).catch(() => false),
     crawlReady(env).catch(() => false),
+    env.KV ? listPlaces(env).catch(() => []) : [],
   ]);
   mark("context");
   const calRefs = {};          // [e1] → event, for <change>/<cancel> from the watch
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
-  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, crawl, device: body.device || "watch" });
+  const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, crawl, places: homeOn && !!env.KV, device: body.device || "watch" });
   const status = brain.statusBlock({
     nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null),
     memory, lightsText: homeOn ? lights.text : undefined,
-    timers: env.KV ? alarmsText(alarms, tz) : undefined,
+    timers: env.KV ? [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n") : undefined,
     routines: routines ? routinesText(routines) : undefined,
     location: loc ? locationText(loc) : undefined,
   });
@@ -1144,6 +1158,9 @@ async function askTars(body, env, origin, log, emit) {
           act("change", true, ev.title + " → " + (patch.start || patch.title || patch.location || ""));
           extra.push(brain.changeLine("change", ev, patch, today));
         }
+      } else if (t.type === "place" && env.KV) {
+        if (t.cancel !== undefined) { const gone = await cancelPlace(env, t.cancel); act("place", true, "dropped " + gone.length); }
+        else { const p = await addPlace(env, t); act("place", true, p.text + " · " + p.on + " " + p.zone); }
       } else if (t.type === "quest" && crawl) {
         const s = await getSettings(env);
         const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, t, today);
@@ -1221,6 +1238,7 @@ async function askTars(body, env, origin, log, emit) {
       else if (t.type === "routine") extra.push("Home Assistant wouldn't take that routine: " + e.message);
       else if (t.type === "timer") extra.push("The timer didn't start: " + e.message);
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
+      else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
   }
@@ -1244,20 +1262,25 @@ async function makeBriefing(env, kind, persona) {
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
   const dayName = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [weather, cal, memory, alarms] = await Promise.all([
+  const [weather, cal, memory, alarms, board] = await Promise.all([
     weatherFor(env, 3).catch(() => "Weather unavailable."),
     readAllCalendars(env, tz, 7).catch(() => ({ events: [] })),
     kvGet(env, "memory", []),
     listAlarms(env).catch(() => []),
+    // The quest board in The Crawl (2.23), when it's connected.
+    crawlReady(env).then((on) => on ? getSettings(env).then((s) => crawlBoard(env, s.crawl.uid, today)) : "").catch(() => ""),
   ]);
   const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
     ? "Write Mat's evening wrap-up: tomorrow's first event and when he needs to be up and out, tomorrow's weather (what to wear or bring), any reminders set for tomorrow, and anything to prepare tonight."
-    : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming.";
-  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most five short sentences and under 70 words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.`;
-  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nTIMERS AND REMINDERS:\n${alarmsText(alarms, tz)}\n\nSAVED NOTES:\n${mem}`;
+      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "")
+    : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming."
+      + (board ? " From his quest board: in one short sentence, what's overdue or due today (a count, and name one or two)." : "");
+  const questNote = board ? " Quests: skip habits and everyday routines (brushing teeth, coffee, lunches, pushups, water); only mention real tasks. If none are overdue or due, say nothing about quests." : "";
+  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most ${board ? "six" : "five"} short sentences and under ${board ? 85 : 70} words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.${questNote}`;
+  const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nTIMERS AND REMINDERS:\n${alarmsText(alarms, tz)}\n\nSAVED NOTES:\n${mem}${board ? "\n\nQUEST BOARD (The Crawl):\n" + board : ""}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
   if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 200));
@@ -1268,7 +1291,6 @@ async function makeBriefing(env, kind, persona) {
   return b;
 }
 
-// A calendar reminder (title "Reminder: …" at a time) also buzzes the phone and watch when it's due.
 // A "Reminder: …" event moved or deleted (phone card or watch tag): its TARS alert moves or goes with it (2.22).
 async function syncReminder(env, tz, before, after, device) {
   if (!env.KV || !before || !/^Reminder:/i.test(before.title)) return;
@@ -1276,6 +1298,7 @@ async function syncReminder(env, tz, before, after, device) {
   if (after && !after.allDay) await reminderAlarm(env, tz, { title: after.title || before.title, start: after.start, allDay: false }, device);
 }
 
+// A calendar reminder (title "Reminder: …" at a time) also buzzes the phone and watch when it's due.
 async function reminderAlarm(env, tz, ev, device) {
   if (!env.KV || !ev || ev.allDay || !/^Reminder:/i.test(String(ev.title || "")) || !/T\d{2}:\d{2}/.test(String(ev.start || ""))) return null;
   const at = wallToUtc(String(ev.start).slice(0, 16), tz);
@@ -1335,6 +1358,8 @@ async function arrivalCheck(env, tz, s, wall, minutes) {
   const last = await env.KV.get("loc:last");
   if (last === zone) return;
   await env.KV.put("loc:last", zone);
+  // Place reminders for arriving here or leaving there (2.23), day or night.
+  if (last) for (const p of await firePlaces(env, last, zone)) await pushAll(env, placeMessage(p));
   if (zone !== "home" || !last || !s.welcome.enabled) return;
   if (minutes < 5 * 60 || minutes >= 23 * 60) return;                 // no notes in the middle of the night
   const lastHi = Number(await env.KV.get("sent:welcome")) || 0;
@@ -1351,6 +1376,50 @@ async function arrivalCheck(env, tz, s, wall, minutes) {
     const j = await w.json(); weatherNow = Math.round(j.current.temperature_2m) + " and " + wmo(j.current.weather_code) + ".";
   } catch {}
   await pushAll(env, welcomeMessage({ nextEvent, weatherNow }));
+}
+
+/* ------------------------------------------------------------------ self-check (2.23) */
+// Every 15 minutes: can TARS still reach what he depends on? Two failures in a row → a phone notification
+// (7 AM–10 PM; a night-time failure is reported at 7 if it's still down), and another when it's back.
+const HEALTH = {
+  google: { name: "Google Calendar", on: (env) => !!env.GOOGLE_REFRESH_TOKEN, run: async (env) => {
+    const r = await readAllCalendars(env, tzOf(env), 1);
+    if (r.fatal || (r.errors && r.errors.length && !(r.events || []).length)) throw new Error(r.fatal || r.errors[0]);
+  } },
+  home: { name: "Home Assistant", on: (env) => homeReady(env), run: (env) => listHome(env) },
+  band: { name: "The band sheets", on: (env) => !!env.GOOGLE_REFRESH_TOKEN, run: (env) => bandCheck(env) },
+  crawl: { name: "The Crawl", on: (env) => crawlKeyed(env), run: (env) => crawlToken(env, Date.now() + 3600e3) },
+};
+async function healthNow(env) {
+  const out = {};
+  await Promise.all(Object.entries(HEALTH).map(async ([k, h]) => {
+    if (!(await h.on(env))) return;
+    try { await h.run(env); out[k] = { ok: true }; }
+    catch (e) { out[k] = { ok: false, error: String(e && e.message || e).slice(0, 160) }; }
+  }));
+  return out;
+}
+async function healthCheck(env, minutes) {
+  const now = await healthNow(env);
+  const prev = await kvGet(env, "health", {});
+  const next = {}, daytime = minutes >= 7 * 60 && minutes < 22 * 60;
+  let changed = false;
+  for (const [k, r] of Object.entries(now)) {
+    const p = prev[k] || { fails: 0, told: false };
+    const n = { fails: r.ok ? 0 : p.fails + 1, told: p.told, error: r.error || "" };
+    if (!r.ok && n.fails >= 2 && !p.told && daytime) {
+      await pushAll(env, { title: "TARS · Something's down", body: HEALTH[k].name + " isn't answering. " + n.error, tag: "health-" + k, url: "./" });
+      n.told = true;
+    }
+    if (r.ok && p.told) {
+      await pushAll(env, { title: "TARS · Back up", body: HEALTH[k].name + " is answering again.", tag: "health-" + k, url: "./" });
+      n.told = false;
+    }
+    next[k] = n;
+    if (JSON.stringify(n) !== JSON.stringify(prev[k] || null)) changed = true;
+  }
+  if (changed) await kvPutRetry(env, "health", JSON.stringify(next));
+  return next;
 }
 
 async function runSchedule(env) {
@@ -1371,6 +1440,7 @@ async function runSchedule(env) {
     s.mail.enabled && minutes % 10 === 3 ? step("mail", () => mailCheck(env, s)) : null,
     // 6 AM–10 PM, every 4 minutes: touch the band sheets so a band question never waits on a cold spreadsheet.
     minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
+    minutes % 15 === 8 ? step("health", () => healthCheck(env, minutes)) : null,
   ]);
   const due = (sched) => {
     if (!sched.enabled || !sched.days.includes(dow)) return false;
