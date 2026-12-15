@@ -47,14 +47,14 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights } from "./lib/home.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
-import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText } from "./lib/alarms.js";
+import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { bandReady, bandLookup, validSheetId, bandWarm } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.21.0";
+const VERSION = "2.22.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -206,6 +206,7 @@ export default {
             const fn = { "/calendar/add": () => addEvent(env, tz, body), "/calendar/update": () => updateEvent(env, tz, body), "/calendar/delete": () => deleteEvent(env, body) }[url.pathname];
             const res = await fn();
             if (url.pathname === "/calendar/add") await reminderAlarm(env, tz, body, String(body.device || "phone")).catch((e) => log("alarms", e.message));
+            else await syncReminder(env, tz, res.before, url.pathname === "/calendar/update" ? res.after : null, String(body.device || "phone")).catch((e) => log("alarms", e.message));
             return json({ ok: true, ...res });
           } catch (e) { log("calendar-write", url.pathname + ": " + e.message); return json({ error: e.message }, 502); }
         }
@@ -900,14 +901,18 @@ function clock12(t) {
   const [h, m] = t.slice(11, 16).split(":").map(Number);
   return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM");
 }
-export function briefingCalendar(events, today) {
+// refs (optional): filled with "e1" → event for events that can be changed, and the lines show [e1] (2.22).
+export function briefingCalendar(events, today, refs = null) {
   if (!events.length) return "Nothing scheduled.";
   const byDay = new Map();
+  let n = 0;
   for (const e of events) {
     const day = e.start.slice(0, 10);
     if (!byDay.has(day)) byDay.set(day, []);
+    let ref = "";
+    if (refs && e.id && e.cal) { ref = "e" + (++n); refs[ref] = e; }
     const when = e.allDay ? "All day" : clock12(e.start) + " to " + clock12(e.end);
-    byDay.get(day).push(`- ${when}: ${e.title.trim()}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}`);
+    byDay.get(day).push(`- ${ref ? "[" + ref + "] " : ""}${when}: ${e.title.trim()}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}${refs && e.recurring ? " (repeats)" : ""}`);
   }
   return [...byDay].map(([day, items]) => dayLabel(day, today) + ":\n" + items.join("\n")).join("\n");
 }
@@ -962,13 +967,14 @@ async function askTars(body, env, origin, log, emit) {
     crawlReady(env).catch(() => false),
   ]);
   mark("context");
+  const calRefs = {};          // [e1] → event, for <change>/<cancel> from the watch
   const lights = homeOn ? brain.lightsText(home, media) : { text: undefined, refs: {} };
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
   const system = brain.systemPrompt({ home: homeOn && !!home, calWrite, memory: !!env.KV, gmail, search: true, band, routines: homeOn && !!routines, crawl, device: body.device || "watch" });
   const status = brain.statusBlock({
     nowText, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
-    calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today),
+    calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null),
     memory, lightsText: homeOn ? lights.text : undefined,
     timers: env.KV ? alarmsText(alarms, tz) : undefined,
     routines: routines ? routinesText(routines) : undefined,
@@ -1117,6 +1123,27 @@ async function askTars(body, env, origin, log, emit) {
         act(t.type, true, ev.title + " " + ev.start);
         extra.push(brain.confirmLine(t.type, ev, today, r.calendar));
         if (t.type === "reminder") await reminderAlarm(env, tz, ev, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+      } else if ((t.type === "change" || t.type === "cancel") && calWrite) {
+        // Watch (2.22): no confirm card here, so a change runs at once and is read back; TARS asks before a delete.
+        const ev = calRefs[t.ref];
+        if (!ev) { act(t.type, false, "no event " + t.ref); extra.push("I couldn't find that event on the calendar, so nothing changed."); continue; }
+        if (t.type === "cancel") {
+          const r = await deleteEvent(env, { calendar: ev.cal, id: ev.id });
+          await syncReminder(env, tz, r.before, null, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+          act("cancel", true, ev.title + " " + ev.start);
+          extra.push(brain.changeLine("cancel", ev, null, today));
+        } else {
+          const patch = { calendar: ev.cal, id: ev.id };
+          if (t.title) patch.title = t.title;
+          if (t.location !== undefined) patch.location = t.location;
+          if (t.start) { patch.start = t.start; patch.allDay = /^(true|yes|1)$/i.test(t.allday || "") || /^\d{4}-\d{2}-\d{2}$/.test(t.start); if (t.end) patch.end = t.end; }
+          else if (t.end) { patch.start = ev.start; patch.end = t.end; patch.allDay = ev.allDay; }
+          if (Object.keys(patch).length <= 2) { act("change", false, "nothing to change"); continue; }
+          const r = await updateEvent(env, tz, patch);
+          await syncReminder(env, tz, r.before, r.after, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+          act("change", true, ev.title + " → " + (patch.start || patch.title || patch.location || ""));
+          extra.push(brain.changeLine("change", ev, patch, today));
+        }
       } else if (t.type === "quest" && crawl) {
         const s = await getSettings(env);
         const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, t, today);
@@ -1190,6 +1217,7 @@ async function askTars(body, env, origin, log, emit) {
     } catch (e) {
       act(t.type, false, e.message); log("ask", t.type + ": " + e.message);
       if (t.type === "event" || t.type === "reminder") extra.push("Google wouldn't take it, so it isn't on the calendar.");
+      else if (t.type === "change" || t.type === "cancel") extra.push("Google wouldn't take that change, so the calendar is as it was.");
       else if (t.type === "routine") extra.push("Home Assistant wouldn't take that routine: " + e.message);
       else if (t.type === "timer") extra.push("The timer didn't start: " + e.message);
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
@@ -1241,6 +1269,13 @@ async function makeBriefing(env, kind, persona) {
 }
 
 // A calendar reminder (title "Reminder: …" at a time) also buzzes the phone and watch when it's due.
+// A "Reminder: …" event moved or deleted (phone card or watch tag): its TARS alert moves or goes with it (2.22).
+async function syncReminder(env, tz, before, after, device) {
+  if (!env.KV || !before || !/^Reminder:/i.test(before.title)) return;
+  await dropReminder(env, before.title.replace(/^Reminder:\s*/i, ""));
+  if (after && !after.allDay) await reminderAlarm(env, tz, { title: after.title || before.title, start: after.start, allDay: false }, device);
+}
+
 async function reminderAlarm(env, tz, ev, device) {
   if (!env.KV || !ev || ev.allDay || !/^Reminder:/i.test(String(ev.title || "")) || !/T\d{2}:\d{2}/.test(String(ev.start || ""))) return null;
   const at = wallToUtc(String(ev.start).slice(0, 16), tz);

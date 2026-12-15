@@ -102,26 +102,35 @@ export async function addEvent(env, tz, b) {
   return { id: j.id, link: j.htmlLink, calendar: cal.label };
 }
 
+// An event as { title, start "YYYY-MM-DDTHH:MM" (or date), allDay }, for keeping reminder alerts in step.
+function wasOf(e) {
+  if (!e || !e.start) return null;
+  const allDay = !!e.start.date;
+  return { title: e.summary || "", start: allDay ? e.start.date : String(e.start.dateTime || "").slice(0, 16), allDay };
+}
+
 export async function updateEvent(env, tz, b) {
   const cal = findCalendar(env, b.calendar);
   if (!cal || !b.id) throw new Error("Which event? (missing calendar or id)");
   const path = "/calendars/" + encodeURIComponent(cal.id) + "/events/" + encodeURIComponent(b.id);
   const patch = eventBody(b, tz);
+  const cur = await gcal(env, path);
   // Moving the start without a new end keeps the event's length.
   if (patch.start && !b.end && !b.allDay) {
-    const cur = await gcal(env, path);
     if (cur.start && cur.start.dateTime && cur.end && cur.end.dateTime) {
       const mins = Math.round((new Date(cur.end.dateTime) - new Date(cur.start.dateTime)) / 60000);
       patch.end = { dateTime: addMinutes(String(b.start).slice(0, 16), mins) + ":00", timeZone: tz };
     }
   }
   const j = await gcal(env, path, { method: "PATCH", body: JSON.stringify(patch) });
-  return { id: j.id, link: j.htmlLink, calendar: cal.label };
+  return { id: j.id, link: j.htmlLink, calendar: cal.label, before: wasOf(cur), after: wasOf(j) };
 }
 
 export async function deleteEvent(env, b) {
   const cal = findCalendar(env, b.calendar);
   if (!cal || !b.id) throw new Error("Which event? (missing calendar or id)");
-  await gcal(env, "/calendars/" + encodeURIComponent(cal.id) + "/events/" + encodeURIComponent(b.id), { method: "DELETE" });
-  return { ok: true, calendar: cal.label };
+  const path = "/calendars/" + encodeURIComponent(cal.id) + "/events/" + encodeURIComponent(b.id);
+  const cur = await gcal(env, path).catch(() => null);
+  await gcal(env, path, { method: "DELETE" });
+  return { ok: true, calendar: cal.label, before: cur ? wasOf(cur) : null };
 }

@@ -72,10 +72,12 @@ globalThis.fetch = async (url, opts = {}) => {
     return new Response(JSON.stringify({ id, snippet: "Arriving Friday &amp; on time", labelIds: id === "abc12345" ? ["UNREAD"] : [], payload: { headers: hdr } }));
   }
   if (url.includes("googleapis.com/calendar")) {
+    if (opts.method === "PATCH" && /events\/rem1$/.test(url)) { const b = JSON.parse(opts.body); return new Response(JSON.stringify({ id: "rem1", htmlLink: "L", summary: "Reminder: Set up sound", start: b.start, end: b.end })); }
     if (opts.method === "PATCH") return new Response(JSON.stringify({ id: "ev1", htmlLink: "L" }));
+    if (/events\/rem1$/.test(url)) return new Response(JSON.stringify({ summary: "Reminder: Set up sound", start: { dateTime: d(1) + "T12:00:00-05:00" }, end: { dateTime: d(1) + "T12:00:00-05:00" } }));
     if (opts.method === "DELETE") return new Response(null, { status: 204 });
     if (opts.method === "POST") return new Response(JSON.stringify({ id: "new1", htmlLink: "L" }));
-    if (/events\/ev1$/.test(url)) return new Response(JSON.stringify({ start: { dateTime: d(1) + "T15:00:00-05:00" }, end: { dateTime: d(1) + "T16:30:00-05:00" } }));
+    if (/events\/ev1$/.test(url)) return new Response(JSON.stringify({ summary: "Dentist", start: { dateTime: d(1) + "T15:00:00-05:00" }, end: { dateTime: d(1) + "T16:30:00-05:00" } }));
     if (url.includes("family1")) return new Response(JSON.stringify({ items: [{ id: "fam1", summary: "Grandma visit", start: { date: d(2) }, end: { date: d(4) } }] }));
     return new Response(JSON.stringify({ items: [
       { id: "ev1", summary: "Dentist", location: "Smile Dental", start: { dateTime: d(1) + "T15:00:00-05:00" }, end: { dateTime: d(1) + "T16:30:00-05:00" } },
@@ -699,17 +701,46 @@ env.HA_TOKEN = "tok";
   check(P.leaveMessage(c[0], 22, "6 PM").body === "Rehearsal at 6 PM, Islands High School. About 22 minutes away. Leave now.", "leave-by message");
   check(P.mailMessage([{ id: "1", from: '"SCCPSS Notices" <no@sccpss.com>', subject: "Thursday schedule" }]).title === "TARS · Email from SCCPSS Notices", "email alert names the sender");
 }
+// --- calendar changes from the watch (worker 2.22)
+{
+  globalThis.askReplies = ['<change ref="e1" start="' + d(1) + 'T17:00"/>'];
+  const nPatch = calls.filter((c) => c.opts.method === "PATCH").length;
+  r = await call("/ask", { text: "move the dentist to five", device: "watch" });
+  let sent = globalThis.askSent[globalThis.askSent.length - 1];
+  check(/\[e1\] \d+(:\d+)? [AP]M to .*Dentist/.test(sent.messages[sent.messages.length - 1].content) || /\[e1\]/.test(JSON.stringify(sent.messages)), "watch: calendar status has [e1] ids");
+  check(/change ref=/.test(sent.system[0].text) && !/can't move or delete events from the watch/.test(sent.system[0].text), "watch: prompt allows changes now");
+  const patchCall = calls.filter((c) => c.opts.method === "PATCH")[nPatch];
+  check(patchCall && /events\/ev1$/.test(patchCall.url) && JSON.parse(patchCall.opts.body).start.dateTime.startsWith(d(1) + "T17:00") && /^Moved Dentist to .* at 5 PM\.$/.test(r.j.text) && r.j.actions.some((a) => a.type === "change" && a.ok), "watch: <change> moves the event and reads it back");
+  globalThis.askReplies = ['<cancel ref="e1"/>'];
+  const nDel = calls.filter((c) => c.opts.method === "DELETE").length;
+  r = await call("/ask", { text: "yes delete it", device: "watch" });
+  check(calls.filter((c) => c.opts.method === "DELETE").length === nDel + 1 && /^Deleted Dentist, /.test(r.j.text), "watch: <cancel> deletes after he confirms");
+  globalThis.askReplies = ['<change ref="e9" start="' + d(1) + 'T17:00"/>'];
+  r = await call("/ask", { text: "move it", device: "watch" });
+  check(/couldn't find that event/.test(r.j.text), "watch: unknown event id is said plainly");
+  // a reminder that moves takes its alert along (phone card route)
+  await call("/alarms", { kind: "reminder", text: "Set up sound", at: Date.now() + 3600e3 });
+  r = await call("/calendar/update", { calendar: "mine", id: "rem1", start: d(1) + "T15:00" });
+  let al = (await call("/alarms", undefined, "GET")).j.items.filter((a) => a.kind === "reminder" && a.text === "Set up sound");
+  check(r.j.ok && al.length === 1 && Math.abs(al[0].at - Date.parse(d(1) + "T20:00:00Z")) < 2 * 3600e3, "calendar: moving a reminder moves its alert");
+  r = await call("/calendar/delete", { calendar: "mine", id: "rem1" });
+  al = (await call("/alarms", undefined, "GET")).j.items.filter((a) => a.kind === "reminder" && a.text === "Set up sound");
+  check(r.j.ok && al.length === 0, "calendar: deleting a reminder drops its alert");
+}
+
 // --- no narrating his process (worker 2.18)
 {
   const B = await import("../worker/lib/brain.js");
   check(B.stripMeta("The status says it's 73 and overcast. That's from the weather block, so I can answer directly without searching. Right now it's about seventy-three degrees.") === "Right now it's about seventy-three degrees.", "meta: narration sentences dropped");
-  check(B.stripMeta("I'll remind you at four. Copy that.") === "I'll remind you at four. Copy that.", "meta: real confirmations kept");
+  check(B.stripMeta("I'll remind you at four. Back deck is lit.") === "I'll remind you at four. Back deck is lit.", "meta: real confirmations kept");
   check(B.stripMeta("No search needed.") === "No search needed.", "meta: never empties a reply");
   const said = []; const S = new B.Sentencer((t) => said.push(t));
   S.push("That's the same question as before, so I'll check the band data again. "); S.push("Jillian is first. "); S.flush(true);
   check(said.length === 1 && said[0] === "Jillian is first.", "meta: not streamed to the voice");
   const said2 = []; const S2 = new B.Sentencer((t) => said2.push(t)); S2.push("<qu"); S2.push("ests/>"); S2.flush(true);
   check(S2.muted && said2.length === 0, "meta: a <quests/> lookup is muted like <band/>");
+  const said3 = []; const S3 = new B.Sentencer((t) => said3.push(t)); S3.push("Copy that. Jillian is first. Copy that."); S3.flush(true);
+  check(said3.join(" ") === "Copy that. Jillian is first." && B.stripMeta("Jillian is first. Copy that.") === "Jillian is first.", "copy that: tacked-on sign-off dropped, a plain acknowledgement kept (2.22)");
   globalThis.askReplies = ["No search needed for weather. Take the umbrella."];
   r = await call("/ask", { text: "umbrella?", device: "watch" });
   check(r.j.text === "Take the umbrella.", "meta: final text cleaned too");

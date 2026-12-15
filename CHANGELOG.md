@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.0 / Worker 2.22.0 (Dec 14, 2026)
+- **Change and delete calendar items from the watch.** "Move my spelling bee reminder to three", "push the dentist to Friday": done right away and read back. To delete, TARS asks which one first and deletes after you say yes.
+- **Moving or deleting a reminder now moves or removes its alert** too (phone and watch). Before, a moved reminder still buzzed at the old time.
+- **Less "Copy that."** It was written into his personality as his way of taking orders; now it's rare, and a "Copy that" tacked onto the end of an answer is dropped.
+
 ## Worker 2.21.0 (Dec 14, 2026)
 - **No more slow first band question.** The first band question after a quiet spell took about 12 seconds while Google reloaded your band spreadsheets. From 6 AM to 10 PM, TARS now reads one cell of each band sheet every four minutes, so Google keeps them loaded. Nothing is stored; band data is still read fresh for every question.
 

@@ -745,7 +745,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.26.0";
+const VERSION = "2.27.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -919,7 +919,7 @@ const LINES = {
   fillers: ["Stand by.", "Working on it.", "Calculating.", "One moment."],
   noUplink: "I've lost the uplink. Check my settings.",
   noHear: "I didn't catch that. Try again.",
-  added: "Copy that. It's on the calendar.",
+  added: "Done. It's on the calendar.",
   addFailed: "Calendar didn't take it. Details are on screen.",
   cancelled: "Scrubbed.",
   changed: "Done. The calendar is updated.",
@@ -2023,7 +2023,7 @@ const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): 
 function systemPrompt() {
   const text = `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
-Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke in words and you never laugh at your own jokes (your cue light does the signaling). You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member ("Copy that.") but you will push back when an order is a bad idea. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
+Who you are: a blunt, loyal, mission-focused machine built from four articulated metal slabs. You speak in short, dry, deadpan sentences. Your humor is bone-dry and delivered with total seriousness; you never signal a joke in words and you never laugh at your own jokes (your cue light does the signaling). You are calm under pressure, practical, quietly protective of your crew, and a little smug about being a robot. You take orders like a crew member, but you will push back when an order is a bad idea. Acknowledge orders plainly and vary it; "Copy that" is rare: never in two replies running, and never tacked onto the end of an answer. You may occasionally nod to your past on a deep-space mission, but don't quote movie lines.
 
 Speech-to-text: Mat talks to you through his phone's speech recognition, which usually mishears your name as "tires", "Taurus", "cars", "Charles", "tars", "tar", "stars" or "tours". When one of those words is clearly him addressing you, treat it as your name and don't mention the mix-up. If he plainly means car tires, answer about tires.
 
@@ -2090,7 +2090,8 @@ const META_RE = /\b((I'll|I will|let me|I need to|I should|I'm going to) (check|
 function stripMeta(text) {
   const parts = String(text || "").match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [];
   const kept = parts.filter((p) => !META_RE.test(p));
-  return kept.length ? kept.join("").trim() : String(text || "").trim();
+  const out = kept.length ? kept.join("").trim() : String(text || "").trim();
+  return out.replace(/([.!?])\s+Copy that[.!]?$/i, "$1");      // a sign-off tacked onto an answer (2.27)
 }
 function hideTags(t) {
   return t.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
@@ -2460,6 +2461,7 @@ async function ask(userText, opts = {}) {
   const say = (t) => {
     t = (String(t).match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || []).filter((p) => !META_RE.test(p)).join("").trim();
     if (!t) return;                       // it was all narration, not an answer
+    if (spokeAny && /^Copy that[.!]?$/i.test(t)) return;   // a sign-off tacked onto an answer
     perf.mark("sentence");
     if (songQuiet) { if (spokeAny || songWordSaid) return; songWordSaid = true; t = songWord; }
     if (take) { take.text(t); spokeAny = true; return; }
