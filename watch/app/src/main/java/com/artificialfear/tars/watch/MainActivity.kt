@@ -250,8 +250,19 @@ class MainActivity : ComponentActivity() {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+                .apply { if (android.os.Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, BIAS) }
         )
     }
+
+    // Build 20: Mat's words the recognizer should expect ("first share flute" was "first chair flute").
+    // Biasing only nudges; TARS's band rule also allows for mishearings.
+    private val BIAS = arrayListOf(
+        "TARS", "first chair", "second chair", "third chair", "chair", "pass-off", "pass-offs", "Raven Band",
+        "7th grade band", "8th grade band", "6th grade band", "1st block", "3rd block", "4th block", "6th block", "7th block",
+        "flute", "clarinet", "bass clarinet", "alto sax", "tenor sax", "bari sax", "trumpet", "French horn", "trombone",
+        "euphonium", "tuba", "percussion", "mallets", "snare", "Band Ninja",
+        "quest board", "The Crawl", "quests", "Stand Down", "Showtime", "Intermission", "Rip and Tear", "Movie Room",
+    )
 
     private fun stopListeningUi() {
         listening = false
