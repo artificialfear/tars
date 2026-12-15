@@ -50,7 +50,7 @@ globalThis.fetch = async (url, opts = {}) => {
         { title: "Call the vet", stat: "CHA", effort: 1, due: null, done: false },
         { title: "Old thing", stat: "INT", effort: 1, due: d(-5), done: true },
         { title: "Far off", stat: "INT", effort: 1, due: d(30), done: false },
-      ].map((t) => ({ fields: F(t) }));
+      ].map((t, i) => (i === 3 ? { fields: F(t) } : { fields: { _rev: { integerValue: "4" }, j: { stringValue: JSON.stringify({ id: "t" + i, ...t }) }, at: { timestampValue: "2026-12-01T00:00:00Z" } } }));
       return new Response(JSON.stringify({ documents: docs }));
     }
     crawlDocs.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
@@ -728,7 +728,8 @@ env.HA_TOKEN = "tok";
   r = await call("/crawl/add", { title: "Grade the tests", due: d(2), stat: "INT", est: 60 });
   const doc = crawlDocs[0];
   check(r.j.ok && doc && /projects\/crawl-test\/databases\/\(default\)\/documents\/data\/users\/UidMat1234567890\/player\/tasks\?documentId=t/.test(doc.url) && doc.auth === "Bearer t", "crawl: quest written to Mat's tasks");
-  check(doc.body.fields.title.stringValue === "Grade the tests" && doc.body.fields.due.stringValue === d(2) && doc.body.fields.effort.integerValue === "3" && doc.body.fields.src.stringValue === "tars", "crawl: quest fields");
+  const packed = JSON.parse(doc.body.fields.j.stringValue);
+  check(packed.title === "Grade the tests" && packed.due === d(2) && packed.effort === 3 && packed.src === "tars" && packed.id && doc.url.endsWith("documentId=" + packed.id) && doc.body.fields._rev.integerValue === "1" && doc.body.fields.at.timestampValue, "crawl: quest packed like The Crawl saves it (j + _rev + at)");
 
   globalThis.askReplies = ['On the board. <quest title="Mow the lawn" stat="STR" est="45"/>'];
   crawlDocs.length = 0;
