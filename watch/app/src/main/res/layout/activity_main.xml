@@ -4,6 +4,10 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#FF0B0B0B">
 
+    <!-- Build 19: the timer ring around the edge, drawn behind everything else. -->
+    <com.artificialfear.tars.watch.TimerRingView android:id="@+id/ring"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
     <!-- The slabs move with what TARS is doing (build 16). The curved status was removed in build 17
          (it overlapped and cut off on the round screen). Build 18: all of it sits 6 dp lower, and while listening and
          thinking MainActivity.stage() scales the slabs up into the middle with the status under them. -->

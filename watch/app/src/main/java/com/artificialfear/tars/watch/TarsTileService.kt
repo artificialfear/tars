@@ -10,6 +10,10 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.TypeBuilders
+import androidx.wear.protolayout.expression.DynamicBuilders.DynamicFloat
+import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
+import java.time.Instant
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -146,26 +150,43 @@ class TarsTileService : TileService() {
     private fun countdown(t: WatchTimer, now: Long): List<LayoutElementBuilders.LayoutElement> {
         val left = t.at - now
         val total = (t.at - (if (t.from in 1 until t.at) t.from else now)).coerceAtLeast(left).coerceAtLeast(1L)
-        val sweep = (360f * left / total).coerceIn(4f, 360f)
-        fun ring(len: Float, color: Int) = LayoutElementBuilders.Arc.Builder()
+        val sweepNow = (360f * left / total).coerceIn(4f, 360f)
+        // Build 19: the ring and the minutes are worked out by the watch from its own clock, so they keep moving
+        // between tile refreshes (which Wear OS hands out sparingly). The static values are fallbacks.
+        val secsLeft = DynamicInstant.platformTimeWithSecondsPrecision()
+            .durationUntil(DynamicInstant.withSecondsPrecision(Instant.ofEpochMilli(t.at))).toIntSeconds()
+        val sweepLive = DynamicFloat.onCondition(secsLeft.gt(0))
+            .use(secsLeft.asFloat().times(360f * 1000f / total)).elseUse(0f)
+        fun ring(len: Float, color: Int, live: DynamicFloat? = null) = LayoutElementBuilders.Arc.Builder()
             .setAnchorAngle(degrees(0f)).setAnchorType(LayoutElementBuilders.ARC_ANCHOR_START)
-            .addContent(LayoutElementBuilders.ArcLine.Builder().setLength(degrees(len)).setThickness(dp(6f)).setColor(argb(color)).build())
+            .addContent(LayoutElementBuilders.ArcLine.Builder()
+                .setLength(if (live == null) degrees(len) else androidx.wear.protolayout.DimensionBuilders.DegreesProp.Builder(len).setDynamicValue(live).build())
+                .apply { if (live != null) setLayoutConstraintsForDynamicLength(androidx.wear.protolayout.DimensionBuilders.AngularLayoutConstraint.Builder(360f).build()) }
+                .setThickness(dp(6f)).setColor(argb(color)).build())
             .build()
         val mins = (left + 59_999) / 60_000
-        val big = if (mins >= 60) "%d:%02d".format(mins / 60, mins % 60) else "$mins"
-        val unit = if (mins >= 60) "HOURS LEFT" else if (mins == 1L) "MINUTE LEFT" else "MINUTES LEFT"
+        val bigText: LayoutElementBuilders.LayoutElement = if (mins >= 60)
+            text("%d:%02d".format(mins / 60, mins % 60), 34f, 0xFFEFEFEF.toInt(), bold = true)
+        else LayoutElementBuilders.Text.Builder()
+            .setText(TypeBuilders.StringProp.Builder("$mins")
+                .setDynamicValue(secsLeft.plus(59).div(60).format()).build())
+            .setLayoutConstraintsForDynamicText(TypeBuilders.StringLayoutConstraint.Builder("00").build())
+            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(34f)).setColor(argb(0xFFEFEFEF.toInt()))
+                .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD).build())
+            .build()
+        val unit = if (mins >= 60) "HOURS LEFT" else "MIN LEFT"
         val ends = "ENDS " + SimpleDateFormat("h:mm a", Locale.US).format(Date(t.at)).uppercase()
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(slabs(11f, 34f, 3f))
             .addContent(spacer(8f))
             .addContent(text(t.label.ifBlank { "TIMER" }.uppercase().take(14), 10f, grey))
-            .addContent(text(big, 34f, 0xFFEFEFEF.toInt(), bold = true))
+            .addContent(bigText)
             .addContent(text(unit, 9f, grey))
             .addContent(spacer(6f))
             .addContent(text(ends, 10f, amber))
             .build()
-        return listOf(ring(360f, 0xFF242424.toInt()), ring(sweep, amber), col)
+        return listOf(ring(360f, 0xFF242424.toInt()), ring(sweepNow, amber, sweepLive), col)
     }
 
     // ---- next event, from the uplink's calendar (cached 15 minutes)
