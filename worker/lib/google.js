@@ -52,16 +52,18 @@ async function googleSignIn(url, env) {
     }
     // ?for=youtube (worker 2.27): a separate sign-in just for the channel's stats (pick the Artificial Fear
     // account, even a brand account); the calendar/Gmail sign-in isn't touched.
-    const forYt = url.searchParams.get("for") === "youtube";
-    const nonce = (forYt ? "yt-" : "") + crypto.randomUUID();
+    // ?for=hub (worker 2.28): a read-only sign-in so TARS can call the Raven Band Hub (an "Only myself" web app).
+    const forYt = url.searchParams.get("for") === "youtube", forHub = url.searchParams.get("for") === "hub";
+    const nonce = (forYt ? "yt-" : forHub ? "hub-" : "") + crypto.randomUUID();
     const state = nonce + "." + (await hmac(env.ACCESS_CODE, nonce));
     const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     auth.search = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: "code",
       scope: forYt ? "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly"
+        : forHub ? "https://www.googleapis.com/auth/drive.readonly"
         : "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
-      ...(forYt ? {} : { include_granted_scopes: "true" }),
-      access_type: "offline", prompt: forYt ? "consent select_account" : "consent", state,
+      ...(forYt || forHub ? {} : { include_granted_scopes: "true" }),
+      access_type: "offline", prompt: forYt || forHub ? "consent select_account" : "consent", state,
     }).toString();
     return Response.redirect(auth.toString(), 302);
   }
@@ -84,6 +86,11 @@ async function googleSignIn(url, env) {
   const j = await r.json();
   if (!r.ok || !j.refresh_token) {
     return page("TARS", "<h2>Google didn't return a refresh token</h2><p>" + String(j.error_description || j.error || "Try /google/connect again.").replace(/[<>&]/g, "") + "</p>");
+  }
+  if (nonce.startsWith("hub-")) {
+    if (!env.KV) return page("TARS", "<h2>No storage</h2><p>The uplink needs its KV store to keep the Hub sign-in.</p>");
+    await env.KV.put("hub:refresh", j.refresh_token);
+    return page("TARS: Raven Band Hub connected", `<h2>Raven Band Hub connected</h2><p>TARS can now ask the Hub what needs you, mark rehearsal etiquette and open or close the pass-off line. Nothing to copy: you can close this tab.</p>`);
   }
   if (nonce.startsWith("yt-")) {
     if (!env.KV) return page("TARS", "<h2>No storage</h2><p>The uplink needs its KV store to keep the YouTube sign-in.</p>");

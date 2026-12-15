@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.33.0 / Worker 2.28.0 (Dec 15, 2026)
+- **TARS can use the Raven Band Hub** (phone and watch; needs the Hub update and a one-time sign-in):
+  - "What needs me today?": the Hub's Needs-you list (videos to review, emails, parent notices, etiquette to enter, music to print, new students, supplemental pay) plus how many students have stalled.
+  - Rehearsal etiquette: "Rio, no instrument", "mark Jordan not participating". Marked for today right away, and TARS reads back the full name and class. If two students share the name he asks which. "Take that back" removes it; "give Rio full credit today" clears the day.
+  - The pass-off line: "open the line for fourth block", "close all the lines".
+
 ## 2.32.0 / Worker 2.27.0 (Dec 15, 2026)
 - **Fixed: reminders for later today after midnight.** At 12:33 AM TARS refused 11:30 AM "today" as already past, and took "tomorrow" to mean the day after. His status now spells out the time in words (everything later today is still ahead), and between midnight and 4 AM he knows you're still up from the night before: "tomorrow" means the day that just started. He says the weekday when he reads a time back, so you can correct him.
 - **"Tell Emily…"** (needs the Home Assistant app on her phone): "Tell Emily I'm leaving school now." TARS reads it back ("Send Emily: leaving school now?") and only sends after you say yes. It pops up on her phone as a notification from Home Assistant. Anyone whose phone has the Home Assistant app signed in to your house can get one.

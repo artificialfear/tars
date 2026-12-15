@@ -1147,5 +1147,68 @@ env.HA_TOKEN = "tok";
   const st = JSON.stringify(globalThis.askSent.pop().messages);
   check(/NOW\\nIt is \d{1,2}:\d{2} [AP]M on \w+day, \w+ \d+\. Times today before/.test(st), "now: the watch's status has the NOW line");
 }
+
+// ---- worker 2.28: the Raven Band Hub bridge (fictional students)
+{
+  const HUB = "https://script.google.com/macros/s/AKfycbFAKEfakeFAKEfake1234567890/exec";
+  const real = globalThis.fetch; const hubSent = [];
+  globalThis.fetch = async (u, o = {}) => {
+    u = String(u);
+    if (u.includes("oauth2.googleapis.com/token") && String(o.body).includes("authorization_code")) return new Response(JSON.stringify({ access_token: "h", refresh_token: "hub-refresh-1", expires_in: 3600 }));
+    if (u.includes("oauth2.googleapis.com/token") && String(o.body).includes("hub-refresh-1")) return new Response(JSON.stringify({ access_token: "hubtok", expires_in: 3600 }));
+    if (u === HUB) {
+      if (o.headers.Authorization !== "Bearer hubtok") return new Response("denied", { status: 401 });
+      const b = JSON.parse(o.body); hubSent.push(b);
+      if (b.action === "needs") return new Response(JSON.stringify({ ok: true, text: "Needs Mat (2):\n- Pass-off videos to review: 3 videos, oldest 6 days\n- Emails to send: 2 slip reminders" }));
+      if (b.action === "etq" && /^rio$/i.test(b.who) && !b.block) return new Response(JSON.stringify({ ok: false, ask: true, choices: ["Rio Lane (1st Block)", "Rio Lane (6th Block)"] }));
+      if (b.action === "etq" && /morgan/i.test(b.who)) return new Response(JSON.stringify({ ok: false, error: "No student named Morgan on the etiquette tracker." }));
+      if (b.action === "etq") return new Response(JSON.stringify({ ok: true, name: "Rio Lane", block: "6th Block", text: "Rio Lane, 6th Block, today: No Instrument." }));
+      if (b.action === "line") return new Response(JSON.stringify({ ok: true, text: "Pass-off line " + (b.open ? "open" : "closed") + " for 4th Block." }));
+      return new Response(JSON.stringify({ ok: false, error: "unknown" }));
+    }
+    return real(u, o);
+  };
+  store.delete("ctx:warm");
+  r = await call("/ping"); check(r.j.hub === false, "hub: off until connected (2.28)");
+  globalThis.askReplies = ["Fine."]; await call("/ask", { text: "hi", device: "watch" });
+  check(!/Raven Band Hub/.test(globalThis.askSent.pop().system[0].text), "hub: no rule until connected");
+  const redir = await worker.fetch(new Request("https://w/google/connect?code=c&for=hub"), env, ctx);
+  const loc = new URL(redir.headers.get("Location"));
+  check(loc.searchParams.get("scope") === "https://www.googleapis.com/auth/drive.readonly" && loc.searchParams.get("state").startsWith("hub-"), "hub: its own read-only sign-in");
+  const cb = await worker.fetch(new Request("https://w/google/callback?code=x&state=" + encodeURIComponent(loc.searchParams.get("state"))), env, ctx);
+  check(/Raven Band Hub connected/.test(await cb.text()) && store.get("hub:refresh") === "hub-refresh-1", "hub: sign-in kept by the uplink");
+  r = await call("/settings", { hub: { url: "https://evil.example/exec" } });
+  r = await call("/ping"); check(r.j.hub === false, "hub: a link that isn't an Apps Script /exec is ignored");
+  r = await call("/settings", { hub: { url: HUB } });
+  r = await call("/ping"); check(r.j.hub === true, "hub: ready with the sign-in and the Hub's link");
+  store.delete("ctx:warm");
+  // what needs me
+  globalThis.askStream = [["<hub/>"], ["Three videos to review, the oldest six days, and two slip reminders."]];
+  const res = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "what needs me today", stream: true, device: "watch" }) }), env, ctx);
+  const L = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1].messages);
+  check(/Needs-you list/.test(fed) && /3 videos, oldest 6 days/.test(fed) && L.find((l) => l.type === "lookup").what === "hub" && L.filter((l) => l.type === "sentence").map((l) => l.text).join(" ").startsWith("Three videos"), "hub: <hub/> reads the Needs-you list, with the Checking cue");
+  check(/<etq who="Rio" reason="no instrument"\/>/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text) && /<passline block="4th" open="yes"\/>/.test(globalThis.askSent[globalThis.askSent.length - 2].system[0].text), "hub: etiquette and line rules in the prompt");
+  // etiquette
+  globalThis.askReplies = ['<etq who="Rio" block="6th" reason="no instrument"/>'];
+  r = await call("/ask", { text: "rio in sixth no instrument", device: "watch" });
+  const eb = hubSent[hubSent.length - 1];
+  check(eb.action === "etq" && eb.who === "Rio" && eb.block === "6th" && eb.reason === "no instrument" && r.j.text === "Rio Lane, 6th Block, today: No Instrument." && r.j.actions.some((a) => a.type === "etq" && a.ok), "hub: etiquette tag marks it and reads back the full name and class");
+  globalThis.askReplies = ['<etq who="Rio" reason="no instrument"/>'];
+  r = await call("/ask", { text: "rio no instrument", device: "watch" });
+  check(r.j.text === "Which one: Rio Lane (1st Block), or Rio Lane (6th Block)?", "hub: two students fit → he asks which");
+  globalThis.askReplies = ['<etq who="Morgan" reason="no instrument"/>'];
+  r = await call("/ask", { text: "morgan no instrument", device: "watch" });
+  check(/^Correction: No student named Morgan.* Nothing was marked\.$/.test(r.j.text), "hub: unknown student → corrected, nothing marked");
+  // line
+  globalThis.askReplies = ['<passline block="4th" open="yes"/>'];
+  r = await call("/ask", { text: "open the line for fourth block", device: "watch" });
+  check(hubSent[hubSent.length - 1].action === "line" && hubSent[hubSent.length - 1].open === true && r.j.text === "Pass-off line open for 4th Block.", "hub: line opened by voice");
+  // the phone's routes
+  r = await call("/hub/needs", undefined, "GET"); check(r.j.ok && /Needs Mat \(2\)/.test(r.j.text), "hub: phone lookup route");
+  r = await call("/hub/do", { action: "line", block: "4th", open: false }); check(r.j.ok && r.j.say === "Pass-off line closed for 4th Block.", "hub: phone action route says what happened");
+  r = await call("/hub/do", { action: "rbhLiveMark", row: 3 }); check(r.status === 400 && hubSent[hubSent.length - 1].action !== "rbhLiveMark", "hub: only etiquette and the line can be sent");
+  store.delete("hub:refresh"); globalThis.fetch = real; store.delete("ctx:warm");
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

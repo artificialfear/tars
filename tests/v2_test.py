@@ -95,7 +95,14 @@ try:
                           {"id": "switch.daw_outlet", "name": "DAW Outlet", "area": "Studio", "on": True, "offline": False, "brightness": None, "dims": False, "color": False, "temp": False}]
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
             if path == "/context":
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True}))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True, "hub": True}))
+            if path == "/hub/needs":
+                state.setdefault("hubneeds", []).append(1)
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "Needs Mat (1):\n- Pass-off videos to review: 3 videos"}))
+            if path == "/hub/do":
+                state["posts"].append((path, body))
+                say = "Rio Lane, 1st Block, today: No Instrument." if body.get("action") == "etq" else "Pass-off line open for 4th Block."
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "say": say}))
             if path == "/tell":
                 state["posts"].append((path, body))
                 ok = body.get("who") == "Emily"
@@ -190,6 +197,19 @@ try:
         state["replies"].append(["<youtube/>"]); state["replies"].append(["Seventy-two thousand subscribers."])
         page.fill("#typeInput", "how's the channel doing"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
         check(state.get("yt") and "Artificial Fear channel numbers" in json.dumps(state["chat"][-1]["messages"]) and "Seventy-two thousand subscribers." in page.text_content("#log"), "youtube tag looked up, answered from it")
+        # 2.33: the Raven Band Hub
+        state["replies"].append(['<etq who="Rio" reason="no instrument"/>'])
+        page.fill("#typeInput", "rio no instrument"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        hd = [b for (pth, b) in state["posts"] if pth == "/hub/do"]
+        check(hd and hd[-1] == {"action": "etq", "who": "Rio", "reason": "no instrument"} and "Rio Lane, 1st Block, today: No Instrument." in page.text_content("#log") and "<etq" not in page.text_content("#log"), "etq tag goes to the Hub and reads back: %r" % hd)
+        check("Raven Band Hub" in state["chat"][-1]["system"][0]["text"], "hub rule in the prompt")
+        state["replies"].append(['<passline block="4th" open="yes"/>'])
+        page.fill("#typeInput", "open the line for fourth block"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        hd = [b for (pth, b) in state["posts"] if pth == "/hub/do"]
+        check(hd[-1] == {"action": "line", "block": "4th", "open": True} and "Pass-off line open for 4th Block." in page.text_content("#log"), "passline tag opens the line")
+        state["replies"].append(["<hub/>"]); state["replies"].append(["Three videos to review."])
+        page.fill("#typeInput", "what needs me today"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        check(state.get("hubneeds") and "Needs-you list" in json.dumps(state["chat"][-1]["messages"]) and "Three videos to review." in page.text_content("#log"), "hub tag reads the Needs-you list")
 
         # 1b. lights
         check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0 and "DAW Outlet: on (outlet)" in sys0, "status lists lights by room with ids, outlets marked")
