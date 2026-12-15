@@ -957,7 +957,7 @@ env.HA_TOKEN = "tok";
   let L = await askLines("deck light?", { voice: "live" });
   const audio = L.filter((l) => l.type === "audio");
   const iDone = L.findIndex((l) => l.type === "done"), iEnd = L.findIndex((l) => l.type === "voice" && l.state === "end");
-  check(audio.length >= 1 && audio[0].rate === 22050 && Buffer.from(audio[0].pcm, "base64").length === 6, "live voice: audio comes back in the answer stream, 22.05 kHz (2.25)");
+  check(audio.length >= 1 && audio[0].rate === 24000 && Buffer.from(audio[0].pcm, "base64").length === 6, "live voice: audio comes back in the answer stream, 24 kHz (2.25)");
   check(iDone !== -1 && iEnd > iDone && L[iDone].voice === "live", "live voice: done first, then voice end after the last audio");
   const texts = fishSeen.filter((m) => m.event === "text").map((m) => m.text.trim());
   check(texts.join(" ").includes("The deck light is on now.") && fishSeen.findIndex((m) => m.event === "flush") > fishSeen.findIndex((m) => m.event === "text") && fishSeen.some((m) => m.event === "stop"), "live voice: sentences fed to Fish, flushed after the first, stopped at the end");
@@ -969,7 +969,7 @@ env.HA_TOKEN = "tok";
   check(!L.some((l) => l.type === "audio" || l.type === "voice") && fishSeen.length === 0, "live voice: only when the watch asks for it");
 
   // a rate Fish refuses → 44.1 kHz, text sent again
-  fishMode = { reject: 22050 }; fishSeen.length = 0;
+  fishMode = { reject: 24000 }; fishSeen.length = 0;
   globalThis.askStream = [["Sure thing. Lights are off."]];
   L = await askLines("lights off", { voice: "live" });
   const a2 = L.filter((l) => l.type === "audio");
