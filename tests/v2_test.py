@@ -50,7 +50,9 @@ try:
                     {"title": "Jazz rehearsal", "start": d(2) + "T16:00", "end": d(2) + "T17:30", "allDay": False, "location": "", "id": "g2", "cal": "mine", "recurring": True},
                     {"title": "Grandma visit", "start": d(3), "end": d(4), "allDay": True, "location": "", "id": "f1", "cal": "family", "calendar": "Family"}]}))
             if path.startswith("/calendar/"):
-                state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "calendar": "Family" if body.get("calendar") == "family" else "Mine"}))
+                state["posts"].append((path, body))
+                q = {"quest": {"title": body["title"][10:], "due": body["start"][:10]}} if path == "/calendar/add" and body.get("title", "").startswith("Reminder:") else {}
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "calendar": "Family" if body.get("calendar") == "family" else "Mine", **q}))
             if path == "/gmail/search":
                 state.setdefault("gmail", []).append(("search", body))
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"query": body["q"], "results": [
@@ -158,6 +160,13 @@ try:
         check("".join(state["ws_texts"][n_ws:]).strip() == "Ava has it.", "narration never goes out early: %r" % state["ws_texts"][n_ws:])
         sp = state["chat"][-1]["system"][0]["text"]
         check("<remember>" in sp and '<change ref="e3"' in sp and 'calendar="family"' in sp, "prompt explains memory, changes, family calendar")
+
+        # 2.31: a reminder also lands on The Crawl (the uplink does it; the card says so)
+        state["replies"].append([f'<reminder text="Order reeds" at="{d(2)}T09:00" stat="INT"/>'])
+        page.fill("#typeInput", "remind me to order reeds"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
+        adds = [b for (pth, b) in state["posts"] if pth == "/calendar/add"]
+        check(adds and adds[-1].get("stat") == "INT" and adds[-1]["title"] == "Reminder: Order reeds", "reminder sent with its quest stat")
+        check("Also on your quest board in The Crawl: Order reeds" in page.text_content("#log"), "reminder card says it's on The Crawl too")
 
         # 1b. lights
         check("LIGHTS" in sys0 and "[l2] Lower Movie Screen Lights: on 50% (dims, color, white temp)" in sys0 and "Movie Room:" in sys0 and "DAW Outlet: on (outlet)" in sys0, "status lists lights by room with ids, outlets marked")

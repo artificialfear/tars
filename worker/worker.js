@@ -57,7 +57,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.25.0";
+const VERSION = "2.26.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -225,7 +225,11 @@ export default {
           try {
             const fn = { "/calendar/add": () => addEvent(env, tz, body), "/calendar/update": () => updateEvent(env, tz, body), "/calendar/delete": () => deleteEvent(env, body) }[url.pathname];
             const res = await fn();
-            if (url.pathname === "/calendar/add") await reminderAlarm(env, tz, body, String(body.device || "phone")).catch((e) => log("alarms", e.message));
+            if (url.pathname === "/calendar/add") {
+              await reminderAlarm(env, tz, body, String(body.device || "phone")).catch((e) => log("alarms", e.message));
+              // A reminder also goes on The Crawl (worker 2.26): quest = the task, null = The Crawl isn't connected.
+              if (/^Reminder:/i.test(String(body.title || ""))) res.quest = await reminderQuest(env, body.title, String(body.start || "").slice(0, 10), body.stat, tz, log);
+            }
             else await syncReminder(env, tz, res.before, url.pathname === "/calendar/update" ? res.after : null, String(body.device || "phone")).catch((e) => log("alarms", e.message));
             return json({ ok: true, ...res });
           } catch (e) { log("calendar-write", url.pathname + ": " + e.message); return json({ error: e.message }, 502); }
@@ -289,7 +293,9 @@ export default {
           if (!env.KV) return json({ error: "No KV." }, 501);
           if (request.method === "POST") {
             if (body.cancel !== undefined) { const gone = await cancelPlace(env, body.cancel); return json({ ok: true, removed: gone.length }); }
-            try { return json({ ok: true, place: await addPlace(env, body) }); } catch (e) { return json({ error: e.message }, 400); }
+            let place;
+            try { place = await addPlace(env, body); } catch (e) { return json({ error: e.message }, 400); }
+            return json({ ok: true, place, quest: await reminderQuest(env, place.text, null, body.stat, tz, log) });
           }
           return json({ ok: true, items: await listPlaces(env) });
         }
@@ -1206,6 +1212,9 @@ async function askTars(body, env, origin, log, emit, voice) {
 
   // Carry out the tags.
   const actionsFrom = Date.now();
+  // A reminder goes on The Crawl by itself; if he also wrote a quest tag for the same thing, only that one is added.
+  const questTitles = brain.parseTags(reply).filter((x) => x.type === "quest" && x.finish === undefined).map((x) => String(x.title || "").toLowerCase().trim());
+  const questTagFor = (title) => { const t = String(title).replace(/^Reminder:\s*/i, "").toLowerCase().trim(); return questTitles.some((q) => q && (q === t || q.includes(t) || t.includes(q))); };
   const actions = [], extra = [];
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
@@ -1228,8 +1237,16 @@ async function askTars(body, env, origin, log, emit, voice) {
         if (!ev) { act(t.type, false, "couldn't read the date or time"); extra.push("I couldn't read the date or time, so nothing was added."); continue; }
         const r = await addEvent(env, tz, ev);
         act(t.type, true, ev.title + " " + ev.start);
-        extra.push(brain.confirmLine(t.type, ev, today, r.calendar));
-        if (t.type === "reminder") await reminderAlarm(env, tz, ev, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+        let board = false;
+        if (t.type === "reminder") {
+          await reminderAlarm(env, tz, ev, String(body.device || "watch")).catch((e) => log("alarms", e.message));
+          if (!questTagFor(ev.title)) {
+            const q = await reminderQuest(env, ev.title, ev.start.slice(0, 10), t.stat, tz, log);
+            if (q) { board = true; act("quest", true, q.title + (q.due ? " · due " + q.due : "") + " (from the reminder)"); }
+            else if (q === false) act("quest", false, "reminder didn't reach The Crawl");
+          }
+        }
+        extra.push(brain.confirmLine(t.type, ev, today, r.calendar, board));
       } else if ((t.type === "change" || t.type === "cancel") && calWrite) {
         // Watch (2.22): no confirm card here, so a change runs at once and is read back; TARS asks before a delete.
         const ev = calRefs[t.ref];
@@ -1253,7 +1270,13 @@ async function askTars(body, env, origin, log, emit, voice) {
         }
       } else if (t.type === "place" && env.KV) {
         if (t.cancel !== undefined) { const gone = await cancelPlace(env, t.cancel); act("place", true, "dropped " + gone.length); }
-        else { const p = await addPlace(env, t); act("place", true, p.text + " · " + p.on + " " + p.zone); }
+        else {
+          const p = await addPlace(env, t); act("place", true, p.text + " · " + p.on + " " + p.zone);
+          if (!questTagFor(p.text)) {
+            const q = await reminderQuest(env, p.text, null, t.stat, tz, log);
+            if (q) act("quest", true, q.title + " (from the place reminder)");
+          }
+        }
       } else if (t.type === "quest" && crawl && t.finish !== undefined) {
         const s = await getSettings(env);
         try { const f = await finishCrawlQuest(env, s.crawl && s.crawl.uid, t.finish, today); act("quest", true, "finished: " + f.title); }
@@ -1399,6 +1422,18 @@ async function syncReminder(env, tz, before, after, device) {
 }
 
 // A calendar reminder (title "Reminder: …" at a time) also buzzes the phone and watch when it's due.
+// Every reminder Mat speaks also goes on his quest board in The Crawl (worker 2.26, Mat's choice), due the
+// reminder's day (a place reminder has no day). Returns the task, null when The Crawl isn't connected, false on failure.
+async function reminderQuest(env, title, due, stat, tz, log) {
+  if (!(await crawlReady(env).catch(() => false))) return null;
+  try {
+    const s = await getSettings(env);
+    const text = String(title || "").replace(/^Reminder:\s*/i, "").trim();
+    const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, { title: text, due: due || undefined, stat }, fmtWall(toWall(new Date(), tz), true));
+    return q.task;
+  } catch (e) { log("crawl", "reminder → quest: " + e.message); return false; }
+}
+
 async function reminderAlarm(env, tz, ev, device) {
   if (!env.KV || !ev || ev.allDay || !/^Reminder:/i.test(String(ev.title || "")) || !/T\d{2}:\d{2}/.test(String(ev.start || ""))) return null;
   const at = wallToUtc(String(ev.start).slice(0, 16), tz);
