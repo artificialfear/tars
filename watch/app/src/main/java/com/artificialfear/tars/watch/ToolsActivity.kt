@@ -115,6 +115,7 @@ class ToolsActivity : Activity() {
 
     private fun stopAll() {
         running = false; beatThread?.interrupt(); beatThread = null
+        audio = null                                   // the sound thread sees this and stops its stream
         runCatching { vibrator().cancel() }
         if (::startBtn.isInitialized) { ui.removeCallbacks(dotTick); ui.removeCallbacks(restart); ui.removeCallbacksAndMessages(startToken) }
         listening = false; micThread?.interrupt(); micThread = null
@@ -143,12 +144,12 @@ class ToolsActivity : Activity() {
         root.removeAllViews()
         val col = column()
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        col.addView(dots, lp(wrap = true).apply { bottomMargin = dp(2) })
+        col.addView(dots, lp(wrap = true).apply { topMargin = dp(10); bottomMargin = dp(2) })
         drawDots()
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(pill("−", SKY) { nudge(-1) }.also { it.setOnLongClickListener { nudge(-10); true }; it.setPadding(0, 0, 0, 0); it.textSize = 20f }, round())
-        bpmText = label(bpm.toString(), 44f, CREAM, bold = true).apply { minWidth = dp(86) }
-        top.addView(bpmText)
+        bpmText = label(bpm.toString(), 38f, CREAM, bold = true).apply { includeFontPadding = false }
+        top.addView(bpmText, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(pill("+", SKY) { nudge(1) }.also { it.setOnLongClickListener { nudge(10); true }; it.setPadding(0, 0, 0, 0); it.textSize = 20f }, round())
         col.addView(top)
         col.addView(label("BPM", 10f, DIM))
@@ -237,7 +238,10 @@ class ToolsActivity : Activity() {
     private fun clicksOk(): Boolean = Build.VERSION.SDK_INT >= 31 && runCatching {
         vibrator().areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
     }.getOrDefault(false)
-    private fun styles(): List<String> = if (clicksOk()) listOf("click", "tick", "pulse") else listOf("tick", "pulse")
+    // Build 33 (Mat 12/15: TICK and PULSE both uneven at 92-100; CLICK never showed = this watch has no haptic click
+    // primitives): SOUND = a click from the watch speaker, written sample by sample into one audio stream, so it can't drift.
+    // SOUND+BUZZ = the same click plus TICK's buzz.
+    private fun styles(): List<String> = (if (clicksOk()) listOf("click") else emptyList()) + listOf("sound", "sound+buzz", "tick", "pulse")
     private fun style(): String = prefs.metronomeStyle.takeIf { it in styles() } ?: styles().first()
     private fun styleLabel() = "BUZZ " + style().uppercase()
 
@@ -250,6 +254,8 @@ class ToolsActivity : Activity() {
         when (style()) {
             "click" -> clickChunk(0L)
             "tick" -> tickThread()
+            "sound" -> soundThread()
+            "sound+buzz" -> { soundThread(); tickThread() }
             else -> pulsePattern()
         }
         ui.post(dotTick)
@@ -306,6 +312,49 @@ class ToolsActivity : Activity() {
                 if (Thread.interrupted()) break
             }
         }.apply { isDaemon = true; start() }
+    }
+
+    // SOUND: one continuous 48 kHz stream; every beat is a short click placed at an exact sample, so the gaps are exact.
+    @Volatile private var audio: android.media.AudioTrack? = null
+    private fun soundThread() {
+        val rate = 48_000
+        val track = runCatching {
+            android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(rate / 5 * 2)
+                .build()
+        }.getOrNull() ?: return
+        audio = track
+        fun click(hz: Double): ShortArray { val n = rate * 25 / 1000; return ShortArray(n) { i -> (Math.sin(2 * Math.PI * hz * i / rate) * Math.exp(-i / (n / 5.0)) * 30000).toInt().toShort() } }
+        val hi = click(2400.0); val lo = click(1500.0)
+        val thread = Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+            track.play()
+            var sample = 0L; var n = 0L
+            val block = ShortArray(rate / 50)                       // 20 ms at a time
+            while (running && audio === track) {
+                java.util.Arrays.fill(block, 0)
+                val end = sample + block.size
+                while (true) {
+                    val at = Math.round(n * rate * 60.0 / bpm)
+                    if (at >= end) break
+                    val c = if (beats > 1 && n % beats == 0L) hi else lo
+                    for (k in c.indices) { val p = at + k - sample; if (p in 0 until block.size) block[p.toInt()] = c[k] }
+                    if (at + c.size <= end) n++ else break          // a click that spills over finishes in the next block
+                }
+                // finish a click that started in the previous block
+                val prev = Math.round((n - 1) * rate * 60.0 / bpm)
+                if (n > 0 && prev < sample) { val c = if (beats > 1 && (n - 1) % beats == 0L) hi else lo; for (k in c.indices) { val p = prev + k - sample; if (p in 0 until block.size) block[p.toInt()] = c[k] } }
+                track.write(block, 0, block.size)
+                sample = end
+            }
+            runCatching { track.stop() }; track.release()
+        }
+        thread.isDaemon = true; thread.start()
     }
 
     // PULSE (build 28): one repeating vibration pattern per bar.
@@ -459,7 +508,7 @@ class ToolsActivity : Activity() {
         marginStart = dp(3); marginEnd = dp(3)
         if (wide) width = dp(96)
     }
-    private fun round() = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2); marginEnd = dp(2) }
+    private fun round() = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun label(t: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = t; textSize = sp; setTextColor(color); gravity = Gravity.CENTER
         if (bold) typeface = Typeface.DEFAULT_BOLD
