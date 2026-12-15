@@ -117,7 +117,9 @@ class ToolsActivity : Activity() {
         running = false; beatThread?.interrupt(); beatThread = null
         audio = null                                   // the sound thread sees this and stops its stream
         runCatching { vibrator().cancel() }
-        if (::startBtn.isInitialized) { ui.removeCallbacks(dotTick); ui.removeCallbacks(restart); ui.removeCallbacksAndMessages(startToken) }
+        if (::startBtn.isInitialized) { ui.removeCallbacks(restart); ui.removeCallbacksAndMessages(startToken) }
+        android.view.Choreographer.getInstance().removeFrameCallback(frame)
+        flashView?.alpha = 0f
         listening = false; micThread?.interrupt(); micThread = null
     }
 
@@ -142,6 +144,8 @@ class ToolsActivity : Activity() {
         stopAll()
         mode = "metronome"
         root.removeAllViews()
+        flashView = View(this).apply { alpha = 0f }
+        root.addView(flashView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val col = column()
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         col.addView(dots, lp(wrap = true).apply { topMargin = dp(10); bottomMargin = dp(2) })
@@ -222,13 +226,28 @@ class ToolsActivity : Activity() {
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private var beatStart = 0L
     private val restart = Runnable { if (running) startBeat() }
-    private val dotTick = object : Runnable {
-        override fun run() {
+    private val dotTick = Runnable { }     // (build 35: the dots follow the flash's frame clock below)
+
+    // FLASH (build 35, Mat 12/15: "hold off on the buzzing, have it flash to the tempo"): the whole screen lights on
+    // each beat (coral on beat 1, sky blue on the others) and fades over 140 ms. It's drawn on the screen's own frame
+    // clock (Choreographer, every refresh), worked out from one start time, so it can't drift or bunch up.
+    private var flashView: View? = null
+    private var beatStartNs = 0L
+    private val frame = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(t: Long) {
             if (!running) return
-            val ms = 60_000.0 / bpm
-            val n = ((android.os.SystemClock.uptimeMillis() - beatStart) / ms).toLong()
-            lightDot(if (beats > 1) (n % beats).toInt() else 0)
-            ui.postDelayed(this, 15)
+            val beatNs = 60_000_000_000.0 / bpm
+            val since = (t - beatStartNs).coerceAtLeast(0L)
+            val n = (since / beatNs).toLong()
+            val phaseMs = (since - n * beatNs) / 1_000_000.0
+            val b = beats
+            val accent = b > 1 && n % b == 0L
+            flashView?.let { v ->
+                v.setBackgroundColor(if (accent) CORAL else SKY)
+                v.alpha = if (phaseMs < 140) (1 - phaseMs / 140).toFloat() * (if (accent) 0.95f else 0.7f) else 0f
+            }
+            lightDot(if (b > 1) (n % b).toInt() else 0)
+            android.view.Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
@@ -241,9 +260,10 @@ class ToolsActivity : Activity() {
     // Build 33 (Mat 12/15: TICK and PULSE both uneven at 92-100; CLICK never showed = this watch has no haptic click
     // primitives): SOUND = a click from the watch speaker, written sample by sample into one audio stream, so it can't drift.
     // SOUND+BUZZ = the same click plus TICK's buzz.
-    private fun styles(): List<String> = (if (clicksOk()) listOf("click") else emptyList()) + listOf("sound", "sound+buzz", "tick", "pulse")
+    // Build 35: buzz styles are off for now (Mat): flash only, or flash with the speaker click.
+    private fun styles(): List<String> = listOf("flash", "flash+sound")
     private fun style(): String = prefs.metronomeStyle.takeIf { it in styles() } ?: styles().first()
-    private fun styleLabel() = "BUZZ " + style().uppercase()
+    private fun styleLabel() = if (style() == "flash") "🔇 FLASH" else "🔊 + SOUND"
 
     private fun startBeat() {
         stopAll()
@@ -251,14 +271,12 @@ class ToolsActivity : Activity() {
         startBtn.text = "STOP"
         if (::styleBtn.isInitialized) styleBtn.text = styleLabel()
         beatStart = android.os.SystemClock.uptimeMillis()
+        beatStartNs = System.nanoTime()
         when (style()) {
-            "click" -> clickChunk(0L)
-            "tick" -> tickThread()
-            "sound" -> soundThread()
-            "sound+buzz" -> { soundThread(); tickThread() }
-            else -> pulsePattern()
+            "flash+sound" -> soundThread()
+            else -> {}
         }
-        ui.post(dotTick)
+        android.view.Choreographer.getInstance().postFrameCallback(frame)
     }
 
     private fun play(vib: Vibrator, effect: VibrationEffect) = runCatching {
@@ -399,6 +417,7 @@ class ToolsActivity : Activity() {
 
     private fun showTuner() {
         stopAll()
+        flashView = null
         mode = "tuner"
         root.removeAllViews()
         val col = column()

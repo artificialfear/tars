@@ -1,5 +1,10 @@
 # Changelog
 
+## Watch: metronome flashes instead of buzzing (2026-12-15, build 35)
+- Mat: "hold off on the buzzing, have it flash to the tempo". The screen lights on each beat (coral on beat 1, sky blue otherwise) and
+  fades over 140 ms, drawn on Choreographer frames from one start time (no drift). Style button: 🔇 FLASH or 🔊 + SOUND (the sample-exact
+  speaker click). Buzz code kept (tick/pulse/click/sound+buzz) but not offered.
+
 ## Watch: metronome SOUND style + round-screen fix (2026-12-15, build 33)
 - Mat's Watch 9 photo: the − button was cut off at the left (the tempo text was wider than its slot) and TICK + PULSE both still uneven;
   CLICK never appeared (no haptic click primitives on this watch). Tempo now a fixed 84 dp slot at 38 sp; dots moved down 10 dp.
