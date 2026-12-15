@@ -52,10 +52,10 @@ import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat,
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
-import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken } from "./lib/crawl.js";
+import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.23.1";
+const VERSION = "2.24.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -248,6 +248,11 @@ export default {
             return json({ ok: true, text: await crawlBoard(env, s.crawl && s.crawl.uid, today) });
           }
           catch (e) { log("crawl", e.message); return json({ error: e.message }, 502); }
+        }
+        case "/crawl/finish": {
+          const s = await getSettings(env);
+          try { return json({ ok: true, ...(await finishCrawlQuest(env, s.crawl && s.crawl.uid, body.finish || body.title, fmtWall(toWall(new Date(), tzOf(env)), true))) }); }
+          catch (e) { log("crawl", e.message); return json({ ok: false, error: e.message, say: "Correction: " + e.message }, 400); }
         }
         case "/crawl/add": {
           const s = await getSettings(env);
@@ -1161,6 +1166,10 @@ async function askTars(body, env, origin, log, emit) {
       } else if (t.type === "place" && env.KV) {
         if (t.cancel !== undefined) { const gone = await cancelPlace(env, t.cancel); act("place", true, "dropped " + gone.length); }
         else { const p = await addPlace(env, t); act("place", true, p.text + " · " + p.on + " " + p.zone); }
+      } else if (t.type === "quest" && crawl && t.finish !== undefined) {
+        const s = await getSettings(env);
+        try { const f = await finishCrawlQuest(env, s.crawl && s.crawl.uid, t.finish, today); act("quest", true, "finished: " + f.title); }
+        catch (e) { act("quest", false, e.message); extra.push("Correction: " + e.message + (/More than one/.test(e.message) ? " Which one?" : "")); }
       } else if (t.type === "quest" && crawl) {
         const s = await getSettings(env);
         const q = await addCrawlQuest(env, s.crawl && s.crawl.uid, t, today);

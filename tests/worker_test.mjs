@@ -50,7 +50,7 @@ globalThis.fetch = async (url, opts = {}) => {
         { title: "Call the vet", stat: "CHA", effort: 1, due: null, done: false },
         { title: "Old thing", stat: "INT", effort: 1, due: d(-5), done: true },
         { title: "Far off", stat: "INT", effort: 1, due: d(30), done: false },
-      ].map((t, i) => (i === 3 ? { fields: F(t) } : { fields: { _rev: { integerValue: "4" }, j: { stringValue: JSON.stringify({ id: "t" + i, ...t }) }, at: { timestampValue: "2026-12-01T00:00:00Z" } } }));
+      ].map((t, i) => (i === 3 ? { name: "projects/crawl-test/databases/(default)/documents/data/users/UidMat1234567890/player/tasks/t3", fields: F(t) } : { name: "projects/crawl-test/databases/(default)/documents/data/users/UidMat1234567890/player/tasks/t" + i, fields: { _rev: { integerValue: "4" }, j: { stringValue: JSON.stringify({ id: "t" + i, ...t }) }, at: { timestampValue: "2026-12-01T00:00:00Z" } } }));
       return new Response(JSON.stringify({ documents: docs }));
     }
     crawlDocs.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) });
@@ -822,6 +822,19 @@ env.HA_TOKEN = "tok";
   r = await call("/briefing", { kind: "morning" });
   sent = globalThis.askSent.pop();
   check(r.j.text && /QUEST BOARD \(The Crawl\):/.test(JSON.stringify(sent.messages)) && /skip habits and everyday routines/.test(sent.system), "crawl: quest board in the morning briefing");
+  // finishing a quest (worker 2.24): flagged for The Crawl to complete, with a higher _rev
+  const Cr2 = await import("../worker/lib/crawl.js");
+  const open = [{ task: { title: "Mow the lawn" } }, { task: { title: "Grade the tests" } }, { task: { title: "Grade the quizzes" } }];
+  check(Cr2.matchQuest(open, "mow the lawn").best.task.title === "Mow the lawn" && !Cr2.matchQuest(open, "grade").best && Cr2.matchQuest(open, "grade").also.length === 2, "crawl finish: matching, and ambiguity");
+  crawlDocs.length = 0;
+  globalThis.askReplies = ['Done. <quest finish="mow the lawn"/>'];
+  r = await call("/ask", { text: "mark mow the lawn done", device: "watch" });
+  const fin = crawlDocs.find((x) => x.url.includes("tasks/t1?updateMask"));
+  const fj = fin && JSON.parse(fin.body.fields.j.stringValue);
+  check(fin && fj.tarsDone > 0 && fj.title === "Mow the lawn" && fj._rev === 14 && fin.body.fields._rev.integerValue === "14" && r.j.actions.some((a) => a.type === "quest" && a.ok && /finished/.test(a.detail)), "crawl finish: flagged tarsDone with _rev bumped");
+  globalThis.askReplies = ['Done. <quest finish="old thing"/>'];
+  r = await call("/ask", { text: "mark old thing done", device: "watch" });
+  check(/Correction: There's no open quest called that\./.test(r.j.text), "crawl finish: a finished or unknown quest is said plainly");
   // reading the board (worker 2.17)
   check(Cr.fsDecode({ mapValue: { fields: { a: { arrayValue: { values: [{ stringValue: "x" }] } }, n: { integerValue: "4" } } } }).a[0] === "x", "crawl: Firestore decode");
   r = await call("/crawl/board", undefined, "GET");

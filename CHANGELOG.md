@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.29.0 / Worker 2.24.0 (Dec 14, 2026)
+- **Finish quests by voice.** "Mark walk Wolfie done", "I finished the lesson plans": TARS marks it, and The Crawl completes it the normal way (XP, loot, streak, next repeat) as soon as it's open on screen, or the next time you open it. If two quests could match, he asks which.
+- **Rip and Tear safety net** (in Home Assistant): if Rip and Tear is still going 10 minutes in, or the chaos stopped but your lights were never put back, Stand Down runs.
+
 ## 2.28.0 / Worker 2.23.0 (Dec 14, 2026)
 - **Place reminders.** "Remind me to grab the music stands when I get to school", "when I leave school…", "when I get home…": they go off on your phone when you arrive or leave (from Home Assistant's location). Listed with your timers; "drop the stands reminder" removes one. Unused ones expire after three weeks.
 - **Your quest board in the briefings.** The morning briefing mentions what's overdue or due today in The Crawl, and the evening wrap-up what's due tomorrow (skipping everyday habits like brushing teeth).

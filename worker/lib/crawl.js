@@ -184,5 +184,62 @@ export async function crawlBoard(env, uid, today, raw = false) {
   return boardText(tasks, today);
 }
 
+// ---- Finishing a quest by voice (worker 2.24). TARS doesn't award anything himself: he flags the quest with
+// tarsDone, and The Crawl (open on screen, or the next time it opens) runs its own completeQuest on it, so XP, loot,
+// streaks and repeats all work as if Mat had tapped it. _rev is bumped so the app takes the change over its own copy.
+const words = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !["the", "and", "for", "my", "quest", "done", "mark", "finish", "finished"].includes(w));
+export function matchQuest(open, what) {
+  const q = words(what);
+  if (!q.length) return { best: null, also: [] };
+  const scored = open.map((x) => {
+    const w = words(x.task.title);
+    const hit = q.filter((a) => w.some((b) => b === a || (a.length > 3 && b.startsWith(a)) || (b.length > 3 && a.startsWith(b)))).length;
+    return { ...x, sc: hit / Math.max(q.length, Math.min(w.length, q.length + 1)) };
+  }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc);
+  if (scored.length && scored[0].sc >= 0.5 && (!scored[1] || scored[0].sc - scored[1].sc >= 0.2)) return { best: scored[0], also: [] };
+  return { best: null, also: scored.slice(0, 3) };
+}
+
+async function listTaskDocs(env, uid) {
+  const k = sa(env);
+  const base = `https://firestore.googleapis.com/v1/projects/${k.project_id}/databases/(default)/documents/data/users/${uid}/player/tasks?pageSize=300`;
+  const out = [];
+  let page = "";
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(base + (page ? "&pageToken=" + encodeURIComponent(page) : ""), { headers: { Authorization: "Bearer " + (await crawlToken(env)) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error("Couldn't read The Crawl: " + ((j.error && j.error.message) || r.status));
+    for (const d of j.documents || []) {
+      const task = taskOfDoc(d);
+      const outer = Number(d.fields && d.fields._rev && d.fields._rev.integerValue) || 0;
+      if (task) out.push({ id: String(d.name).split("/").pop(), task, name: d.name, rev: Math.max(task._rev || 0, outer) });
+    }
+    if (!j.nextPageToken) break;
+    page = j.nextPageToken;
+  }
+  return out;
+}
+
+// Returns { title } on success; throws with a sayable message when it can't tell which quest.
+export async function finishCrawlQuest(env, uid, what, today) {
+  if (!sa(env)) throw new Error("The Crawl isn't connected.");
+  if (!validUid(uid)) throw new Error("The Crawl doesn't know which crawler is Mat yet.");
+  const open = (await listTaskDocs(env, uid)).filter((x) => x.task.title && !x.task.done && !(x.task.rec && x.task.due && x.task.due > today));
+  const m = matchQuest(open, what);
+  if (!m.best) {
+    if (m.also.length) throw new Error("More than one quest could be that: " + m.also.map((x) => x.task.title).join(", ") + ".");
+    throw new Error("There's no open quest called that.");
+  }
+  const t = { ...m.best.task, tarsDone: Date.now(), _rev: (m.best.rev || 0) + 10 };
+  delete t.id;
+  const url = `https://firestore.googleapis.com/v1/${m.best.name}?updateMask.fieldPaths=j&updateMask.fieldPaths=_rev&updateMask.fieldPaths=at`;
+  const r = await fetch(url, {
+    method: "PATCH", headers: { Authorization: "Bearer " + (await crawlToken(env)), "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: { _rev: { integerValue: String(t._rev) }, j: { stringValue: JSON.stringify(t) }, at: { timestampValue: new Date().toISOString() } } }),
+  });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error("The Crawl wouldn't take it: " + ((j.error && j.error.message) || r.status)); }
+  return { title: m.best.task.title, id: m.best.id };
+}
+
 // What TARS says when it didn't go in (he's already said it did: speak now, correct after).
 export const crawlFailLine = (title) => "Correction: " + (title ? "“" + title + "” " : "that ") + "didn't make it onto your quest board.";
