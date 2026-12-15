@@ -62,7 +62,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.29.1";
+const VERSION = "2.30.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1420,11 +1420,29 @@ async function askTars(body, env, origin, log, emit, voice) {
           const gone = await cancelAlarms(env, t.cancel, "timer");
           act("timer", true, gone.length ? "stopped " + gone.length : "none running", { timerCancel: gone.map((a) => a.id) });
           if (!gone.length) extra.push("No timer like that is running.");
+        } else if (t.plan) {
+          // Rehearsal plan (worker 2.30): one timer per part, each ending when that part should.
+          const device = String(body.device || "watch");
+          const parts = brain.planParts(t.plan);
+          if (!parts.length) { act("timer", false, "no parts in the plan"); extra.push("I couldn't read that plan."); }
+          for (let i = 0; i < parts.length; i++) {
+            const p = parts[i], next = parts[i + 1];
+            const label = p.label + (next ? " → " + next.label : " → done");
+            const item = await addAlarm(env, { kind: "timer", text: label, minutes: p.end, device });
+            act("timer", true, label + ", " + leftText(item.at - Date.now()), { timer: { id: item.id, at: item.at, label: item.text } });
+          }
         } else {
           const device = String(body.device || "watch");
           const item = await addAlarm(env, { kind: "timer", text: t.label || "", minutes: t.minutes, seconds: t.seconds, hours: t.hours, device });
           act("timer", true, (t.label ? t.label + ", " : "") + leftText(item.at - Date.now()), { timer: { id: item.id, at: item.at, label: item.text } });
         }
+      } else if (t.type === "tool") {
+        // Band tools run on the watch (build 23); the uplink only passes the request along (worker 2.30).
+        const kind = /^(metronome|tuner|stop)$/i.test(t.kind || "") ? t.kind.toLowerCase() : "metronome";
+        const bpm = Math.round(Number(t.bpm)) || 0, beats = Math.round(Number(t.beats)) || 0;
+        const onWatch = String(body.device || "watch") === "watch";
+        act("tool", onWatch, kind + (bpm ? " " + bpm : ""), { tool: { kind, bpm: bpm >= 30 && bpm <= 300 ? bpm : 0, beats: beats >= 1 && beats <= 12 ? beats : 0 } });
+        if (!onWatch) extra.push("The metronome and tuner live on the watch.");
       } else if (t.type === "routine" && homeOn) {
         if (t.delete) {
           const gone = await deleteRoutine(env, t.delete);

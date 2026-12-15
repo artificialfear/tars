@@ -1246,5 +1246,31 @@ env.HA_TOKEN = "tok";
   check(/Never mention the stat/.test(sys) && /a minute or two away/.test(sys) && /never say aloud that you are or aren't saving/.test(sys), "2.29: no stat or memory narration; a time two minutes away is still ahead");
 }
 
+// --- 2.30: rehearsal plans and band tools on the watch
+{
+  const B = await import("../worker/lib/brain.js");
+  const p = B.planParts("Warm-ups 15; Concert piece 20 min; Sight-reading: 10");
+  check(p.length === 3 && p[0].label === "Warm-ups" && p[1].end === 35 && p[2].end === 45 && p[2].label === "Sight-reading", "2.30: plan parts and their running ends");
+  check(B.planParts("nothing here").length === 0 && B.planParts("A 500").length === 0, "2.30: unreadable or silly parts are dropped");
+  check(B.parseTags('<tool kind="metronome" bpm="92" beats="3"/>')[0].type === "tool", "2.30: tool tag parsed");
+  const H = { "X-Access-Code": "c", "Content-Type": "application/json" };
+  globalThis.askStream = [['<timer plan="Warm-ups 15; Concert piece 20"/>Clock\'s running.']];
+  let r = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: H, body: JSON.stringify({ text: "15 warm-ups then 20 concert piece", stream: true, device: "watch" }) }), env, ctx);
+  let lines = (await r.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  let done = lines.find((l) => l.type === "done");
+  const tms = done.actions.filter((a) => a.timer);
+  check(tms.length === 2 && /Warm-ups → Concert piece/.test(tms[0].timer.label) && tms[1].timer.at - tms[0].timer.at > 19 * 60000, "2.30: a plan makes one timer per part, ending in order");
+  globalThis.askStream = [['<tool kind="metronome" bpm="92" beats="3"/>Ninety-two.']];
+  r = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: H, body: JSON.stringify({ text: "metronome for the march", stream: true, device: "watch" }) }), env, ctx);
+  lines = (await r.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
+  done = lines.find((l) => l.type === "done");
+  const tool = done.actions.find((a) => a.tool);
+  check(tool && tool.tool.kind === "metronome" && tool.tool.bpm === 92 && tool.tool.beats === 3 && !/<tool/.test(done.text), "2.30: tool tag reaches the watch, never spoken");
+  globalThis.askStream = [['<tool kind="tuner"/>Tuner.']];
+  r = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: H, body: JSON.stringify({ text: "tuner", stream: true, device: "phone" }) }), env, ctx);
+  const j = (await r.text()).trim().split("\n").map((l) => JSON.parse(l)).find((l) => l.type === "done"); await settle();
+  check(j.actions.some((a) => a.type === "tool" && !a.ok), "2.30: on the phone the tool is marked not done");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

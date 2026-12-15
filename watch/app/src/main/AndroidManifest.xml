@@ -39,6 +39,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Band tools: haptic metronome + tuner, all on the watch (build 23) -->
+        <activity
+            android:name=".ToolsActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:label="Band tools"
+            android:taskAffinity="com.artificialfear.tars.watch.tools" />
+
         <activity
             android:name=".SetupActivity"
             android:exported="false"
