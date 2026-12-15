@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.25.0 / Worker 2.19.0 (Dec 14, 2026)
+- **Faster band and quest answers.** After reading your band sheets or quest board, TARS sometimes searched the web to "double-check", which made some answers take 11+ seconds instead of about 1. He no longer searches after a lookup (the data is the answer), and his answer is now spoken sentence by sentence as he writes it instead of all at once at the end.
+- The narration filter also catches "I need band data, so I'll pull it now."
+
 ## Watch build 19 (Dec 14, 2026)
 - **Timer ring in the app.** While a timer runs, an amber ring around the edge of the TARS screen drains smoothly as time runs out (the pill stays too).
 - **The tile's ring now moves.** The watch works the ring and the minutes out from its own clock, so they count down live instead of waiting for Wear OS to redraw the tile.

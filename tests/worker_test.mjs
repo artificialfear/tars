@@ -663,19 +663,21 @@ env.HA_TOKEN = "tok";
   r = await call("/band?topic=roster&block=7th grade&instrument=trumpet");
   check(/Trumpet \(2\): 1\. Casey Carter \[3rd Block\], 2\. Evan Ellis \[4th Block\]/.test(r.j.text), "band: chair order for a section");
   r = await call("/ping"); check(r.j.band === true, "ping reports band data once Sheets is allowed");
-  globalThis.askReplies = ['<band topic="roster" block="7th grade" instrument="trumpet"/>', "Casey Carter has first chair."];
-  globalThis.askStream = [['<band topic="roster" block="7th grade" instrument="trumpet"/>']];
+  globalThis.askReplies = [];
+  globalThis.askStream = [['<band topic="roster" block="7th grade" instrument="trumpet"/>'], ["Casey Carter ", "has first chair."]];
   const bres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "who's first trumpet in 7th", stream: true, device: "watch" }) }), env, ctx);
   const bl = (await bres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
   const bdone = bl.find((l) => l.type === "done");
   const fed = JSON.stringify(globalThis.askSent[globalThis.askSent.length - 1]);
-  check(!bl.some((l) => l.type === "sentence") && bdone.tail === "Casey Carter has first chair." && /Raven Band data/.test(fed) && /1\. Casey Carter/.test(fed), "ask: band lookup fed back, answer in the tail");
+  const followSent = globalThis.askSent[globalThis.askSent.length - 1];
+  check(bl.filter((l) => l.type === "sentence").map((l) => l.text).join(" ") === "Casey Carter has first chair." && bdone.tail === "" && /Raven Band data/.test(fed) && /1\. Casey Carter/.test(fed), "ask: band lookup fed back, answer streamed sentence by sentence (2.19)");
+  check(followSent.stream === true && !followSent.tools && globalThis.askSent[globalThis.askSent.length - 2].tools, "ask: no web search on the follow-up after a band lookup (2.19)");
   // a preamble spoken before the lookup ("I'll pull it now.") doesn't swallow the answer
-  globalThis.askReplies = ["Casey Carter has first chair."];
-  globalThis.askStream = [["I need band data, so I'll pull it now. ", '<band topic="roster" block="7th grade" instrument="trumpet"/>']];
+  globalThis.askReplies = [];
+  globalThis.askStream = [["I need band data, so I'll pull it now. ", '<band topic="roster" block="7th grade" instrument="trumpet"/>'], ["Casey Carter has first chair."]];
   const pres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "first trumpet in 7th", stream: true, device: "watch" }) }), env, ctx);
   const pl = (await pres.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
-  check(pl.some((l) => l.type === "sentence") && pl.find((l) => l.type === "done").tail === "Casey Carter has first chair.", "ask: answer after a lookup is spoken even when he said something first");
+  check(pl.filter((l) => l.type === "sentence").map((l) => l.text).join(" ") === "Casey Carter has first chair." && pl.find((l) => l.type === "done").tail === "", "ask: answer after a lookup is spoken (and the narration before it isn't)");
   globalThis.fetch = oldFetch; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
 
   // leave-by decisions and messages
