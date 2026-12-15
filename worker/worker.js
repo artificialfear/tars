@@ -160,7 +160,8 @@ export default {
           // stream: one JSON object per line: {type:"sentence",text} as he writes, then {type:"done",…}.
           const { readable, writable } = new TransformStream();
           const w = writable.getWriter(); const enc = new TextEncoder();
-          const emit = (o) => w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => {});
+          let dropped = false;   // the device stopped reading (its connection dropped)
+          const emit = (o) => w.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => { dropped = true; });
           // voice:"live" (watch build 21+): his voice comes back in this same stream as audio lines (worker 2.25).
           // Fish's connection opens now, while the context is gathered, so it's ready for his first words.
           const voice = body.voice === "live" && env.FISH_API_KEY ? new LiveVoice({
@@ -173,9 +174,10 @@ export default {
               const r = await askTars(body, env, url.origin, log, emit, voice);
               // Keep the finished answer 5 min under the watch's request id, so a dropped connection (Wear OS:
               // "Software caused connection abort", 12/15) can fetch it instead of asking again (worker 2.29).
-              const rid = askRid(body.rid);
-              if (rid && env.KV) ctx.waitUntil(kvPutRetry(env, "ask:" + rid, JSON.stringify(r), 3, 300).catch(() => {}));
+              // Saved only when the stream was cut (KV writes are capped at 1,000 a day on the free plan).
               await emit({ type: "done", ...r, ...(voice ? { voice: voice.live ? "live" : "fail" } : {}) });
+              const rid = askRid(body.rid);
+              if (dropped && rid && env.KV) await kvPutRetry(env, "ask:" + rid, JSON.stringify(r), 3, 300).catch(() => {});
               if (voice) { await voice.end(); await emit({ type: "voice", state: voice.failed ? "fail" : "end", bytes: voice.audioBytes }); }
             }
             catch (e) { log("ask", e.message); if (voice) voice.cancel(); await emit({ type: "error", error: e.message }); }
