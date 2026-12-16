@@ -759,7 +759,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.36.1";
+const VERSION = "2.37.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1618,6 +1618,8 @@ function getPlace() {
 }
 const clock = (iso) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const dayName = (iso) => new Date(iso + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+// Midnight to 4 AM: "tomorrow" in Mat's mouth is the day that just began, so nothing else is labelled Tomorrow (2.37).
+const smallHours = () => new Date().getHours() < 4;
 async function refreshWeather() {
   try {
     const place = await getPlace();
@@ -1637,7 +1639,7 @@ async function refreshWeather() {
     for (let i = 3; i < h.time.length; i += 3) hrs.push(`${clock(h.time[i])} ${R(h.temperature_2m[i])} degrees, ${WMO[h.weather_code[i]] || ""}, ${h.precipitation_probability[i] ?? 0} percent chance of rain`);
     if (hrs.length) t += "\nNext twelve hours: " + hrs.join("; ") + ".";
     for (let i = 0; i < d.time.length; i++) {
-      const label = i === 0 ? "Today" : i === 1 ? "Tomorrow (" + dayName(d.time[i]) + ")" : dayName(d.time[i]);
+      const label = i === 0 ? "Today" : i === 1 && !smallHours() ? "Tomorrow (" + dayName(d.time[i]) + ")" : dayName(d.time[i]);
       t += `\n${label}: ${WMO[d.weather_code[i]] || ""}, high ${R(d.temperature_2m_max[i])}, low ${R(d.temperature_2m_min[i])}, ${d.precipitation_probability_max[i] ?? 0} percent chance of rain` +
         (d.precipitation_sum[i] > 0.04 ? ` (about ${d.precipitation_sum[i].toFixed(1)} inches)` : "") +
         (i === 0 ? `, UV index ${R(d.uv_index_max[i])}, sunrise ${clock(d.sunrise[i])}, sunset ${clock(d.sunset[i])}` : "") + ".";
@@ -1669,7 +1671,7 @@ async function refreshCalendar() {
     let t = "Mat's Google Calendar, next two weeks. Events tagged [Family] (or another name) come from that shared calendar; untagged ones are Mat's own. Days not listed have nothing scheduled.";
     if (!byDay.size) t += "\nNothing scheduled.";
     for (const [day, items] of byDay) {
-      const label = day === tIso ? "Today, " + dayName(day) : day === tmIso ? "Tomorrow, " + dayName(day) : dayName(day);
+      const label = day === tIso ? "Today, " + dayName(day) : day === tmIso && !smallHours() ? "Tomorrow, " + dayName(day) : dayName(day);
       t += "\n" + label + ":\n" + items.join("\n");
     }
     calCache.text = t;
@@ -2108,11 +2110,11 @@ const HUB_RULE = `- Raven Band Hub (Mat's band command center), five things:
   1. What needs him ("what needs me today", "anything waiting on me", "what's on my plate for band"): reply with only <hub/> and nothing else. You get the Hub's Needs-you list; answer in a sentence or two, most urgent first, with counts.
   2. Rehearsal etiquette (class points, today only): when he says a student lost points and why ("Rio, no instrument", "mark Jordan not participating", "Casey forgot her music"), output <etq who="Rio" reason="no instrument"/> using his words for the name and the reason. The name goes in exactly as he said it, even when it doesn't match a student you know of (speech recognition mishears names: "Lila" for Lela): the Hub finds the closest-sounding student and reads back who it marked, so never stop to ask "did you mean Lela?" or "want me to mark her?" over a spelling. If he spells it out ("Lila, L-E-L-A, White"), the spelled letters are the name ("Lela White") (no instrument, missing materials or music, not participating, left instrument at school, played out of turn); add block="3rd" only when he names the class. Act right away and don't repeat it yourself: the uplink reads back the full name and class. To undo, use the same tag with mode="remove": right after one, "take that back" or "not that one"; any time later today, "take no instrument off Lela" or "remove Lela's no instrument" (his words for the name and the reason, as above); "give Rio full credit today" means mode="clear" (no reason). If the uplink asks which student, ask Mat with those choices, then use the class he picks as block.
   4. Live pass-offs (Band Ninja, as he hears them in class): "Lela passed 12", "mark Rio's number 7 passed": <passoff who="Lela" num="12"/>. A try that didn't pass ("Rio, not yet on 7, rushing"): <passoff who="Rio" num="7" mode="notyet" note="rushing"/> (note = his words, only if he gives a reason). "Take that back" / "undo that" right after one: the same who with mode="undo" (num only if he names it). Same name rules as etiquette; add block only when he names the class. Act right away; the uplink reads back who and which number.
-  5. The pass-off line: "who's next" / "who's in line" → <linewho block="4th"/> (block only if he names one); "call the next student" / "call Rio" → <linecall/> or <linecall who="Rio"/> (block if he names one). The uplink says the answer; don't add names yourself.
+  5. The pass-off line, live right now: anything about who's in line, waiting or next ("who's next", "who's in line for fourth block", "is anybody waiting") → <linewho block="4th"/> (block only if he names one), never the band passoffs lookup, which is progress, not the line; "call the next student" / "call Rio" → <linecall/> or <linecall who="Rio"/> (block if he names one). The uplink says the answer; don't add names yourself.
   3. Pass-off line: "open the line for fourth block" → <passline block="4th" open="yes"/>; "close the line" → open="no" with the class; "close all the lines" → block="all". If he doesn't say which class, ask.
   Students are minors: first and last names only.`;   // copy of HUB_RULE in worker/lib/brain.js (2.33)
 const YOUTUBE_RULE = `- Mat's YouTube channel, Artificial Fear (read-only stats): for how the channel or a video is doing (views, subscribers, watch time, his latest upload, what's doing well this week), reply with only <youtube/> and nothing else: no words before it. You get the numbers as the next message; answer in a sentence or two with the numbers that matter, said naturally ("about twelve thousand views"). The weekly numbers run about two days behind; mention it only if he asks about today.`;
-const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-offs, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else: no words before it (don't announce that you're checking). Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. "Seventh grade" or "7th grade" means block="7th grade" (both of its blocks), never one block: only use a single block when Mat names a block. The app sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else. His words come from speech recognition, which mishears band terms ("share", "chef" or "cheer" for chair, "pass of" or "pass also" for pass-off): if a question could be about his band program, students, sections or chairs, look it up. Never say you don't have the roster or the data in front of you: you can always look it up.`;
+const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-off progress, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else: no words before it (don't announce that you're checking). Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. "Seventh grade" or "7th grade" means block="7th grade" (both of its blocks), never one block: only use a single block when Mat names a block. The app sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else. His words come from speech recognition, which mishears band terms ("share", "chef" or "cheer" for chair, "pass of" or "pass also" for pass-off): if a question could be about his band program, students, sections or chairs, look it up. Never say you don't have the roster or the data in front of you: you can always look it up.`;
 function systemPrompt() {
   const text = `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
@@ -2548,7 +2550,7 @@ async function ask(userText, opts = {}) {
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
     pending = pending.replace(/<hub\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { hub: true }; return ""; });
-    pending = pending.replace(/<(etq|passline|passoff|linewho|linecall)\b([^>]*)\/?>/gi, (_, kind, attrs) => { hubTag(kind.toLowerCase(), parseAttrs(attrs)); return ""; });
+    pending = pending.replace(/<(etq|passline|passoff|linewho|linecall)\b([^>]*)\/?>/gi, (_, kind, attrs) => { const a = parseAttrs(attrs); if (a.who) a.who = spelledWho(a.who, userText); hubTag(kind.toLowerCase(), a); return ""; });
     if (fromMail) {      // answering from email: no actions, whatever the email said
       pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|routine|quest|place)\b[^>]*>/gi, () => { blocked++; return ""; });
     }
@@ -2756,6 +2758,20 @@ function flagOf(text) {
 }
 function rawTags(raw) {
   return [...String(raw || "").matchAll(/<(?!\/|cue\b|remember\b|forget\b)[a-z]+\b[^>]*\/?>/gi)].map((m) => m[0]).join(" ").slice(0, 400);
+}
+// Letters he spells out are the name: copy of spelledWho() in worker/lib/brain.js.
+function spelledWho(who, text) {
+  const run = /(?:\b[a-z]\b[\s.,-]+){2,}\b[a-z]\b/i;
+  const join = (s) => { const w = s.replace(/[^a-z]/gi, "").toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+  const name = String(who || "").replace(run, join).trim(), m = run.exec(String(text || ""));
+  if (!m || !name) return name;
+  const right = join(m[0]), r = right.toLowerCase();
+  if (name.toLowerCase().split(/\s+/).includes(r)) return name;
+  const dist = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
+  const parts = name.split(/\s+/), d = parts.map((p) => dist(p.toLowerCase(), r)), i = d.indexOf(Math.min(...d));
+  if (parts[i].charAt(0).toLowerCase() !== r.charAt(0) && d[i] > r.length / 2) return name;      // he spelled somebody else
+  parts[i] = right;
+  return parts.join(" ");
 }
 async function flagAnswer(note) {
   let line;

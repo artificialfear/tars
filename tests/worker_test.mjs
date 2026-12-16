@@ -1382,5 +1382,19 @@ env.HA_TOKEN = "tok";
   r = await call("/score"); check(r.j.total === S.CASES.length + 1 && r.j.runs.length === 1, "2.32: /score lists it all");
 }
 
+// --- 2.33: spelled names, "tomorrow" after midnight
+{
+  const B = await import("../worker/lib/brain.js"), W = await import("../worker/worker.js");
+  const sp = [["Lila", "Lila, L-E-L-A, not participating", "Lela"], ["Lila White", "Lila L E L A White no instrument", "Lela White"], ["L-E-L-A", "L-E-L-A no instrument", "Lela"], ["Lela", "Lila, L-E-L-A", "Lela"],
+    ["Rio", "Rio, no instrument", "Rio"], ["Rio", "Rio passed 12 and Lila L-E-L-A passed 4", "Rio"], ["Jaden Cole", "Jaden J A Y D I N Cole passed 7", "Jaydin Cole"]];
+  for (const [who, said, want] of sp) check(B.spelledWho(who, said) === want, `2.33: spelled: ${said} → ${B.spelledWho(who, said)}`);
+  check(B.fixSpelled('<etq who="Lila" reason="no instrument"/> Done.', "Lila L E L A no instrument") === '<etq who="Lela" reason="no instrument"/> Done.' && B.fixSpelled('<tell who="Emily" text="x"/>', "E M M A") === '<tell who="Emily" text="x"/>', "2.33: only student tags are respelled");
+  const fs = await import("node:fs"), cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), "utf8"); const i = t.indexOf("function spelledWho("); return t.slice(i, t.indexOf("\n}\n", i)); };
+  check(cut("../index.html") === cut("../worker/lib/brain.js"), "2.33: the phone's copy of spelledWho matches");
+  const late = W.dateKey("2026-12-16", 3, true), day = W.dateKey("2026-12-16", 3);
+  check(/12-16 = Today.*means by "tomorrow"/.test(late) && /12-17 = Thursday/.test(late) && /12-17 = Tomorrow, Thursday/.test(day), "2.33: after midnight only the new day is 'tomorrow'");
+  check(!/Tomorrow/.test(W.briefingCalendar([{ title: "x", start: "2026-12-17T09:00", end: "2026-12-17T10:00" }], "2026-12-16", null, true)), "2.33: nor does the calendar say Tomorrow");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Worker 2.33.0 / app 2.37.0 (2026-12-15): the first report card's three real mistakes
+- Spelled-out names are applied in code (spelledWho in brain.js, copy in index.html): "Lila L E L A" → Lela, whatever the model wrote.
+- Midnight to 4 AM the date key and calendar no longer call the next day "Tomorrow"; the new day is marked as what Mat means by it.
+- "Who's in line / next / waiting" is the live line, never the band progress lookup (both prompts). Five more report-card questions (50).
+
 ## Worker 2.32.1 / app 2.36.1 (2026-12-15)
 - "That was wrong just testing" (Mat, 8:10 PM) wasn't flagged: the rule wanted a comma before the note, and speech has none. Now it doesn't.
 

@@ -67,7 +67,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.32.1";
+const VERSION = "2.33.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1086,18 +1086,21 @@ function wmo(c) {
 // weekday when given bare ISO dates.
 const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function dayLabel(iso, today) {
+// late (midnight to 4 AM, worker 2.33): "tomorrow" in Mat's mouth is the day that just began, so the next day isn't
+// labelled Tomorrow. With both in the status, Haiku believed the label and set reminders a day late.
+function dayLabel(iso, today, late = false) {
   const d = new Date(iso.slice(0, 10) + "T12:00:00Z");
   const name = WD[d.getUTCDay()] + ", " + MO[d.getUTCMonth()] + " " + d.getUTCDate();
   const diff = Math.round((d - new Date(today + "T12:00:00Z")) / 86400000);
-  return diff === 0 ? "Today, " + name : diff === 1 ? "Tomorrow, " + name : name;
+  return diff === 0 ? "Today, " + name : diff === 1 && !late ? "Tomorrow, " + name : name;
 }
+const smallHours = (wall) => Number(wall.slice(11, 13)) < 4;
 function clock12(t) {
   const [h, m] = t.slice(11, 16).split(":").map(Number);
   return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM");
 }
 // refs (optional): filled with "e1" → event for events that can be changed, and the lines show [e1] (2.22).
-export function briefingCalendar(events, today, refs = null) {
+export function briefingCalendar(events, today, refs = null, late = false) {
   if (!events.length) return "Nothing scheduled.";
   const byDay = new Map();
   let n = 0;
@@ -1109,13 +1112,13 @@ export function briefingCalendar(events, today, refs = null) {
     const when = e.allDay ? "All day" : clock12(e.start) + " to " + clock12(e.end);
     byDay.get(day).push(`- ${ref ? "[" + ref + "] " : ""}${when}: ${e.title.trim()}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}${refs && e.recurring ? " (repeats)" : ""}`);
   }
-  return [...byDay].map(([day, items]) => dayLabel(day, today) + ":\n" + items.join("\n")).join("\n");
+  return [...byDay].map(([day, items]) => dayLabel(day, today, late) + ":\n" + items.join("\n")).join("\n");
 }
-export function dateKey(today, n) {
+export function dateKey(today, n, late = false) {
   const out = [];
   for (let i = 0; i < n; i++) {
     const d = new Date(new Date(today + "T12:00:00Z").getTime() + i * 86400000);
-    out.push(d.toISOString().slice(0, 10) + " = " + dayLabel(d.toISOString(), today));
+    out.push(d.toISOString().slice(0, 10) + " = " + dayLabel(d.toISOString(), today, late) + (late && !i ? " (the day Mat means by \"tomorrow\" right now)" : ""));
   }
   return out.join("\n");
 }
@@ -1228,15 +1231,15 @@ async function scoreRun(env, { from = 0, n = 6, ids } = {}) {
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
-    const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8), weather: WORLD.weather,
-      calendar: briefingCalendar(WORLD.events, today, {}), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
+    const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8, smallHours(now)), weather: WORLD.weather,
+      calendar: briefingCalendar(WORLD.events, today, {}, smallHours(now)), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones });
     const r = await callClaude(env, { ...askPayload(env, system, tz), messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     if (j.usage) { addUsage(u, j.usage); for (const k of Object.keys(usage)) usage[k] += u[k]; }   // addUsage keeps the largest; calls add up
-    const reply = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    const reply = brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q);
     return { ...grade(c, reply, u.searches), reply };
   };
   const one = async (c) => {
@@ -1306,8 +1309,8 @@ async function askTars(body, env, origin, log, emit, voice) {
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
   const system = askSystem(env, slow, homeOn, body.device || "watch");
   const status = brain.statusBlock({
-    nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8), weather,
-    calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null),
+    nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8, smallHours(fmtWall(nowWall))), weather,
+    calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null, smallHours(fmtWall(nowWall))),
     memory, lightsText: homeOn ? lights.text : undefined,
     timers: env.KV ? [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n") : undefined,
     routines: routines ? routinesText(routines) : undefined,
@@ -1450,6 +1453,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
 
   // Carry out the tags.
+  reply = brain.fixSpelled(reply, userText);
   const actionsFrom = Date.now();
   // A reminder goes on The Crawl by itself; if he also wrote a quest tag for the same thing, only that one is added.
   const questTitles = brain.parseTags(reply).filter((x) => x.type === "quest" && x.finish === undefined).map((x) => String(x.title || "").toLowerCase().trim());
