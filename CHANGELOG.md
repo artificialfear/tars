@@ -1,5 +1,16 @@
 # Changelog
 
+## Report card, "that was wrong", and weak signal (worker 2.32.0 / app 2.36.0 / next watch build, 2026-12-15)
+- "TARS, that was wrong" (with or without what Mat meant) on the watch or phone keeps the last exchange in KV "flags": what he heard, said
+  and did (raw tags), the turns before, and Mat's note. flagOf() in lib/score.js, copied in index.html. Nothing older than 10 minutes.
+- Report card (phone Settings): 45 questions asked in a made-up world (lib/score.js WORLD / CASES) with the watch's real prompt, graded on
+  tags and words. Nothing is carried out. A miss is asked again: right the second time = shaky, and doesn't count. Runs in "score:runs".
+  Mat's own questions go in KV "score:cases" (POST /score/cases), never in this public repo. The phone's own prompt isn't tested.
+- The shared log keeps 200 turns (was 30) and each answer's raw tags. GET /convo still gives 30; ?n=200 for all.
+- Watch: 12/15 about 7:45 PM, outdoors, several "what's the temperature" tries failed; only the 7:47 one reached the uplink. The watch gave
+  up on the first failed connection and kept no record. Now a try that never connected is repeated for about 15 s (nothing is sent twice),
+  the message says it's the signal, and failed tries go to the problem log (kind "watch") with the next good answer.
+
 ## Worker 2.31.1 (2026-12-15)
 - Between-block heads-ups are off for now (Mat). HEADS_UPS_ON = false in worker.js stops them whatever settings.headsUp says; the code stays.
   Before turning them back on: put school breaks on the calendar (winter break isn't there, so they would fire through it), and narrow

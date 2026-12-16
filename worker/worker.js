@@ -25,6 +25,9 @@
 //   GET  /google/connect?code=ACCESS_CODE, /google/callback   one-time Google sign-in (no header)
 //   GET/POST /alarms          timers and reminders (fired as notifications by the cron)
 //   GET/POST /routines        routines TARS set up by voice (Home Assistant automations "tars_*")
+//   POST /flag                "that was wrong": keeps the last question and answer for Claude to fix; GET /flags, POST /flags {delete}
+//   GET  /score               the report card: questions, last runs; POST /score/run {from, n} asks a few in a made-up world
+//                             (nothing is carried out), /score/save keeps a run, /score/cases adds or deletes Mat's own
 //   GET  /context             timers, routines and where Mat is, as status text for the page
 //   GET  /band?topic=&block=&instrument=   Raven Band data from Mat's Google Sheets (read-only)
 // Scheduled (cron, every minute): timers and reminders, leave-by alerts, important email, welcome home,
@@ -59,11 +62,12 @@ import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat,
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { LiveVoice } from "./lib/livevoice.js";
+import { CASES, WORLD, worldLights, grade, cleanCase, flagOf, lastExchange, rawTags } from "./lib/score.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.31.1";
+const VERSION = "2.32.0";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -226,8 +230,49 @@ export default {
             return json({ ok: true });
           }
           const since = url.searchParams.get("since") || "";
-          const turns = (await kvGet(env, "convo", [])).filter((t) => !since || t.at > since);
+          const n = Math.max(1, Math.min(CONVO_KEEP, Number(url.searchParams.get("n")) || 30));
+          const turns = (await kvGet(env, "convo", [])).filter((t) => !since || t.at > since).slice(-n);
           return json({ ok: true, turns });
+        }
+        // "TARS, that was wrong" (worker 2.32): the phone sends what Mat added; the watch's goes through /ask.
+        case "/flag": return json(await flagLast(env, String(body.note || ""), String(body.device || "phone")));
+        case "/flags": {
+          let flags = await kvGet(env, "flags", []);
+          if (request.method === "POST" && body.delete) {
+            const left = flags.filter((f) => f.id !== body.delete);
+            if (left.length !== flags.length) await kvPutRetry(env, "flags", JSON.stringify(left));
+            flags = left;
+          }
+          return json({ ok: true, flags });
+        }
+        case "/score": {
+          const mine = await kvGet(env, "score:cases", []);
+          return json({ ok: true, version: VERSION, total: CASES.length + mine.length, mine, runs: await kvGet(env, "score:runs", []) });
+        }
+        case "/score/run": {
+          if (request.method !== "POST") return json({ error: "POST only." }, 405);
+          return json(await scoreRun(env, body));
+        }
+        case "/score/save": {
+          const total = Number(body.total) || 0, pass = Number(body.pass) || 0;
+          if (!total || pass > total) return json({ error: "Nothing to save." }, 400);
+          const failed = (Array.isArray(body.failed) ? body.failed : []).slice(0, 80).map((x) => String(x).slice(0, 40));
+          const runs = [{ at: new Date().toISOString(), version: VERSION, model: model(env), pass, total, failed }, ...(await kvGet(env, "score:runs", []))].slice(0, 20);
+          await kvPutRetry(env, "score:runs", JSON.stringify(runs));
+          return json({ ok: true, runs });
+        }
+        case "/score/cases": {
+          let mine = await kvGet(env, "score:cases", []);
+          if (request.method === "POST") {
+            if (body.delete) mine = mine.filter((c) => c.id !== body.delete);
+            else {
+              let c; try { c = cleanCase(body); } catch (e) { return json({ error: e.message }, 400); }
+              if (CASES.some((x) => x.id === c.id)) return json({ error: "That id is one of the built-in questions." }, 400);
+              mine = mine.filter((x) => x.id !== c.id).concat(c).slice(-100);
+            }
+            await kvPutRetry(env, "score:cases", JSON.stringify(mine));
+          }
+          return json({ ok: true, mine });
         }
         // GET /tts?text=… streams the same MP3, for players that can only fetch a URL (the watch).
         case "/tts": return await tts(request.method === "GET" ? { text: url.searchParams.get("text") || "", voice: url.searchParams.get("voice") || "" } : body, env, cors, json, log);
@@ -1078,15 +1123,17 @@ export function dateKey(today, n) {
 
 // body: { text, history: [{ role: "user"|"assistant", text }], persona: { humor, honesty, discretion }, device }
 // returns { text (to show and say), joke, actions: [{ type, ok, detail }] }
+// How many turns the shared log keeps (100 exchanges since worker 2.32; it was 15, too few to learn from).
+const CONVO_KEEP = 200;
 async function appendConvo(env, turns, device) {
   if (!env.KV) return;
   const prev = await kvGet(env, "convo", []);
   // Times always move forward (the phone asks for turns "since" the last one it saw).
   const now = Math.max(Date.now(), prev.length ? Date.parse(prev[prev.length - 1].at) + 1 : 0);
   const add = turns.filter((t) => t && (t.role === "user" || t.role === "assistant") && String(t.text || "").trim())
-    .map((t, i) => ({ role: t.role, text: String(t.text).slice(0, 1500), device: device.slice(0, 20), at: new Date(now + i).toISOString() }));
+    .map((t, i) => ({ role: t.role, text: String(t.text).slice(0, 1500), device: device.slice(0, 20), at: new Date(now + i).toISOString(), ...(t.tags ? { tags: String(t.tags).slice(0, 400) } : {}) }));
   if (!add.length) return;
-  const log = prev.concat(add).slice(-30);
+  const log = prev.concat(add).slice(-CONVO_KEEP);
   await kvPutRetry(env, "convo", JSON.stringify(log));
 }
 
@@ -1159,19 +1206,85 @@ async function warmUp(env, body, log) {
   return { saved: true, primed };
 }
 
+// "That was wrong": keep the last exchange (what he heard, said and did, and the turns before) for Claude to fix.
+async function flagLast(env, note, device) {
+  if (!env.KV) return { ok: false, say: "I've got nowhere to write that down." };
+  const [convo, flags] = await Promise.all([kvGet(env, "convo", []), kvGet(env, "flags", [])]);
+  const x = lastExchange(convo, Date.now(), flags.map((f) => f.at));
+  if (!x) return { ok: false, say: "Nothing recent reached me to flag. If the last one didn't go through, that was the signal." };
+  if (x.again) return { ok: true, again: true, say: "Already flagged that one." };
+  const f = { id: Math.random().toString(36).slice(2, 8), ...x, note: note.trim().slice(0, 300), by: device.slice(0, 20), version: VERSION };
+  await kvPutRetry(env, "flags", JSON.stringify(flags.concat(f).slice(-100)));
+  return { ok: true, id: f.id, say: note ? "Flagged, with your note. It goes on my record." : "Flagged. It goes on my record." };
+}
+
+// The report card: n questions (from the from-th) asked the way /ask asks them, but in a made-up world, and only graded.
+// No tag is ever carried out. A miss is asked once more: right the second time = "shaky".
+async function scoreRun(env, { from = 0, n = 6, ids } = {}) {
+  const tz = tzOf(env);
+  const every = CASES.concat(await kvGet(env, "score:cases", []));
+  const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, device: "watch" });
+  const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+  const once = async (c) => {
+    const now = c.now || WORLD.now, today = now.slice(0, 10);
+    const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8), weather: WORLD.weather,
+      calendar: briefingCalendar(WORLD.events, today, {}), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
+      routines: "", location: WORLD.location, phones: WORLD.phones });
+    const r = await callClaude(env, { ...askPayload(env, system, tz), messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
+    const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+    if (j.usage) { addUsage(u, j.usage); for (const k of Object.keys(usage)) usage[k] += u[k]; }   // addUsage keeps the largest; calls add up
+    const reply = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    return { ...grade(c, reply, u.searches), reply };
+  };
+  const one = async (c) => {
+    const base = { id: c.id, group: c.group, q: c.q };
+    try {
+      const a = await once(c);
+      if (a.ok) return { ...base, result: "pass" };
+      const b = await once(c);
+      return { ...base, result: b.ok ? "shaky" : "fail", why: a.why, reply: a.reply.slice(0, 400) };
+    } catch (e) { return { ...base, result: "error", why: [e.message] }; }
+  };
+  // The first one alone, so the rest find the prompt in Claude's cache.
+  const results = list.length ? [await one(list[0]), ...(await Promise.all(list.slice(1).map(one)))] : [];
+  if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
+  return { ok: true, version: VERSION, total: every.length, results };
+}
+
+// What Claude is asked with: the same for a real question and the report card.
+function askPayload(env, system, tz) {
+  return { model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], tools: askTools(tz) };
+}
+// The time in words for the status block, from local wall time ("2026-12-16T10:05").
+function timeWords(wall) {
+  const today = wall.slice(0, 10);
+  const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
+    + ", " + clock12(wall);
+  const dayWords = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 86400000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+  const [h, m] = wall.slice(11, 16).split(":").map(Number);
+  return { nowText, nowLine: brain.nowNote(h, m, dayWords(0), dayWords(1), dayWords(-1)) };
+}
+
 async function askTars(body, env, origin, log, emit, voice) {
   const T0 = Date.now(), timing = {};
   const mark = (k) => { if (timing[k] === undefined) timing[k] = Date.now() - T0; };
   const userText = String(body.text || "").trim().slice(0, 1000);
   if (!userText) throw new Error("Nothing was said.");
+  // "That was wrong" (worker 2.32): no need to ask Claude. Not added to the conversation, so it can't be flagged itself.
+  const flag = flagOf(userText);
+  if (flag) {
+    const f = await flagLast(env, flag.note, String(body.device || "watch"));
+    if (voice) voice.say(f.say);
+    return { text: f.say, joke: false, actions: [{ type: "flag", ok: f.ok, detail: f.ok ? "for Claude" : "nothing recent" }], ...(emit ? { tail: f.say } : {}), timing: { total: Date.now() - T0 }, kind: "plain" };
+  }
   const tz = tzOf(env);
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
-  const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
-    + ", " + clock12(fmtWall(nowWall));
-  const dayWords = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 86400000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [nowH, nowM] = fmtWall(nowWall).slice(11, 16).split(":").map(Number);
-  const nowLine = brain.nowNote(nowH, nowM, dayWords(0), dayWords(1), dayWords(-1));
+  const { nowText, nowLine } = timeWords(fmtWall(nowWall));
   const homeOn = homeReady(env);
   // The slow parts (Google, Home Assistant, weather…) come from /warm when the watch fetched them in the last
   // 30 s while Mat was talking; the quick ones (memory, conversation, timers) are always read fresh.
@@ -1214,11 +1327,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   // noSearch: a follow-up after a band/quest/email lookup. The data is the answer; with search on, the small model
   // sometimes "double-checked" on the web, which made band answers take 11 s instead of 1 (worker 2.19).
   const run = async (onText, { noSearch = false } = {}) => {
-    const payload = {
-      model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
-      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages,
-      tools: askTools(tz),
-    };
+    const payload = { ...askPayload(env, system, tz), messages };
     if (onText) payload.stream = true;
     if (noSearch) delete payload.tools;
     let r = await callClaude(env, payload);
@@ -1534,7 +1643,7 @@ async function askTars(body, env, origin, log, emit, voice) {
     if (voice && tail) voice.say(tail);
   }
   // Something changed (lights, calendar, timers…): the context saved by /warm is out of date now.
-  await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy." }], String(body.device || "watch")).catch(() => {});
+  await appendConvo(env, [{ role: "user", text: userText }, { role: "assistant", text: text || "Copy.", tags: rawTags([...messages.slice(history.length + 1).filter((m) => m.role === "assistant").map((m) => m.content), reply]) }], String(body.device || "watch")).catch(() => {});
   timing.total = Date.now() - T0;
   const kind = fromMail || looked ? "lookup" : usage.searches ? "search" : actions.length ? "action" : "plain";
   return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}), timing, kind };

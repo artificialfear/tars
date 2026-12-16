@@ -1322,5 +1322,63 @@ env.HA_TOKEN = "tok";
   check(m.title === "TARS · 4th Block at 10:21" && /Hub: Pass-off videos to review: 3 videos/.test(m.body) && /Line: Nobody is waiting/.test(m.body) && /Reminder: 10:40 email Levi/.test(m.body), "2.31: the buzz says class, Hub items, line and reminders");
 }
 
+// --- 2.32: "that was wrong" and the report card
+{
+  const S = await import("../worker/lib/score.js");
+  const note = (t) => { const f = S.flagOf(t); return f && f.note; };
+  check(note("TARS, that was wrong") === "" && note("no, that was wrong, I said 92 BPM") === "I said 92 BPM" && note("tires you got that wrong.") === "", "2.32: flags heard, with a note");
+  check([ "that was wrong of him", "what's wrong with the van", "is that wrong", "flag football practice Friday", "they got that wrong" ].every((t) => S.flagOf(t) === null), "2.32: ordinary sentences aren't flags");
+  const page = (await import("node:fs")).readFileSync(new URL("../index.html", import.meta.url), "utf8"), lib = (await import("node:fs")).readFileSync(new URL("../worker/lib/score.js", import.meta.url), "utf8");
+  const line = (t) => t.split("\n").find((l) => l.startsWith("const FLAG_RE"));
+  check(line(page) && line(page) === line(lib), "2.32: the phone's copy of the flag rule matches");
+
+  // grading
+  const g = (id, reply, n) => S.grade(S.CASES.find((c) => c.id === id), reply, n);
+  check(g("timer", '<timer minutes="10"/>Ten minutes. Clock\'s running.').ok, "2.32: right action passes");
+  check(/wanted/.test(g("timer", '<timer minutes="5"/>Five.').why[0]) && /didn't do it/.test(g("timer", "Ten minutes.").why[0]), "2.32: wrong or missing action fails");
+  check(/extra: lights/.test(g("temp", 'It\'s 48.<lights ref="l1" power="off"/>').why.join()), "2.32: an action nobody asked for fails");
+  check(g("delete-asks", "Delete the staff meeting on Friday?").ok && !g("delete-asks", '<cancel ref="e3"/>Gone.').ok, "2.32: asking first is graded");
+  check(!g("temp", "It's 48.", 1).ok && g("news", "They won.", 1).ok && !g("news", "They won.", 0).ok, "2.32: needless and missing searches fail");
+  check(S.CASES.every((c) => { S.cleanCase(c); return true; }) && new Set(S.CASES.map((c) => c.id)).size === S.CASES.length, "2.32: every built-in question is valid, ids unique");
+  const refs = S.worldLights().refs; check(refs.l1 === "light.deck" && refs.l6 === "light.studio" && refs.s4 === "scene.basement", "2.32: the made-up house matches the refs the questions expect");
+
+  // flagging, through the routes
+  store.delete("convo"); store.delete("flags");
+  r = await call("/ask", { text: "that was wrong" });
+  check(/Nothing recent/.test(r.j.text) && !store.has("flags"), "2.32: nothing recent to flag");
+  globalThis.askReplies = ['<timer minutes="5" label="tea"/>Five minutes.'];
+  await call("/ask", { text: "nine minute tea timer" });
+  const before = globalThis.askSent.length;
+  r = await call("/ask", { text: "that was wrong, I said nine" });
+  const flags = JSON.parse(store.get("flags"));
+  check(flags.length === 1 && flags[0].said === "nine minute tea timer" && /^Five minutes/.test(flags[0].answer) && /<timer minutes="5"/.test(flags[0].tags) && flags[0].note === "I said nine", "2.32: the flag keeps what he heard, said and did");
+  check(globalThis.askSent.length === before && JSON.parse(store.get("convo")).length === 2, "2.32: flagging asks Claude nothing and stays out of the conversation");
+  r = await call("/flag", { note: "", device: "phone" }); check(r.j.again && JSON.parse(store.get("flags")).length === 1, "2.32: the same answer is flagged once");
+  const sres = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "that was wrong", stream: true }) }), env, ctx);
+  const done = (await sres.text()).trim().split("\n").map((l) => JSON.parse(l)).find((l) => l.type === "done"); await settle();
+  check(done.tail && done.tail === done.text, "2.32: the watch's stream says it");
+  check(S.lastExchange([{ role: "user", text: "q", at: "2026-01-01T00:00:00Z" }, { role: "assistant", text: "a", at: "2026-01-01T00:00:01Z" }], Date.parse("2026-01-01T00:20:00Z")) === null, "2.32: an old answer doesn't take the blame");
+  r = await call("/flags", { delete: flags[0].id }); check(r.j.flags.length === 0, "2.32: a flag can be removed");
+
+  // the log keeps 100 exchanges; devices still get 30 turns
+  for (let i = 0; i < 12; i++) await call("/convo", { device: "phone", turns: Array.from({ length: 20 }, (_, k) => ({ role: k % 2 ? "assistant" : "user", text: "t" + i + k })) });
+  r = await call("/convo"); check(r.j.turns.length === 30 && JSON.parse(store.get("convo")).length === 200, "2.32: longer log, same default page");
+  r = await call("/convo?n=200"); check(r.j.turns.length === 200, "2.32: the whole log on request");
+
+  // running it: graded only, nothing carried out
+  const snap = JSON.stringify([...store].filter(([k]) => !k.startsWith("spend:"))), from = calls.length;
+  globalThis.askReplies = ['<timer minutes="10"/>Ten.', "Nothing.", '<timer minutes="5" label="warm-ups"/>Five.', "Who knows.", "Still unknown."]; globalThis.askSent.length = 0;
+  r = await call("/score/run", { ids: ["timer"] }); const p1 = r.j.results[0];
+  r = await call("/score/run", { ids: ["timer-label"] }); const p2 = r.j.results[0];
+  r = await call("/score/run", { ids: ["temp"] }); const p3 = r.j.results[0];
+  check(p1.result === "pass" && p2.result === "shaky" && p3.result === "fail" && p3.reply === "Who knows.", "2.32: pass, shaky (right the second time) and fail");
+  check(globalThis.askSent[0].messages[0].content.includes("Wednesday, December 16, 2026, 10:05 AM") && globalThis.askSent[0].system[0].text.includes("Lela Brandt"), "2.32: asked in the made-up world");
+  check(calls.slice(from).every((c) => c.url.includes("api.anthropic.com")) && snap === JSON.stringify([...store].filter(([k]) => !k.startsWith("spend:"))), "2.32: nothing but Claude is called, nothing else is saved");
+  r = await call("/score/save", { pass: 40, total: 45, failed: ["temp"] }); check(r.j.runs[0].pass === 40 && r.j.runs[0].version, "2.32: a run is kept");
+  r = await call("/score/cases", { q: "give me a hundred", want: [{ type: "tool", bpm: "100" }], id: "hundred" }); check(r.j.mine.length === 1, "2.32: Mat's own question added");
+  r = await call("/score/cases", { q: "bad", say: "(" }); check(r.status === 400, "2.32: a broken pattern is refused");
+  r = await call("/score"); check(r.j.total === S.CASES.length + 1 && r.j.runs.length === 1, "2.32: /score lists it all");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

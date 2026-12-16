@@ -2,7 +2,10 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/15/2026): uplink 2.31.1 · phone 2.35.0 · watch build 38, all live
+## Latest session (12/15/2026, evening): uplink 2.32.0 · phone 2.36.0 · watch build after 38 (needs an install)
+- Report card: phone Settings › REPORT CARD › RUN THE TEST after any prompt or model change; compare with the last run before calling it done.
+  Flags: GET /flags. Turn each real mistake into a question with POST /score/cases (made-up names), then fix it.
+- Watch failures before they reach the uplink are in /logs, kind "watch".
 - Hub voice: names go through as heard (spelled letters win); etiquette remove any time today; pass-offs <passoff who num
   mode=pass|notyet|undo note/>, <linewho block/>, <linecall who block/> (Hub v128). Roster kept 12 h in KV "hub:roster" (schedule),
   used for TARS's spelling + the watch's speech hints (GET /hub/roster).

@@ -107,6 +107,20 @@ try:
                 state["posts"].append((path, body))
                 ok = body.get("who") == "Emily"
                 return route.fulfill(status=200 if ok else 404, content_type="application/json", body=json.dumps({"ok": True, "to": "Emily's iPhone"} if ok else {"ok": False, "say": "Correction: Chris's phone isn't set up for TARS messages yet, so nothing was sent."}))
+            if path == "/flag":
+                state["posts"].append((path, body))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "say": "Flagged, with your note. It goes on my record."}))
+            if path == "/flags":
+                if body and body.get("delete"): state["flags"] = []
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "flags": state.setdefault("flags", [{"id": "f1", "at": d(0) + "T15:00:00Z", "said": "nine minute tea timer", "answer": "Five minutes.", "note": "I said nine"}])}))
+            if path == "/score":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "total": 8, "mine": [], "runs": [{"pass": 5, "total": 8, "version": "2.32.0"}]}))
+            if path == "/score/run":
+                rs = [{"id": f"c{i}", "group": "Timers", "q": f"question {i}", "result": "fail" if i == 7 else "pass", **({"why": ["didn't do it (no timer)"], "reply": "Copy."} if i == 7 else {})} for i in range(body["from"], min(8, body["from"] + body["n"]))]
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "total": 8, "results": rs}))
+            if path == "/score/save":
+                state["posts"].append((path, body))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "runs": []}))
             if path == "/youtube":
                 state.setdefault("yt", []).append(1)
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "Channel: Artificial Fear. 72,514 subscribers."}))
@@ -399,7 +413,21 @@ try:
         check(page.evaluate("voiceRoute.mode") == "direct" and page.evaluate("cfg.mediaRoute") is False, "setting off: voice goes straight out")
         page.check("#cfgMediaRoute"); page.wait_for_timeout(200)
         check(page.evaluate("voiceRoute.mode") == "media", "setting back on: media player route")
+        # report card and flags (2.36)
+        page.click("#scoreRun"); page.wait_for_selector("#scoreText:not([hidden])", timeout=5000)
+        check("7 of 8 right (last time 5 of 8" in page.inner_text("#scoreOut") and "question 7" in page.inner_text("#scoreText") and "question 1\"" not in page.inner_text("#scoreText"), "report card: score, last score, only the misses")
+        saved = [b for (pth, b) in state["posts"] if pth == "/score/save"]
+        check(saved and saved[-1] == {"pass": 7, "total": 8, "failed": ["c7"]}, "report card: run saved once")
+        page.click("#flagShow"); page.wait_for_selector("#flagList li", timeout=3000)
+        check("nine minute tea timer" in page.inner_text("#flagList") and "I said nine" in page.inner_text("#flagList"), "flagged answers listed with the note")
+        page.locator("#scoreRun").scroll_into_view_if_needed(); page.screenshot(path="/tmp/card.png")
+        page.locator("#flagList button").first.click(); page.wait_for_timeout(500)
+        check(page.locator("#flagList li").count() == 0, "a flag can be removed")
         page.screenshot(path=str(SHOTS / "11-v2-settings.png"), full_page=True)
+        page.evaluate("document.getElementById('settings').close()"); n_chat = len(state["chat"])
+        page.evaluate("handleUtterance('that was wrong, I said nine')"); page.wait_for_timeout(900)
+        fl = [b for (pth, b) in state["posts"] if pth == "/flag"]
+        check(fl and fl[-1]["note"] == "I said nine" and len(state["chat"]) == n_chat, "'that was wrong' is flagged, not sent to Claude")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:

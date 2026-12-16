@@ -246,10 +246,11 @@ class MainActivity : ComponentActivity() {
                 if (window) { idle("Tap to talk."); return }              // the after-answer window never falls back to the popup
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { cue(Cue.Kind.FAIL); idle(if (window) "" else "Didn't catch that.") }
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> { cue(Cue.Kind.FAIL); idle("No connection for speech.") }
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> { prefs.addMiss("speech: no connection ($error)"); cue(Cue.Kind.FAIL); idle("No signal, so I couldn't hear you. Try again in a few seconds.") }
                     // The watch's speech service won't listen in-app: use the system screen instead,
                     // but only while TARS is on screen (a dark screen also ends listening with an error).
                     else -> {
+                        if (!backgrounded) prefs.addMiss("speech: error $error")
                         recognizer?.destroy(); recognizer = null
                         if (backgrounded || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) idle("Tap to talk.")
                         else listenPopup()
@@ -346,6 +347,7 @@ class MainActivity : ComponentActivity() {
         Local.parse(text)?.let { runLocal(it, text); return }
         if (System.currentTimeMillis() - lastTalk > 5 * 60_000) history.clear()
         lastTalk = System.currentTimeMillis()
+        val askedAt = lastTalk
         val myGen = ++gen
         val now = SystemClock.elapsedRealtime()
         val base = if (tEnd > 0 && now - tEnd < 15_000) tEnd else if (tHeard > 0 && now - tHeard < 15_000) tHeard else now
@@ -385,6 +387,8 @@ class MainActivity : ComponentActivity() {
                             if (!liveOk) enqueue(text)
                         }
                         override fun audio(rate: Int, pcm: ByteArray) { if (myGen == gen && liveOk) myLive?.write(rate, pcm) }
+                        override fun wanted() = myGen == gen
+                        override fun retrying() = runOnUiThread { if (myGen == gen) status.text = "Weak signal · trying again…" }
                         override fun lookup(what: String) = runOnUiThread { if (myGen == gen && shown.isEmpty()) lookupClip() }
                         override fun done(a: Answer) { gotDone = true; runOnUiThread { if (myGen == gen) answer(text, a, tr, shown) } }
                         override fun voice(state: String, hadAudio: Boolean) {
@@ -397,7 +401,7 @@ class MainActivity : ComponentActivity() {
                 if (myGen != gen) return@launch
                 // The connection dropped (Wear OS "Software caused connection abort" when it swaps Bluetooth and
                 // Wi-Fi, 12/15) but the uplink finishes the answer anyway: fetch it instead of failing (build 22).
-                if (e is java.io.IOException && !gotDone) {
+                if (e is java.io.IOException && e !is NoSignal && !gotDone) {
                     status.text = "Signal dropped · getting his answer…"
                     val got = runCatching { withContext(Dispatchers.IO) { uplink.askResult(rid) } }.getOrNull()
                     if (myGen != gen) return@launch
@@ -405,7 +409,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // No uplink: a plain timer still gets set here (offline basics, build 23).
                 if (e is java.io.IOException) Local.timer(text)?.let { (secs, label) ->
-                    val at = System.currentTimeMillis() + secs * 1000
+                    val at = askedAt + secs * 1000          // from when he said it, not after the retries
                     Timers.set(this@MainActivity, WatchTimer("w" + System.currentTimeMillis(), at, label, System.currentTimeMillis()))
                     tick()
                     reply.text = "No signal, so I set it on the watch: " + clock(secs * 1000) + (if (label.isNotBlank()) " · $label" else "") + "."
@@ -414,8 +418,11 @@ class MainActivity : ComponentActivity() {
                     stopVoice(); done()
                     return@launch
                 }
+                val why = (e as? NoSignal)?.cause ?: e
+                prefs.addMiss("${if (e is NoSignal) "no signal" else "cut off"} (${why.javaClass.simpleName}): $text")
                 cue(Cue.Kind.FAIL)
-                reply.text = "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
+                reply.text = if (e is NoSignal) "No signal. The watch can't get online, so that never reached me. Try again in a minute."
+                    else "Uplink trouble: " + (e.message ?: e.javaClass.simpleName)
                 status.text = ""
                 answerDone = true
                 stopVoice(); done()
@@ -442,6 +449,7 @@ class MainActivity : ComponentActivity() {
         tr.mark("sentence"); tr.server = a.timing; tr.kind = a.kind
         if (!prefs.speak) tr.send(voice = false) else if (tr.m.has("audio")) tr.send()   // voice already started
         history.add("user" to text); history.add("assistant" to a.text)
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { uplink.postMisses() } }     // we're online: report earlier misses
         lastReply = a.text
         reply.text = a.text
         cue.visibility = if (a.joke) View.VISIBLE else View.INVISIBLE
