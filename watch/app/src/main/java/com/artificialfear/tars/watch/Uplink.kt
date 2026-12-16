@@ -31,6 +31,23 @@ class Prefs(context: Context) {
     var metronomeStyle: String
         get() = p.getString("metStyle", "") ?: ""
         set(v) = p.edit().putString("metStyle", v).apply()
+    /** Tries that never reached the uplink (build 39), sent to the problem log at the next good answer: [line, …]. */
+    var missesJson: String
+        get() = p.getString("misses", "[]") ?: "[]"
+        set(v) = p.edit().putString("misses", v).apply()
+    @Synchronized fun addMiss(what: String) {
+        val a = runCatching { JSONArray(missesJson) }.getOrDefault(JSONArray())
+        val at = java.text.SimpleDateFormat("M/d h:mm:ss a", java.util.Locale.US).format(java.util.Date())
+        a.put("$at $what".take(160))
+        while (a.length() > 12) a.remove(0)
+        missesJson = a.toString()
+    }
+    /** Takes the kept misses (and empties the list). */
+    @Synchronized fun takeMisses(): JSONArray {
+        val a = runCatching { JSONArray(missesJson) }.getOrDefault(JSONArray())
+        if (a.length() > 0) missesJson = "[]"
+        return a
+    }
     var tunerKey: String
         get() = p.getString("tunerKey", "C") ?: "C"
         set(v) = p.edit().putString("tunerKey", v).apply()
@@ -99,6 +116,9 @@ class Prefs(context: Context) {
 
 class UplinkError(message: String) : Exception(message)
 
+/** The watch never got a connection, so nothing was sent: asking again can't do anything twice (build 39). */
+class NoSignal(cause: Throwable) : java.io.IOException("No signal", cause)
+
 /** A routine's song for the watch to play itself (the Movie Room TV was off), then run [standDown]. */
 data class Song(val url: String, val name: String, val standDown: String?) {
     companion object {
@@ -128,14 +148,16 @@ data class Answer(
 /** Talks to the TARS worker: POST /ask for the answer, POST /tts for his voice. Call off the main thread. */
 class Uplink(private val prefs: Prefs) {
 
-    private fun post(path: String, body: JSONObject, timeoutMs: Int): HttpURLConnection {
+    private fun post(path: String, body: JSONObject, timeoutMs: Int, connectMs: Int = 10_000): HttpURLConnection {
         val c = URL(prefs.uplink + path).openConnection() as HttpURLConnection
         c.requestMethod = "POST"
-        c.connectTimeout = 10_000
+        c.connectTimeout = connectMs
         c.readTimeout = timeoutMs
         c.doOutput = true
         c.setRequestProperty("Content-Type", "application/json")
         c.setRequestProperty("X-Access-Code", prefs.code)
+        // Connecting is its own step, so "never got through" can be told from "cut off partway".
+        try { c.connect() } catch (e: java.io.IOException) { c.disconnect(); throw NoSignal(e) }
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         return c
     }
@@ -199,10 +221,44 @@ class Uplink(private val prefs: Prefs) {
         fun audio(rate: Int, pcm: ByteArray) {}
         /** He's looking something up (band, email, quests) and hasn't said anything yet. */
         fun lookup(what: String) {}
+        /** No connection yet: trying again (build 39). */
+        fun retrying() {}
+        /** False once Mat has stopped or replaced this question: don't send it late. */
+        fun wanted(): Boolean = true
         /** The answer is complete (his voice may still be coming). */
         fun done(a: Answer)
         /** state "end": all of his voice has been sent; "fail": the streamed voice broke, speak the rest by sentence. */
         fun voice(state: String, hadAudio: Boolean) {}
+    }
+
+    /**
+     * Opens /ask, trying again for a while when the watch has no connection yet (stepping outside: it's swapping Wi-Fi
+     * for Bluetooth). Only a try that never connected is repeated, so nothing is ever asked twice (build 39).
+     */
+    private fun connectAsk(body: JSONObject, s: Stream): HttpURLConnection {
+        val until = android.os.SystemClock.elapsedRealtime() + 15_000
+        var wait = 700L
+        while (true) {
+            try { return post("/ask", body, 45_000, 6_000) } catch (e: NoSignal) {
+                if (android.os.SystemClock.elapsedRealtime() + wait > until) throw e
+                s.retrying()
+                Thread.sleep(wait)
+                if (!s.wanted()) throw e
+                wait = (wait * 2).coerceAtMost(3_000L)
+            }
+        }
+    }
+
+    /** Sends the tries that never got through to the problem log; kept for next time if this fails too. */
+    fun postMisses() {
+        val a = prefs.takeMisses()
+        if (a.length() == 0) return
+        try {
+            val c = post("/log", JSONObject().put("kind", "watch").put("detail", (0 until a.length()).joinToString(" | ") { a.optString(it) }), 10_000)
+            try { if (c.responseCode != 200) throw errorOf(c) } finally { c.disconnect() }
+        } catch (e: Exception) {
+            if (prefs.missesJson == "[]") prefs.missesJson = a.toString()
+        }
     }
 
     /**
@@ -215,7 +271,7 @@ class Uplink(private val prefs: Prefs) {
         val body = JSONObject().put("text", text).put("history", hist).put("device", "watch").put("stream", true)
         if (live) body.put("voice", "live")
         if (rid.isNotEmpty()) body.put("rid", rid)
-        val c = post("/ask", body, 45_000)
+        val c = connectAsk(body, s)
         var answered = false
         var voiceSaid = false
         try {

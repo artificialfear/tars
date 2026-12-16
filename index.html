@@ -717,6 +717,14 @@
     <pre class="logs" id="perfText" hidden></pre>
     <hr>
     <div class="field">
+      <label>REPORT CARD</label>
+      <div class="note">Asks TARS a set of questions in a made-up world and grades what he does. Nothing real happens: no lights, calendar or messages. It tests the watch's version of him, takes about a minute and costs a few cents. When an answer is wrong, say "that was wrong" (add what you meant if you like) and it's kept here for Claude to fix.</div>
+    </div>
+    <div class="row"><button class="btn" id="scoreRun">RUN THE TEST</button><button class="btn" id="flagShow">FLAGGED ANSWERS</button><span class="progress" id="scoreOut" aria-live="polite"></span></div>
+    <pre class="logs" id="scoreText" hidden></pre>
+    <ul class="memlist" id="flagList"></ul>
+    <hr>
+    <div class="field">
       <label for="crawlEmail">THE CRAWL</label>
       <input type="email" id="crawlEmail" placeholder="Google email you sign into The Crawl with" autocomplete="email">
       <div class="note">Lets TARS add quests to your board ("add mow the lawn to my quests"). Needs the CRAWL_SA key on the uplink first.</div>
@@ -751,7 +759,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.35.0";
+const VERSION = "2.36.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2078,9 +2086,9 @@ const shared = {
       if (history.length && history[history.length - 1].role === "user") history.pop();   // never two user turns in a row
     } catch {}
   },
-  record(userText, reply) {
+  record(userText, reply, raw = "") {
     if (!uplinkReady() || this.off || !reply) return;
-    api("/convo", { method: "POST", body: JSON.stringify({ device: "phone", turns: [userText ? { role: "user", text: userText } : null, { role: "assistant", text: reply }].filter(Boolean) }) })
+    api("/convo", { method: "POST", body: JSON.stringify({ device: "phone", turns: [userText ? { role: "user", text: userText } : null, { role: "assistant", text: reply, tags: rawTags(raw) }].filter(Boolean) }) })
       .catch(() => {});   // the next pull moves "seen" past these (by the uplink's clock, not the phone's)
   },
 };
@@ -2696,7 +2704,7 @@ async function ask(userText, opts = {}) {
     const shown = stripMeta(hideTags(full).trim());
     bodyEl.textContent = (shown || (mailReq ? "[checking your email]" : "…")) + (searches ? `  [searched the web${searches > 1 ? " ×" + searches : ""}]` : "");
     history.push({ role: "assistant", content: full.trim() || "…" });
-    if (!mailReq) shared.record(opts.mailData ? "" : userText, shown);
+    if (!mailReq) shared.record(opts.mailData ? "" : userText, shown, full);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
     if (mailReq && (mailReq.band ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 3) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
@@ -2739,9 +2747,30 @@ function fixName(t) {
     .replace(new RegExp("\\b(hey|hi|hello|okay|ok|yo|thanks|thank you|good morning|good night|goodnight|morning|night)([\\s,]+)" + NAME_RE + "\\b", "gi"), "$1$2TARS")
     .replace(new RegExp(",\\s*" + NAME_RE + "([.!?]*)\\s*$", "i"), ", TARS$1");
 }
+// "TARS, that was wrong" (2.36): the last answer goes on his record for Claude to fix. Copies of flagOf() and
+// rawTags() in worker/lib/score.js: keep them in step.
+const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer|flag (?:that|this|it)(?: one| answer| for claude)?)(?:[, ]+(?:tars|tires|taurus))?(?:\s*(?:$|[.!]\s*$)|\s*[,.;:!-]+\s*(.+)$|\s+(because .+|i (?:said|meant|asked|wanted) .+|it (?:should|was supposed) .+)$)/i;
+function flagOf(text) {
+  const m = FLAG_RE.exec(String(text || "").trim());
+  return m ? { note: String(m[1] || m[2] || "").trim().slice(0, 300) } : null;
+}
+function rawTags(raw) {
+  return [...String(raw || "").matchAll(/<(?!\/|cue\b|remember\b|forget\b)[a-z]+\b[^>]*\/?>/gi)].map((m) => m[0]).join(" ").slice(0, 400);
+}
+async function flagAnswer(note) {
+  let line;
+  try {
+    const r = await api("/flag", { method: "POST", body: JSON.stringify({ note, device: "phone" }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    line = j.say;
+  } catch (e) { line = "That didn't reach the uplink, so it isn't flagged."; }
+  addMsg("tars", "TARS", line); speak(line);
+}
 function handleUtterance(text) {
   text = text.trim(); if (!text) return;
   addMsg("me", "MAT", text);
+  const flag = uplinkReady() && flagOf(text);
+  if (flag) { flagAnswer(flag.note); return; }
   if (tryLocalCommand(text)) return;
   ask(text);
 }
@@ -3189,6 +3218,45 @@ $("perfClear").onclick = async () => {
   try { await api("/perf?clear=1"); $("perfOut").textContent = "Cleared."; $("perfText").hidden = true; }
   catch (e) { $("perfOut").textContent = "Failed: " + e.message; }
 };
+$("scoreRun").onclick = async () => {
+  const btn = $("scoreRun"), out = $("scoreOut"), pre = $("scoreText");
+  btn.disabled = true; pre.hidden = true; out.textContent = "Starting…";
+  const all = [];
+  try {
+    const call = async (path, body) => { const r = await api(path, body ? { method: "POST", body: JSON.stringify(body) } : {}); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); return j; };
+    const before = await call("/score");
+    for (let total = before.total; all.length < total;) {
+      const j = await call("/score/run", { from: all.length, n: 6 });
+      if (!j.results.length) break;
+      all.push(...j.results); total = j.total;
+      out.textContent = `${all.length} of ${total}…`;
+    }
+    const errors = all.filter((x) => x.result === "error");
+    if (errors.length) throw new Error(`${errors.length} questions got no answer (${errors[0].why[0]}), so this run isn't counted`);
+    const pass = all.filter((x) => x.result === "pass").length, missed = all.filter((x) => x.result !== "pass");
+    const prev = before.runs[0];
+    await call("/score/save", { pass, total: all.length, failed: missed.map((x) => x.id) });
+    out.textContent = `${pass} of ${all.length} right` + (prev ? ` (last time ${prev.pass} of ${prev.total}, uplink ${prev.version})` : "");
+    pre.textContent = missed.map((x) => `${x.result === "shaky" ? "SHAKY (right the second time)" : "WRONG"} · ${x.group}\n  "${x.q}"\n  ${x.why.join("; ")}\n  He wrote: ${x.reply || "nothing"}`).join("\n\n") || "Clean sheet.";
+    pre.hidden = false;
+  } catch (e) { out.textContent = "Stopped: " + e.message + "."; }
+  btn.disabled = false;
+};
+async function showFlags(body) {
+  const out = $("scoreOut"), ul = $("flagList");
+  try {
+    const r = await api("/flags", body ? { method: "POST", body: JSON.stringify(body) } : {});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    ul.textContent = ""; out.textContent = j.flags.length ? `${j.flags.length} flagged` : "Nothing flagged.";
+    for (const f of [...j.flags].reverse()) {
+      const li = document.createElement("li"), s = document.createElement("span"), b = document.createElement("button");
+      s.textContent = `${new Date(f.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · "${f.said}" → ${f.answer}` + (f.note ? ` (You: ${f.note})` : "");
+      b.className = "icon-btn"; b.textContent = "✕"; b.setAttribute("aria-label", "Remove this flag"); b.onclick = () => showFlags({ delete: f.id });
+      li.append(s, b); ul.append(li);
+    }
+  } catch (e) { out.textContent = "Failed: " + e.message; }
+}
+$("flagShow").onclick = () => showFlags();
 $("briefNow").onclick = async () => {
   initAudio(); $("briefOut").textContent = "Writing a briefing…";
   try {
