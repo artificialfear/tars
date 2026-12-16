@@ -5,8 +5,8 @@ import { parseTags, isMeta, spokenText, lightsText } from "./brain.js";
 
 /* ---------------------------------------------------------------- "that was wrong" */
 // The whole sentence has to be about his last answer, so "that was wrong of him" or "what's wrong with the van"
-// go to TARS as usual. Returns null, or { note } (whatever Mat added after it).
-const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer|flag (?:that|this|it)(?: one| answer| for claude)?)(?:[, ]+(?:tars|tires|taurus))?(?:\s*(?:$|[.!]\s*$)|\s*[,.;:!-]+\s*(.+)$|\s+(because .+|i (?:said|meant|asked|wanted) .+|it (?:should|was supposed) .+)$)/i;
+// go to TARS as usual. Speech arrives without commas ("that was wrong just testing"), so a note needs none. Returns null, or { note } (whatever Mat added after it).
+const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer)(?:[, ]+(?:tars|tires|taurus))?(?:[\s,.;:!-]*$|\s*[,.;:!-]+\s*(.+)$|\s+(?!(?:of|for|to|with|on|in|at|by)\b)(.+)$)|flag (?:that|this|it)(?: one| answer| for claude)?[\s.!]*$)/i;
 export function flagOf(text) {
   const m = FLAG_RE.exec(String(text || "").trim());
   return m ? { note: String(m[1] || m[2] || "").trim().slice(0, 300) } : null;
