@@ -1301,6 +1301,11 @@ env.HA_TOKEN = "tok";
   check(j.actions.some((a) => a.type === "tool" && !a.ok), "2.30: on the phone the tool is marked not done");
 }
 
+// --- 2.31.1: heads-ups are switched off in the scheduler, whatever the saved settings say
+{
+  const src = (await import("node:fs")).readFileSync(new URL("../worker/worker.js", import.meta.url), "utf8");
+  check(/const HEADS_UPS_ON = false;/.test(src) && /HEADS_UPS_ON && s\.headsUp\.enabled \? step\("headsup"/.test(src), "2.31.1: between-block heads-ups are off");
+}
 // --- 2.31: between-block heads-ups
 {
   const HU = await import("../worker/lib/headsup.js");

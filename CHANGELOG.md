@@ -1,5 +1,10 @@
 # Changelog
 
+## Worker 2.31.1 (2026-12-15)
+- Between-block heads-ups are off for now (Mat). HEADS_UPS_ON = false in worker.js stops them whatever settings.headsUp says; the code stays.
+  Before turning them back on: put school breaks on the calendar (winter break isn't there, so they would fire through it), and narrow
+  NO_SCHOOL_RE ("holiday" alone also silences days like "Holiday Sweater Day").
+
 ## Watch: tempo row centered (2026-12-15, build 37)
 - The − / tempo / + row had gravity CENTER_VERTICAL in a full-width row, so it sat against the left edge and the round screen cut the −
   button off (Mat's photos of builds 32 and 34). Now CENTER.
