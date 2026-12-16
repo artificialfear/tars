@@ -63,12 +63,14 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.31.0";
+const VERSION = "2.31.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
 const PRICE = { input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01, search: 0.01 };
 const SAVANNAH = { lat: 32.0809, lon: -81.0912 };
+// Between-block heads-ups are off for now (Mat, 12/15/2026). Wins over any saved settings.headsUp; set true to bring them back.
+const HEADS_UPS_ON = false;
 const DEFAULT_SETTINGS = {
   briefing: { enabled: true, time: "06:15", days: [1, 2, 3, 4, 5] },
   evening: { enabled: true, time: "20:30", days: [0, 1, 2, 3, 4] },
@@ -1785,7 +1787,7 @@ async function runSchedule(env) {
     // 6 AM–10 PM, every 4 minutes: touch the band sheets so a band question never waits on a cold spreadsheet.
     minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
     minutes % 15 === 8 ? step("health", () => healthCheck(env, minutes)) : null,
-    s.headsUp.enabled ? step("headsup", () => headsUpCheck(env, tz, s, wall, today, dow, minutes)) : null,
+    HEADS_UPS_ON && s.headsUp.enabled ? step("headsup", () => headsUpCheck(env, tz, s, wall, today, dow, minutes)) : null,
   ]);
   const due = (sched) => {
     if (!sched.enabled || !sched.days.includes(dow)) return false;
