@@ -1420,7 +1420,8 @@ env.HA_TOKEN = "tok";
 
   globalThis.askSent.length = 0; globalThis.askReplies = ['<timer minutes="10"/>Ten.', '<timer minutes="10"/>Ten.'];
   r = await call("/score/run", { ids: ["timer"], model: "sonnet", device: "phone" });
-  check(globalThis.askSent[0].model === "claude-sonnet-5-5" && /TARS app on his phone/.test(globalThis.askSent[0].system[0].text) && r.j.usage.output > 0 && r.j.results[0].ms >= 0, "2.34: Sonnet and the phone on request, with time and tokens");
+  check(B.stripMeta('Send Emily: "leaving school now."?') === 'Send Emily: "leaving school now."?' && B.stripMeta('He said "go." Then left.') === 'He said "go." Then left.', "2.34.1: a question mark after a quote survives");
+  check(globalThis.askSent[0].thinking.type === "between_tools" && globalThis.askSent[0].model === "claude-sonnet-5-5" && /TARS app on his phone/.test(globalThis.askSent[0].system[0].text) && r.j.usage.output > 0 && r.j.results[0].ms >= 0, "2.34: Sonnet and the phone on request, with time and tokens");
   r = await call("/score/run", { ids: ["timer"], model: "nonsense" });
   check(globalThis.askSent[1].model === "claude-haiku-5-5", "2.34: anything else is Haiku");
   const month = "spend:" + new Date().toISOString().slice(0, 7), was = JSON.parse(store.get(month) || '{"usd":0}').usd;
