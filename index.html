@@ -759,7 +759,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.37.0";
+const VERSION = "2.37.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2546,6 +2546,7 @@ async function ask(userText, opts = {}) {
     if (/<(lights|scene|undo|timer|routine|event|reminder|change|cancel|quest)\b/i.test(pending)) perf.kind("action");
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
+    if (feat.hub) pending = lineNotBand(pending, userText);
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
@@ -2772,6 +2773,17 @@ function spelledWho(who, text) {
   if (parts[i].charAt(0).toLowerCase() !== r.charAt(0) && d[i] > r.length / 2) return name;      // he spelled somebody else
   parts[i] = right;
   return parts.join(" ");
+}
+// Who's in line is the live line: copy of lineNotBand() in worker/lib/brain.js.
+function lineNotBand(reply, text) {
+  const t = String(text || "").toLowerCase().replace(/[^a-z0-9' -]/g, " ");
+  const live = /\bwho('s| is|s)? (up )?(next|waiting|in line|in the (pass[- ]?off )?line|first in line)\b|\b(anybody|anyone|somebody|someone|how many|who|is|are)\b.*\b(waiting|in (the )?(pass[- ]?off )?line)\b/.test(t);
+  if (!live || /\b(videos?|reviews?|behind|stalled|target|progress|instruments?|in line with)\b/.test(t)) return reply;
+  return String(reply || "").replace(/<band\b([^>]*)>/gi, (tag, attrs) => {
+    if (!/topic\s*=\s*"passoffs?"/i.test(attrs)) return tag;
+    const b = /block\s*=\s*"(\d(?:st|rd|th))"/i.exec(attrs);
+    return "<linewho" + (b ? ` block="${b[1]}"` : "") + "/>";
+  });
 }
 async function flagAnswer(note) {
   let line;

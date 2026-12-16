@@ -152,6 +152,19 @@ export function spelledWho(who, text) {
 export const fixSpelled = (reply, text) => String(reply || "").replace(/<(etq|passoff|linecall)\b[^>]*>/gi, (tag) =>
   tag.replace(/\bwho\s*=\s*"([^"]*)"/i, (_, who) => `who="${spelledWho(who, text)}"`));
 
+// "Who's next in third block" is the live pass-off line, but the small model reaches for the band progress lookup
+// (report card, 12/15: every time, whatever the prompt said). Copy in index.html.
+export function lineNotBand(reply, text) {
+  const t = String(text || "").toLowerCase().replace(/[^a-z0-9' -]/g, " ");
+  const live = /\bwho('s| is|s)? (up )?(next|waiting|in line|in the (pass[- ]?off )?line|first in line)\b|\b(anybody|anyone|somebody|someone|how many|who|is|are)\b.*\b(waiting|in (the )?(pass[- ]?off )?line)\b/.test(t);
+  if (!live || /\b(videos?|reviews?|behind|stalled|target|progress|instruments?|in line with)\b/.test(t)) return reply;
+  return String(reply || "").replace(/<band\b([^>]*)>/gi, (tag, attrs) => {
+    if (!/topic\s*=\s*"passoffs?"/i.test(attrs)) return tag;
+    const b = /block\s*=\s*"(\d(?:st|rd|th))"/i.exec(attrs);
+    return "<linewho" + (b ? ` block="${b[1]}"` : "") + "/>";
+  });
+}
+
 // What's left to say once the tags are out.
 // A sentence where he narrates his own process ("I'll check the band data", "the status says…", "no search
 // needed") instead of answering. The small model sometimes writes one before a lookup or alongside the answer;

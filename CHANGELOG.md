@@ -1,5 +1,9 @@
 # Changelog
 
+## Worker 2.33.1 / app 2.37.1 (2026-12-15)
+- "Who's next in third block" and "is anybody waiting" still looked up progress after 2.33.0's prompt change (3 of 3 tries each). Now done in
+  code: lineNotBand() turns that lookup into the live line (brain.js, copy in index.html).
+
 ## Worker 2.33.0 / app 2.37.0 (2026-12-15): the first report card's three real mistakes
 - Spelled-out names are applied in code (spelledWho in brain.js, copy in index.html): "Lila L E L A" → Lela, whatever the model wrote.
 - Midnight to 4 AM the date key and calendar no longer call the next day "Tomorrow"; the new day is marked as what Mat means by it.

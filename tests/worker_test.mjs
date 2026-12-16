@@ -1396,5 +1396,15 @@ env.HA_TOKEN = "tok";
   check(!/Tomorrow/.test(W.briefingCalendar([{ title: "x", start: "2026-12-17T09:00", end: "2026-12-17T10:00" }], "2026-12-16", null, true)), "2.33: nor does the calendar say Tomorrow");
 }
 
+// --- 2.33.1: the live line, not band progress
+{
+  const B = await import("../worker/lib/brain.js"), P = '<band topic="passoffs" block="3rd"/>';
+  check(["who's next in third block", "who is in line for third block", "is anybody waiting in the pass-off line", "how many are in line", "who's up next"].every((t) => B.lineNotBand(P, t) === '<linewho block="3rd"/>'), "2.33.1: line questions go to the live line");
+  check(["who's behind in third block", "how is third block doing on pass-offs", "are any pass-off videos waiting for review", "who passed the most"].every((t) => B.lineNotBand(P, t) === P), "2.33.1: progress questions still look up progress");
+  check(B.lineNotBand('<band topic="passoffs" block="7th grade"/>', "who's next") === "<linewho/>" && B.lineNotBand('<band topic="roster" block="3rd"/>', "who's next") === '<band topic="roster" block="3rd"/>', "2.33.1: a grade isn't a line, and rosters are left alone");
+  const fs = await import("node:fs"), cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), "utf8"); const i = t.indexOf("function lineNotBand("); return t.slice(i, t.indexOf("\n}\n", i)); };
+  check(cut("../index.html") === cut("../worker/lib/brain.js"), "2.33.1: the phone's copy matches");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
