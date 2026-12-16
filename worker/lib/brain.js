@@ -171,7 +171,7 @@ export function lineNotBand(reply, text) {
 export const META_RE = /\b((I'll|I will|let me|I need to|I should|I'm going to) (check|look|search|pull|consult|query)|I need (the )?(band|calendar|weather|quest|email) (data|sheets?|board)|so I can answer|answer (it |this )?directly|no (web )?search( is)? needed|no need to search|without (a |any )?search(ing)?|same question as before|(from|in) the (status|weather block|calendar block|band data|band sheets?)|the status (block )?(says|shows)|status block)\b/i;
 export const isMeta = (sentence) => META_RE.test(sentence);
 export function stripMeta(text) {
-  const parts = String(text || "").match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [];
+  const parts = String(text || "").match(/[^.!?]+[.!?]+(?:["')\]]+[.!?]*)?\s*|[^.!?]+$/g) || [];
   const kept = parts.filter((p) => !isMeta(p));
   const out = kept.length ? kept.join("").trim() : String(text || "").trim();
   // "…in fourth block. Copy that." — a sign-off tacked onto an answer is dropped (2.22).
