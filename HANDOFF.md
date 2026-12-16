@@ -2,9 +2,11 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/15/2026, evening): uplink 2.33.1 · phone 2.37.1 · watch build 40 (installed)
+## Latest session (12/15/2026, evening): uplink 2.34.0 · phone 2.38.0 · watch build 40 (installed)
 - Report card: phone Settings › REPORT CARD › RUN THE TEST after any prompt or model change; compare with the last run before calling it done.
   Flags: GET /flags. Turn each real mistake into a question with POST /score/cases (made-up names), then fix it.
+- One brain: edit worker/lib/brain.js only; the phone loads it. Bump index.html's VERSION with it (the version is in the file's address).
+  Run the report card for both devices. Repeat a mistake in the prompt twice? Do it in code instead (spelledWho, lineNotBand).
 - Watch failures before they reach the uplink are in /logs, kind "watch".
 - Hub voice: names go through as heard (spelled letters win); etiquette remove any time today; pass-offs <passoff who num
   mode=pass|notyet|undo note/>, <linewho block/>, <linecall who block/> (Hub v128). Roster kept 12 h in KV "hub:roster" (schedule),

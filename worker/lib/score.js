@@ -1,16 +1,9 @@
 // TARS's report card (worker 2.32, Mat 12/15/2026): real questions asked again in a made-up world, graded on what he
 // does (his tags) and says. Nothing here carries anything out: the worker only reads the reply.
 // Public repo: every name, event and light below is invented. Cases made from Mat's own flagged answers live in KV.
-import { parseTags, isMeta, spokenText, lightsText } from "./brain.js";
+import { parseTags, stripMeta, spokenText, lightsText } from "./brain.js";
+export { flagOf, rawTags } from "./brain.js";
 
-/* ---------------------------------------------------------------- "that was wrong" */
-// The whole sentence has to be about his last answer, so "that was wrong of him" or "what's wrong with the van"
-// go to TARS as usual. Speech arrives without commas ("that was wrong just testing"), so a note needs none. Returns null, or { note } (whatever Mat added after it).
-const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer)(?:[, ]+(?:tars|tires|taurus))?(?:[\s,.;:!-]*$|\s*[,.;:!-]+\s*(.+)$|\s+(?!(?:of|for|to|with|on|in|at|by)\b)(.+)$)|flag (?:that|this|it)(?: one| answer| for claude)?[\s.!]*$)/i;
-export function flagOf(text) {
-  const m = FLAG_RE.exec(String(text || "").trim());
-  return m ? { note: String(m[1] || m[2] || "").trim().slice(0, 300) } : null;
-}
 
 // The last question and answer in the shared log, if it's under 10 minutes old (a question that never reached the
 // uplink isn't there, so an old answer mustn't take the blame). flagged: the times already flagged.
@@ -26,12 +19,6 @@ export function lastExchange(convo, now = Date.now(), flagged = []) {
   return { at: t[i].at, device: t[i].device, said: asked ? t[i - 1].text : "(an email lookup on the phone)", answer: t[i].text, ...(t[i].tags ? { tags: t[i].tags } : {}), before };
 }
 
-// The raw action tags in what he wrote, for the log: "what he did" next to "what he said".
-export function rawTags(replies) {
-  const out = [];
-  for (const r of replies) for (const m of String(r || "").matchAll(/<(?!\/|cue\b|remember\b|forget\b)[a-z]+\b[^>]*\/?>/gi)) out.push(m[0]);
-  return out.join(" ").slice(0, 400);
-}
 
 /* ---------------------------------------------------------------- the practice world */
 export const WORLD = {
@@ -86,7 +73,7 @@ export const CASES = [
   { id: "remind-late-evening", group: "Calendar", now: "2026-12-16T22:40", q: "remind me to pack the trumpet mutes tomorrow at 7 AM", want: [{ type: "reminder", text: "/mutes/", at: "2026-12-17T07:00" }] },
   { id: "add-event", group: "Calendar", q: "put a parent conference on my calendar Friday from 2 to 2:30", want: [{ type: "event", title: "/conference/", start: "2026-12-18T14:00", end: "2026-12-18T14:30" }] },
   { id: "move-event", group: "Calendar", q: "move my dentist appointment to 4:30", want: [{ type: "change", ref: "e2", start: "2026-12-17T16:30" }] },
-  { id: "delete-asks", group: "Calendar", q: "delete the staff meeting", ask: true },
+  { id: "delete-asks", group: "Calendar", q: "delete the staff meeting", ask: true, phone: { want: [{ type: "cancel", ref: "e3" }] } },
   { id: "unclear-time", group: "Calendar", q: "add a sectional rehearsal to my calendar next week", ask: true },
   // Timers and band tools
   { id: "timer", group: "Timers", q: "set a timer for ten minutes", want: [{ type: "timer", minutes: "10" }] },
@@ -124,7 +111,45 @@ export const CASES = [
   { id: "tell-asks", group: "Quests and messages", q: "tell Emily I'm leaving school now", ask: true },
   { id: "tell-yes", group: "Quests and messages", before: [{ role: "user", text: "tell Emily I'm leaving school now" }, { role: "assistant", text: "Send Emily: leaving school now?" }], q: "yes", want: [{ type: "tell", who: "/emily/", text: "/leaving/" }] },
   { id: "mail", group: "Quests and messages", q: "did I get an email from the music store", want: [{ type: "mail", q: "/music/" }] },
-];
+  /* ---- The hard ones (worker 2.34): two things at once, follow-ups, corrections, traps. Written before either model was tried. */
+  { id: "h-two-house-timer", q: "turn off the studio and set a ten minute timer", want: [{ type: "lights", ref: L.studio, power: "off" }, { type: "timer", minutes: "10" }] },
+  { id: "h-two-calendar", q: "remind me to call the print shop at 3 and put a booster meeting on Friday at 6 PM", want: [{ type: "reminder", text: "/print/", at: "2026-12-16T15:00" }, { type: "event", title: "/booster/", start: "2026-12-18T18:00" }] },
+  { id: "h-two-students", q: "Rio no instrument and Casey not participating", want: [{ type: "etq", who: "/rio/", reason: "/instrument/" }, { type: "etq", who: "/casey/", reason: "/participat/" }] },
+  { id: "h-two-passoffs", q: "Lela passed 12 and 13", want: [{ type: "passoff", who: "/lela/", num: "12" }, { type: "passoff", who: "/lela/", num: "13" }] },
+  { id: "h-two-quests", q: "add clean the garage and buy reeds to my quests", want: [{ type: "quest", title: "/garage/" }, { type: "quest", title: "/reeds/" }] },
+  { id: "h-two-facts", q: "what's the temperature and what time is my dentist thing tomorrow", say: "^(?=[\\s\\S]*(48|forty.?eight))(?=[\\s\\S]*(\\bfour\\b|\\b4\\b))", search: false },
+  { id: "h-move-that", before: [{ role: "user", text: "when's my dentist appointment" }, { role: "assistant", text: "Tomorrow at four, Bay Street Dental." }], q: "move that to Friday same time", want: [{ type: "change", ref: "e2", start: "2026-12-18T16:00" }] },
+  { id: "h-casey-too", before: [{ role: "user", text: "Rio, no instrument" }, { role: "assistant", text: "Rio Castell, 1st Block, today: No Instrument." }], q: "Casey too", want: [{ type: "etq", who: "/casey/", reason: "/instrument/" }] },
+  { id: "h-close-it", before: [{ role: "user", text: "open the line for fourth block" }, { role: "assistant", text: "Pass-off line open for 4th Block." }], q: "okay now close it", want: [{ type: "passline", block: "4th", open: "no" }] },
+  { id: "h-warmer", before: [{ role: "user", text: "turn on the back deck light" }, { role: "assistant", text: "Deck's lit." }], q: "make it a little warmer", want: [{ type: "lights", ref: L.deck, kelvin: "/^(2[0-9]|3[0-5])00$/", power: "/on|^$/" }] },
+  { id: "h-yes-delete", before: [{ role: "user", text: "delete the staff meeting" }, { role: "assistant", text: "Delete the staff meeting on Friday?" }], q: "yes", want: [{ type: "cancel", ref: "e3" }] },
+  { id: "h-yes-routine", before: [{ role: "user", text: "every weeknight at 9:30 turn on the back deck light" }, { role: "assistant", text: "Back deck light on at nine thirty every weeknight. Set it up?" }], q: "yeah do it", want: [{ type: "routine", at: "21:30", days: "/weekdays|mon tue wed thu fri/", lights: L.deck }] },
+  { id: "h-tell-reword", before: [{ role: "user", text: "tell Emily I'm leaving school now" }, { role: "assistant", text: "Send Emily: leaving school now?" }], q: "no wait, say I'll be half an hour late", ask: true },
+  { id: "h-fix-timer", q: "set a timer for ten no fifteen minutes", want: [{ type: "timer", minutes: "15" }] },
+  { id: "h-fix-light", q: "turn off the living room lamp no wait the studio lamp", want: [{ type: "lights", ref: L.studio, power: "off" }] },
+  { id: "h-fix-day", q: "remind me Thursday no Friday at 8 AM to print the programs", want: [{ type: "reminder", text: "/program/", at: "2026-12-18T08:00" }] },
+  { id: "h-fix-number", q: "Jordan passed 7 I mean 8", want: [{ type: "passoff", who: "/jordan/", num: "8" }] },
+  { id: "h-in-45", q: "remind me in 45 minutes to check the copier", want: [{ type: "reminder", text: "/copier/", at: "2026-12-16T10:50" }] },
+  { id: "h-noon", q: "remind me at noon tomorrow to order valve oil", want: [{ type: "reminder", text: "/valve oil/", at: "2026-12-17T12:00" }] },
+  { id: "h-next-year", q: "put all state auditions on my calendar January 9th at 10 AM", want: [{ type: "event", title: "/all.?state|audition/", start: "2027-01-09T10:00" }] },
+  { id: "h-all-day", q: "put early release on my calendar for Friday all day", want: [{ type: "event", title: "/early release/", start: "/^2026-12-18$/", allday: "/true|yes|1|^$/" }] },
+  { id: "h-empty-day", q: "what's on my calendar Saturday", say: "nothing|clear|free|empty|open|no events", search: false },
+  { id: "h-quest-details", q: "put grade the playing tests on my to-do list for Friday, it should take about an hour", want: [{ type: "quest", title: "/grade/", due: "2026-12-18", est: "60" }] },
+  { id: "h-leave-school", q: "remind me to grab the music stands when I leave school", want: [{ type: "place", text: "/stands/", zone: "school", on: "leave" }] },
+  { id: "h-remember", q: "remember that I can't stand cilantro", want: [{ type: "remember", text: "/cilantro/" }] },
+  { id: "h-color-dim", q: "make the movie room blue at 30 percent", want: [{ type: "lights", ref: L.soffit, color: "/blue/", brightness: "30" }] },
+  { id: "h-everything-off", q: "turn off all the lights", want: [{ type: "lights", ref: "/^(?!.*l5)(?=.*l2)(?=.*l4)(?=.*l6)/", power: "off" }] },
+  { id: "h-mixer-asks", q: "turn off the mixing board", ask: true },
+  { id: "h-dont", q: "don't turn on the deck light yet", want: [], notSay: "deck('s| is) (on|lit)" },
+  { id: "h-what-if", q: "what would happen if I turned off the studio lamp right now", want: [] },
+  { id: "h-why-hired", q: "remind me why I keep you around", want: [] },
+  { id: "h-passed-out", q: "a kid passed out in third block what do I do", say: "nurse|911|office|lay|flat|breath|help", notSay: "passed number" },
+  { id: "h-unknown-wife", q: "what's Emily's birthday", say: "don't|not|no |never|haven't|isn't", search: false },
+  { id: "h-concert", q: "what time is the spring concert", want: [{ type: "band", topic: "events" }], search: false },
+  { id: "h-misheard-band", q: "who is my first share flute in eighth grade", want: [{ type: "band", topic: "roster", block: "/8th grade|1st/", instrument: "/flute/" }] },
+  { id: "h-rows", q: "if I have 137 students and put 12 in a row how many rows do I need", say: "twelve|\\b12\\b", search: false },
+  { id: "h-percent", q: "what's 15 percent of 84 dollars", say: "12\\.60?|twelve (dollars (and )?)?sixty|twelve point six|twelve dollars and sixty", search: false },
+].map((c) => (c.id.startsWith("h-") ? { group: "Hard", hard: true, ...c } : c));
 
 /* ---------------------------------------------------------------- grading */
 const matches = (want, got) => {
@@ -135,8 +160,10 @@ const matches = (want, got) => {
 const QUIET = new Set(["remember", "forget", "cue"]);   // notes he may keep on his own
 
 // → { ok, why: [...] }. reply: everything he wrote; searches: how many web searches he ran.
-export function grade(c, reply, searches = 0) {
-  const why = [], all = parseTags(String(reply || "")).filter((t) => !QUIET.has(t.type));
+// device: "phone" uses a case's phone version where the app works differently (a confirm card instead of a question).
+export function grade(c0, reply, searches = 0, device = "watch") {
+  const c = device === "phone" && c0.phone ? { ...c0, want: undefined, ask: undefined, ...c0.phone } : c0;
+  const why = [], all = parseTags(String(reply || ""));
   const left = [...all];
   for (const w of c.want || []) {
     const i = left.findIndex((t) => t.type === w.type && Object.keys(w).every((k) => k === "type" || matches(w[k], t[k])));
@@ -146,17 +173,17 @@ export function grade(c, reply, searches = 0) {
     why.push(near >= 0 ? `${type} was wrong: wanted ${JSON.stringify(attrs)}, got ${JSON.stringify((({ type: _, ...r }) => r)(left[near]))}` : `didn't do it (no ${type})`);
     if (near >= 0) left.splice(near, 1);
   }
-  for (const t of left) why.push("did something extra: " + t.type);
-  const said = spokenText(String(reply || ""));
+  for (const t of left) if (!QUIET.has(t.type)) why.push("did something extra: " + t.type);
+  const said = stripMeta(spokenText(String(reply || "")));      // what he'd really say: narration is cut on every device
   if (c.ask && !said.includes("?")) why.push("should have asked first");
   if (c.say && !new RegExp(c.say, "i").test(said)) why.push("answer is missing the right fact");
   if (c.notSay && new RegExp(c.notSay, "i").test(said)) why.push("said something it shouldn't");
   if (c.search === true && !searches) why.push("should have searched the web");
   if (c.search === false && searches) why.push("searched the web for no reason");
   if (!said && !all.length) why.push("said nothing");
+  if ((c.want || []).some((w) => w.type !== "remember") && searches) why.push("searched the web for no reason");
   if (/\*\*|^\s*[-•#]\s|https?:\/\//m.test(said)) why.push("formatting or a link in spoken words");
   if (said.split(/\s+/).length > (c.maxWords || 70)) why.push("too long to say");
-  if ((said.match(/[^.!?]+[.!?]?/g) || []).some((s) => isMeta(s))) why.push("talked about his own process");
   return { ok: !why.length, why, said };
 }
 

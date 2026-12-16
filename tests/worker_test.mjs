@@ -1330,10 +1330,6 @@ env.HA_TOKEN = "tok";
   check(note("that was wrong just testing") === "just testing" && note("tars that was wrong it's third block not fourth") === "it's third block not fourth" && note("you got that wrong the answer is Lela") === "the answer is Lela" && note("flag that") === "", "2.32.1: flags heard the way speech arrives, without commas");
   check(["flag that email from the principal", "that was wrong for him to say", "wrong answer on the test"].every((t) => S.flagOf(t) === null), "2.32.1: still not flags");
   check([ "that was wrong of him", "what's wrong with the van", "is that wrong", "flag football practice Friday", "they got that wrong" ].every((t) => S.flagOf(t) === null), "2.32: ordinary sentences aren't flags");
-  const page = (await import("node:fs")).readFileSync(new URL("../index.html", import.meta.url), "utf8"), lib = (await import("node:fs")).readFileSync(new URL("../worker/lib/score.js", import.meta.url), "utf8");
-  const line = (t) => t.split("\n").find((l) => l.startsWith("const FLAG_RE"));
-  check(line(page) && line(page) === line(lib), "2.32: the phone's copy of the flag rule matches");
-
   // grading
   const g = (id, reply, n) => S.grade(S.CASES.find((c) => c.id === id), reply, n);
   check(g("timer", '<timer minutes="10"/>Ten minutes. Clock\'s running.').ok, "2.32: right action passes");
@@ -1389,8 +1385,6 @@ env.HA_TOKEN = "tok";
     ["Rio", "Rio, no instrument", "Rio"], ["Rio", "Rio passed 12 and Lila L-E-L-A passed 4", "Rio"], ["Jaden Cole", "Jaden J A Y D I N Cole passed 7", "Jaydin Cole"]];
   for (const [who, said, want] of sp) check(B.spelledWho(who, said) === want, `2.33: spelled: ${said} → ${B.spelledWho(who, said)}`);
   check(B.fixSpelled('<etq who="Lila" reason="no instrument"/> Done.', "Lila L E L A no instrument") === '<etq who="Lela" reason="no instrument"/> Done.' && B.fixSpelled('<tell who="Emily" text="x"/>', "E M M A") === '<tell who="Emily" text="x"/>', "2.33: only student tags are respelled");
-  const fs = await import("node:fs"), cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), "utf8"); const i = t.indexOf("function spelledWho("); return t.slice(i, t.indexOf("\n}\n", i)); };
-  check(cut("../index.html") === cut("../worker/lib/brain.js"), "2.33: the phone's copy of spelledWho matches");
   const late = W.dateKey("2026-12-16", 3, true), day = W.dateKey("2026-12-16", 3);
   check(/12-16 = Today.*means by "tomorrow"/.test(late) && /12-17 = Thursday/.test(late) && /12-17 = Tomorrow, Thursday/.test(day), "2.33: after midnight only the new day is 'tomorrow'");
   check(!/Tomorrow/.test(W.briefingCalendar([{ title: "x", start: "2026-12-17T09:00", end: "2026-12-17T10:00" }], "2026-12-16", null, true)), "2.33: nor does the calendar say Tomorrow");
@@ -1402,8 +1396,36 @@ env.HA_TOKEN = "tok";
   check(["who's next in third block", "who is in line for third block", "is anybody waiting in the pass-off line", "how many are in line", "who's up next"].every((t) => B.lineNotBand(P, t) === '<linewho block="3rd"/>'), "2.33.1: line questions go to the live line");
   check(["who's behind in third block", "how is third block doing on pass-offs", "are any pass-off videos waiting for review", "who passed the most"].every((t) => B.lineNotBand(P, t) === P), "2.33.1: progress questions still look up progress");
   check(B.lineNotBand('<band topic="passoffs" block="7th grade"/>', "who's next") === "<linewho/>" && B.lineNotBand('<band topic="roster" block="3rd"/>', "who's next") === '<band topic="roster" block="3rd"/>', "2.33.1: a grade isn't a line, and rosters are left alone");
-  const fs = await import("node:fs"), cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), "utf8"); const i = t.indexOf("function lineNotBand("); return t.slice(i, t.indexOf("\n}\n", i)); };
-  check(cut("../index.html") === cut("../worker/lib/brain.js"), "2.33.1: the phone's copy matches");
+}
+
+// --- 2.34: one brain for every device, harder questions, two models
+{
+  const fs = await import("node:fs"), page = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8"), B = await import("../worker/lib/brain.js"), S = await import("../worker/lib/score.js");
+  check(/import\("\.\/worker\/lib\/brain\.js\?v=/.test(page) && !/_RULE = `|const META_RE|const FLAG_RE|function nowNote|function spelledWho|function lineNotBand|function planParts|You are TARS, a former/.test(page), "2.34: the page loads the shared brain and keeps no copy of its rules");
+  check(!/^import /m.test(fs.readFileSync(new URL("../worker/lib/brain.js", import.meta.url), "utf8")), "2.34: the brain needs nothing else, so a browser can load it");
+  const all = { home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: ["Lela Brandt"], calendars: [{ key: "mine", label: "Mine" }, { key: "family", label: "Family" }] };
+  const w = B.systemPrompt({ ...all, device: "watch" }), p = B.systemPrompt({ ...all, device: "phone" });
+  check(/Galaxy Watch/.test(w) && !/Galaxy Watch:/.test(p) && /<set humor=60\/>/.test(p) && !/<set humor/.test(w), "2.34: the watch and phone prompts differ where the devices do");
+  check(/confirm card/.test(p) && !/confirm card/.test(w) && /only after he says yes/.test(w) && /calendar="family"/.test(p), "2.34: deletes: a card on the phone, a question on the watch; shared calendars");
+  check([B.BAND_RULE, B.HUB_RULE, B.TIMERS_RULE, B.CRAWL_RULE, B.TELL_RULE].every((r) => w.includes(r) && p.includes(r)) && /Lela Brandt/.test(p), "2.34: every rule is in both");
+  check(!/undefined|\$\{/.test(w + p) && /Don't save anything he didn't ask/.test(B.systemPrompt({ ...all, device: "phone", autoMemory: false })), "2.34: prompts are complete; auto-memory can be off");
+  check(B.hideTags('<lights ref="l1"/>Deck. <remember>x') === "Deck. " && B.rawTags(['<timer minutes="5"/>Five.']) === '<timer minutes="5"/>', "2.34: tags hidden and logged");
+
+  const g = (id, reply, n, dev) => S.grade(S.CASES.find((c) => c.id === id), reply, n, dev);
+  check(g("delete-asks", '<cancel ref="e3"/>Confirm it on screen.', 0, "phone").ok && !g("delete-asks", "Delete it?", 0, "phone").ok && g("delete-asks", "Delete the staff meeting?", 0, "watch").ok, "2.34: graded by what each device should do");
+  check(g("h-two-students", '<etq who="Rio" reason="no instrument"/><etq who="Casey" reason="not participating"/>').ok && !g("h-two-students", '<etq who="Rio" reason="no instrument"/>').ok, "2.34: both halves of a double request are needed");
+  check(g("h-everything-off", '<lights ref="l2 l3 l4 l6" power="off"/>Dark.').ok && !g("h-everything-off", '<lights ref="l2 l4 l5 l6" power="off"/>Dark.').ok, "2.34: all the lights never means the mixing board");
+  check(g("h-remember", "<remember>Mat can't stand cilantro</remember>Noted.").ok && !g("h-remember", "Noted.").ok && !g("h-what-if", '<lights ref="l6" power="off"/>Dark.').ok, "2.34: asked-for notes count, what-ifs do nothing");
+  check(!g("h-two-facts", "It's 48.").ok && g("h-two-facts", "Forty-eight, and the dentist is at four.").ok, "2.34: both facts are needed");
+
+  globalThis.askSent.length = 0; globalThis.askReplies = ['<timer minutes="10"/>Ten.', '<timer minutes="10"/>Ten.'];
+  r = await call("/score/run", { ids: ["timer"], model: "sonnet", device: "phone" });
+  check(globalThis.askSent[0].model === "claude-sonnet-5-5" && /TARS app on his phone/.test(globalThis.askSent[0].system[0].text) && r.j.usage.output > 0 && r.j.results[0].ms >= 0, "2.34: Sonnet and the phone on request, with time and tokens");
+  r = await call("/score/run", { ids: ["timer"], model: "nonsense" });
+  check(globalThis.askSent[1].model === "claude-haiku-5-5", "2.34: anything else is Haiku");
+  const month = "spend:" + new Date().toISOString().slice(0, 7), was = JSON.parse(store.get(month) || '{"usd":0}').usd;
+  r = await call("/score/save", { pass: 1, total: 1, model: "sonnet", device: "phone", usage: { input: 1e6, output: 1e5 } });
+  check(r.j.usd === 3 && Math.abs(JSON.parse(store.get(month)).usd - was - 3) < 1e-6 && r.j.runs[0].tier === "sonnet" && r.j.runs[0].device === "phone", "2.34: a Sonnet run is charged at Sonnet's price, once");
 }
 
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
