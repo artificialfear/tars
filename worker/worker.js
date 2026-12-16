@@ -67,7 +67,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.34.0";
+const VERSION = "2.34.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -259,6 +259,11 @@ export default {
           return json(await scoreRun(env, body));
         }
         case "/score/save": {
+          if (body.delete) {
+            const runs = (await kvGet(env, "score:runs", [])).filter((x) => x.at !== body.delete);
+            await kvPutRetry(env, "score:runs", JSON.stringify(runs));
+            return json({ ok: true, runs });
+          }
           const total = Number(body.total) || 0, pass = Number(body.pass) || 0;
           if (!total || pass > total) return json({ error: "Nothing to save." }, 400);
           const failed = (Array.isArray(body.failed) ? body.failed : []).slice(0, 80).map((x) => String(x).slice(0, 40));
@@ -1223,7 +1228,8 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       calendar: briefingCalendar(WORLD.events, today, {}, smallHours(now)), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones });
     const t0 = Date.now();
-    const r = await callClaude(env, { ...askPayload(env, system, tz), model: TIERS[tier], messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
+    const r = await callClaude(env, { ...askPayload(env, system, tz), model: TIERS[tier], ...(tier === "sonnet" ? { thinking: { type: "between_tools" } } : {}),   // Sonnet 5.5's way to turn thinking off
+      messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
