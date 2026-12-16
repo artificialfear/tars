@@ -67,7 +67,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.33.0";
+const VERSION = "2.33.1";
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
@@ -1239,7 +1239,7 @@ async function scoreRun(env, { from = 0, n = 6, ids } = {}) {
     if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     if (j.usage) { addUsage(u, j.usage); for (const k of Object.keys(usage)) usage[k] += u[k]; }   // addUsage keeps the largest; calls add up
-    const reply = brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q);
+    const reply = brain.lineNotBand(brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q), c.q);
     return { ...grade(c, reply, u.searches), reply };
   };
   const one = async (c) => {
@@ -1373,6 +1373,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
+  if (hub) reply = brain.lineNotBand(reply, userText);
   const lookupFrom = Date.now();
   if (sentencer && !sentencer.muted) sentencer.flush(true);   // the last sentence goes out right away
   const mailRefs = {};

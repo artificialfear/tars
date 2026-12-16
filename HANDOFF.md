@@ -2,7 +2,7 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/15/2026, evening): uplink 2.33.0 · phone 2.37.0 · watch build 40 (installed)
+## Latest session (12/15/2026, evening): uplink 2.33.1 · phone 2.37.1 · watch build 40 (installed)
 - Report card: phone Settings › REPORT CARD › RUN THE TEST after any prompt or model change; compare with the last run before calling it done.
   Flags: GET /flags. Turn each real mistake into a question with POST /score/cases (made-up names), then fix it.
 - Watch failures before they reach the uplink are in /logs, kind "watch".

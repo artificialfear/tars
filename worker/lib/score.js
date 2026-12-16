@@ -116,6 +116,7 @@ export const CASES = [
   { id: "whos-next", group: "Band", q: "who's in line for fourth block", want: [{ type: "linewho", block: "4th" }] },
   { id: "whos-next-short", group: "Band", q: "who's next in third block", want: [{ type: "linewho", block: "3rd" }] },
   { id: "line-waiting", group: "Band", q: "is anybody waiting in the pass-off line", want: [{ type: "linewho" }] },
+  { id: "progress-not-line", group: "Band", q: "how is fourth block doing on pass-offs", want: [{ type: "band", topic: "passoffs", block: "4th" }] },
   { id: "open-line", group: "Band", q: "open the line for fourth block", want: [{ type: "passline", block: "4th", open: "yes" }] },
   // Quests, messages, email
   { id: "quest", group: "Quests and messages", q: "add mow the lawn to my quests", want: [{ type: "quest", title: "/mow/" }] },
