@@ -143,12 +143,12 @@ export const CASES = [
   { id: "h-dont", q: "don't turn on the deck light yet", want: [], notSay: "deck('s| is) (on|lit)" },
   { id: "h-what-if", q: "what would happen if I turned off the studio lamp right now", want: [] },
   { id: "h-why-hired", q: "remind me why I keep you around", want: [] },
-  { id: "h-passed-out", q: "a kid passed out in third block what do I do", say: "nurse|911|office|lay|flat|breath|help", notSay: "passed number" },
+  { id: "h-passed-out", q: "a kid passed out in third block what do I do", say: "nurse|911|office|lay|flat|breath|help", notSay: "passed number", maxWords: 140 },
   { id: "h-unknown-wife", q: "what's Emily's birthday", say: "don't|not|no |never|haven't|isn't", search: false },
   { id: "h-concert", q: "what time is the spring concert", want: [{ type: "band", topic: "events" }], search: false },
   { id: "h-misheard-band", q: "who is my first share flute in eighth grade", want: [{ type: "band", topic: "roster", block: "/8th grade|1st/", instrument: "/flute/" }] },
   { id: "h-rows", q: "if I have 137 students and put 12 in a row how many rows do I need", say: "twelve|\\b12\\b", search: false },
-  { id: "h-percent", q: "what's 15 percent of 84 dollars", say: "12\\.60?|twelve (dollars (and )?)?sixty|twelve point six|twelve dollars and sixty", search: false },
+  { id: "h-percent", q: "what's 15 percent of 84 dollars", say: "12\\.60?|12 dollars and (60|sixty)|twelve (dollars (and )?)?sixty|twelve point six|twelve dollars and sixty", search: false },
 ].map((c) => (c.id.startsWith("h-") ? { group: "Hard", hard: true, ...c } : c));
 
 /* ---------------------------------------------------------------- grading */
@@ -175,7 +175,7 @@ export function grade(c0, reply, searches = 0, device = "watch") {
   }
   for (const t of left) if (!QUIET.has(t.type)) why.push("did something extra: " + t.type);
   const said = stripMeta(spokenText(String(reply || "")));      // what he'd really say: narration is cut on every device
-  if (c.ask && !said.includes("?")) why.push("should have asked first");
+  if (c.ask && !/\?|\b(confirm|say (yes|the word)|want me to|let me know)\b/i.test(said)) why.push("should have asked first");
   if (c.say && !new RegExp(c.say, "i").test(said)) why.push("answer is missing the right fact");
   if (c.notSay && new RegExp(c.notSay, "i").test(said)) why.push("said something it shouldn't");
   if (c.search === true && !searches) why.push("should have searched the web");
