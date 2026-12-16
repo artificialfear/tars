@@ -194,7 +194,7 @@ try:
         page.fill("#typeInput", "add dentist thursday at 3"); page.press("#typeInput", "Enter")
         page.wait_for_timeout(1200)
         sysp = chat_bodies[3]["system"][0]["text"]
-        check("Adding to Mat's calendar" in sysp and "adds it right away" in sysp and "don't confirm or repeat the details yourself" in sysp and "confirm on screen" not in sysp.split("Adding to Mat's calendar")[1].split("- ")[0], "prompt: calendar adds happen right away")
+        check("Adding to Mat's calendar" in sysp and "adds it right away" in sysp and "don't confirm or repeat the details yourself" in sysp and "confirm on screen" not in sysp.split("Adding to Mat's calendar")[1].split("Changing or deleting")[0], "prompt: calendar adds happen right away")
         cards = page.locator(".action-card")
         check(cards.count() == 1, "event tag shows a receipt")
         ctext = cards.nth(0).inner_text()

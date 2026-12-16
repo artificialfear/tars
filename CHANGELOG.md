@@ -1,5 +1,13 @@
 # Changelog
 
+## One brain, harder questions, Haiku against Sonnet (worker 2.34.0 / app 2.38.0, 2026-12-15)
+- worker/lib/brain.js is the only copy of his instructions, date rules and tag handling. The phone app loads that file from GitHub Pages
+  (import(), versioned address) instead of keeping its own; systemPrompt({device}) holds the few differences (settings, confirm cards).
+  The phone gains the date key and the Hub's student names (memory only); the watch gains the record cue, briefings on request, shared
+  calendars and the wall-switch rule.
+- Report card: 37 hard questions (two things at once, follow-ups, corrections, traps), and a choice of device and model. It now grades what
+  he'd really say (narration is cut on every device before he speaks). One KV write per run for the spend.
+
 ## Worker 2.33.1 / app 2.37.1 (2026-12-15)
 - "Who's next in third block" and "is anybody waiting" still looked up progress after 2.33.0's prompt change (3 of 3 tries each). Now done in
   code: lineNotBand() turns that lookup into the live line (brain.js, copy in index.html).

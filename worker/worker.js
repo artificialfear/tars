@@ -62,15 +62,20 @@ import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat,
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { LiveVoice } from "./lib/livevoice.js";
-import { CASES, WORLD, worldLights, grade, cleanCase, flagOf, lastExchange, rawTags } from "./lib/score.js";
+import { CASES, WORLD, worldLights, grade, cleanCase, lastExchange } from "./lib/score.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.33.1";
+const VERSION = "2.34.0";
+const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
+export { dateKey };
 const VOICE_STYLE = "steady-1";
 const DEFAULT_ORIGINS = ["https://artificialfear.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
 // Claude Haiku 5.5 list prices (USD per million tokens) and web search (per search).
+// The models the report card can compare (worker 2.34). Sonnet 5.5: $2 in, $10 out per million tokens (12/2026), 20 times Haiku.
+const TIERS = { haiku: "claude-haiku-5-5", sonnet: "claude-sonnet-5-5" };
+const SONNET_PRICE = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.10, search: 0.01 };
 const PRICE = { input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01, search: 0.01 };
 const SAVANNAH = { lat: 32.0809, lon: -81.0912 };
 // Between-block heads-ups are off for now (Mat, 12/15/2026). Wins over any saved settings.headsUp; set true to bring them back.
@@ -257,9 +262,13 @@ export default {
           const total = Number(body.total) || 0, pass = Number(body.pass) || 0;
           if (!total || pass > total) return json({ error: "Nothing to save." }, 400);
           const failed = (Array.isArray(body.failed) ? body.failed : []).slice(0, 80).map((x) => String(x).slice(0, 40));
-          const runs = [{ at: new Date().toISOString(), version: VERSION, model: model(env), pass, total, failed }, ...(await kvGet(env, "score:runs", []))].slice(0, 20);
+          const tier = TIERS[body.model] ? body.model : "haiku", P = tier === "sonnet" ? SONNET_PRICE : PRICE;
+          const u = Object.fromEntries(["input", "cacheWrite", "cacheRead", "output", "searches"].map((k) => [k, Math.max(0, Number(body.usage && body.usage[k]) || 0)]));
+          const usd = Math.round(usdOf(u, P) * 1e4) / 1e4;
+          if (usd) await recordSpend(env, u, P).catch(() => {});
+          const runs = [{ at: new Date().toISOString(), version: VERSION, model: TIERS[tier], tier, device: body.device === "phone" ? "phone" : "watch", pass, total, hardPass: Number(body.hardPass) || 0, hardTotal: Number(body.hardTotal) || 0, ms: Math.round(Number(body.ms) || 0), usd, failed }, ...(await kvGet(env, "score:runs", []))].slice(0, 20);
           await kvPutRetry(env, "score:runs", JSON.stringify(runs));
-          return json({ ok: true, runs });
+          return json({ ok: true, runs, usd });
         }
         case "/score/cases": {
           let mine = await kvGet(env, "score:cases", []);
@@ -781,9 +790,10 @@ function addUsage(u, x, isDelta) {
   if (s) u.searches = Math.max(u.searches, s);
 }
 
-async function recordSpend(env, u) {
+const usdOf = (u, P = PRICE) => (u.input * P.input + u.cacheWrite * P.cacheWrite + u.cacheRead * P.cacheRead + u.output * P.output) / 1e6 + u.searches * P.search;
+async function recordSpend(env, u, P = PRICE) {
   if (!env.KV) return;
-  const usd = (u.input * PRICE.input + u.cacheWrite * PRICE.cacheWrite + u.cacheRead * PRICE.cacheRead + u.output * PRICE.output) / 1e6 + u.searches * PRICE.search;
+  const usd = usdOf(u, P);
   const month = new Date().toISOString().slice(0, 7);
   const m = await kvGet(env, "spend:" + month, { usd: 0, calls: 0, searches: 0 });
   m.usd += usd; m.calls += 1; m.searches += u.searches;
@@ -1084,21 +1094,6 @@ function wmo(c) {
 // Briefing calendar text: events grouped under day headings with the weekday already worked out
 // ("Today, Monday, December 7"), times as "5:00 PM". The model kept putting events on the wrong
 // weekday when given bare ISO dates.
-const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MO = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-// late (midnight to 4 AM, worker 2.33): "tomorrow" in Mat's mouth is the day that just began, so the next day isn't
-// labelled Tomorrow. With both in the status, Haiku believed the label and set reminders a day late.
-function dayLabel(iso, today, late = false) {
-  const d = new Date(iso.slice(0, 10) + "T12:00:00Z");
-  const name = WD[d.getUTCDay()] + ", " + MO[d.getUTCMonth()] + " " + d.getUTCDate();
-  const diff = Math.round((d - new Date(today + "T12:00:00Z")) / 86400000);
-  return diff === 0 ? "Today, " + name : diff === 1 && !late ? "Tomorrow, " + name : name;
-}
-const smallHours = (wall) => Number(wall.slice(11, 13)) < 4;
-function clock12(t) {
-  const [h, m] = t.slice(11, 16).split(":").map(Number);
-  return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM");
-}
 // refs (optional): filled with "e1" → event for events that can be changed, and the lines show [e1] (2.22).
 export function briefingCalendar(events, today, refs = null, late = false) {
   if (!events.length) return "Nothing scheduled.";
@@ -1113,14 +1108,6 @@ export function briefingCalendar(events, today, refs = null, late = false) {
     byDay.get(day).push(`- ${ref ? "[" + ref + "] " : ""}${when}: ${e.title.trim()}${e.location ? " @ " + e.location : ""}${e.calendar ? " [" + e.calendar + "]" : ""}${refs && e.recurring ? " (repeats)" : ""}`);
   }
   return [...byDay].map(([day, items]) => dayLabel(day, today, late) + ":\n" + items.join("\n")).join("\n");
-}
-export function dateKey(today, n, late = false) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const d = new Date(new Date(today + "T12:00:00Z").getTime() + i * 86400000);
-    out.push(d.toISOString().slice(0, 10) + " = " + dayLabel(d.toISOString(), today, late) + (late && !i ? " (the day Mat means by \"tomorrow\" right now)" : ""));
-  }
-  return out.join("\n");
 }
 /* ------------------------------------------------------------------ /ask: TARS on the uplink */
 
@@ -1223,53 +1210,45 @@ async function flagLast(env, note, device) {
 
 // The report card: n questions (from the from-th) asked the way /ask asks them, but in a made-up world, and only graded.
 // No tag is ever carried out. A miss is asked once more: right the second time = "shaky".
-async function scoreRun(env, { from = 0, n = 6, ids } = {}) {
+async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: tier = "haiku" } = {}) {
+  device = device === "phone" ? "phone" : "watch"; tier = TIERS[tier] ? tier : "haiku";
   const tz = tzOf(env);
   const every = CASES.concat(await kvGet(env, "score:cases", []));
   const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
-  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, device: "watch" });
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, device });
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
     const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8, smallHours(now)), weather: WORLD.weather,
       calendar: briefingCalendar(WORLD.events, today, {}, smallHours(now)), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones });
-    const r = await callClaude(env, { ...askPayload(env, system, tz), messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
+    const t0 = Date.now();
+    const r = await callClaude(env, { ...askPayload(env, system, tz), model: TIERS[tier], messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     if (j.usage) { addUsage(u, j.usage); for (const k of Object.keys(usage)) usage[k] += u[k]; }   // addUsage keeps the largest; calls add up
     const reply = brain.lineNotBand(brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q), c.q);
-    return { ...grade(c, reply, u.searches), reply };
+    return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
   const one = async (c) => {
-    const base = { id: c.id, group: c.group, q: c.q };
+    const base = { id: c.id, group: c.group, q: c.q, ...(c.hard ? { hard: true } : {}) };
     try {
       const a = await once(c);
-      if (a.ok) return { ...base, result: "pass" };
+      if (a.ok) return { ...base, result: "pass", ms: a.ms };
       const b = await once(c);
-      return { ...base, result: b.ok ? "shaky" : "fail", why: a.why, reply: a.reply.slice(0, 400) };
+      return { ...base, result: b.ok ? "shaky" : "fail", why: a.why, reply: a.reply.slice(0, 400), ms: a.ms };
     } catch (e) { return { ...base, result: "error", why: [e.message] }; }
   };
   // The first one alone, so the rest find the prompt in Claude's cache.
   const results = list.length ? [await one(list[0]), ...(await Promise.all(list.slice(1).map(one)))] : [];
-  if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
-  return { ok: true, version: VERSION, total: every.length, results };
+  return { ok: true, version: VERSION, total: every.length, results, usage };      // the spend is recorded once, by /score/save (KV writes)
 }
 
 // What Claude is asked with: the same for a real question and the report card.
 function askPayload(env, system, tz) {
   return { model: model(env), max_tokens: 1024, thinking: { type: "disabled" }, output_config: { effort: "low" },
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], tools: askTools(tz) };
-}
-// The time in words for the status block, from local wall time ("2026-12-16T10:05").
-function timeWords(wall) {
-  const today = wall.slice(0, 10);
-  const nowText = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })
-    + ", " + clock12(wall);
-  const dayWords = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 86400000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [h, m] = wall.slice(11, 16).split(":").map(Number);
-  return { nowText, nowLine: brain.nowNote(h, m, dayWords(0), dayWords(1), dayWords(-1)) };
 }
 
 async function askTars(body, env, origin, log, emit, voice) {

@@ -334,7 +334,7 @@ try:
         check(gaps and min(gaps) >= 1.0, "saves spaced at least a second apart: %s" % [round(g, 2) for g in gaps])
 
         # 3e. Gmail: search, answer from results (actions blocked), open one
-        check("Mat's email (his personal Gmail, read-only)" in state["chat"][-1]["system"][0]["text"], "prompt has Gmail rules when Gmail is connected")
+        check("Mat's email (personal Gmail, read-only)" in state["chat"][-1]["system"][0]["text"], "prompt has Gmail rules when Gmail is connected")
         state["gmail"] = []; posts0 = len(state["posts"]); mem0 = len(state["memory"]); n_chat = len(state["chat"])
         state["replies"].append(['<mail q="from:amazon newer_than:7d"/>'])
         state["replies"].append(["Your Amazon package shipped. Arrives Friday. ", '<lights ids="l1" power="off"/><remember>Mat owes the prize department money.</remember>'])
@@ -393,7 +393,7 @@ try:
         check("<cu" not in logt and "UDP joke" in logt and not any("<cu" in x or "cue/>" in x for x in state["tts"] + [str(w) for w in state["ws_texts"]]), "cue tag never shown or spoken")
         page.wait_for_timeout(2800)
         check(not page.evaluate("document.body.classList.contains('joking')"), "cue light off after he's done")
-        check("Put <cue/> immediately before any line that is a joke" in state["chat"][-1]["system"][0]["text"], "prompt teaches the cue light")
+        check("put <cue/> immediately before any line that is a joke" in state["chat"][-1]["system"][0]["text"], "prompt teaches the cue light")
 
         # 4. settings panels
         page.click("#settingsBtn"); page.wait_for_timeout(800)
@@ -415,9 +415,9 @@ try:
         check(page.evaluate("voiceRoute.mode") == "media", "setting back on: media player route")
         # report card and flags (2.36)
         page.click("#scoreRun"); page.wait_for_selector("#scoreText:not([hidden])", timeout=5000)
-        check("7 of 8 right (last time 5 of 8" in page.inner_text("#scoreOut") and "question 7" in page.inner_text("#scoreText") and "question 1\"" not in page.inner_text("#scoreText"), "report card: score, last score, only the misses")
+        check("7 of 8 right" in page.inner_text("#scoreOut") and "question 7" in page.inner_text("#scoreText") and "question 1\"" not in page.inner_text("#scoreText"), "report card: score, last score, only the misses")
         saved = [b for (pth, b) in state["posts"] if pth == "/score/save"]
-        check(saved and saved[-1] == {"pass": 7, "total": 8, "failed": ["c7"]}, "report card: run saved once")
+        check(len(saved) == 1 and saved[-1]["pass"] == 7 and saved[-1]["failed"] == ["c7"] and saved[-1]["device"] == "watch" and saved[-1]["model"] == "haiku", "report card: run saved once")
         page.click("#flagShow"); page.wait_for_selector("#flagList li", timeout=3000)
         check("nine minute tea timer" in page.inner_text("#flagList") and "I said nine" in page.inner_text("#flagList"), "flagged answers listed with the note")
         page.locator("#scoreRun").scroll_into_view_if_needed(); page.screenshot(path="/tmp/card.png")
