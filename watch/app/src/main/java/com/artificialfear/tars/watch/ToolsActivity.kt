@@ -150,7 +150,9 @@ class ToolsActivity : Activity() {
         dots = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         col.addView(dots, lp(wrap = true).apply { topMargin = dp(10); bottomMargin = dp(2) })
         drawDots()
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // Build 37: CENTER, not CENTER_VERTICAL. The row is full width, so CENTER_VERTICAL left it hugging the left edge,
+        // which cut the − button off on the round screen (Mat's photos, builds 32 and 34).
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         top.addView(pill("−", SKY) { nudge(-1) }.also { it.setOnLongClickListener { nudge(-10); true }; it.setPadding(0, 0, 0, 0); it.textSize = 20f }, round())
         bpmText = label(bpm.toString(), 38f, CREAM, bold = true).apply { includeFontPadding = false }
         top.addView(bpmText, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))
