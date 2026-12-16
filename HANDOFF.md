@@ -2,6 +2,22 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
+## Latest session (12/15/2026): uplink 2.31.0 · phone 2.35.0 · watch build 38, all live
+- Hub voice: names go through as heard (spelled letters win); etiquette remove any time today; pass-offs <passoff who num
+  mode=pass|notyet|undo note/>, <linewho block/>, <linecall who block/> (Hub v128). Roster kept 12 h in KV "hub:roster" (schedule),
+  used for TARS's spelling + the watch's speech hints (GET /hub/roster).
+- Dropped watch connections: the watch sends rid; the uplink saves the answer only when the stream was cut; GET /ask/result?rid=.
+- KV writes ~2 per question (free plan 1,000/day): spend = one key with a running total (spendTotal), no claude:at, ctx:warm invalid
+  after the newest convo turn (no delete), /perf batched in memory.
+- Band tools (watch ToolsActivity.kt): metronome FLASHES on the beat (Choreographer frames, coral beat 1) + optional sample-exact
+  SOUND; tuner (YIN). Local.parse = instant/offline voice commands; offline timers; tile METRO/TUNER chips. <timer plan="A 15; B 20"/>.
+- Heads-ups (worker/lib/headsup.js): push 2 min before each class (agenda board times; IF Tue until 2027 then Thu; settings.headsUp).
+  Quiet on weekends / all-day no-school calendar days. MAP-testing days not known.
+- Decided: wrist buzz parked (every app haptic was uneven on the Watch 9; no click primitives); no wake word; pinch can't be used
+  by apps (Quick Launch suggested). Ask Mat before pushing live.
+- Watch install: adb from the Mac, fresh filename, `adb -s IP:PORT install -r --no-streaming`; phone Bluetooth off if the watch drops.
+- Next: check the first heads-ups and in-class voice pass-offs (12/16) against /convo; optional YouTube API setup.
+
 ## Architecture
 - `index.html`: a single file with no external dependencies.
   - Speech input: Chrome Web Speech API (push-to-talk button, or hold Space).
