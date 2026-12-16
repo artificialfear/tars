@@ -1,5 +1,13 @@
 # Changelog
 
+## Two-step jobs from an email (worker 2.36.0 / app 2.40.0, 2026-12-16)
+- "Find the audition email and put it on my calendar": he looks it up, writes the tags, and nothing runs. makePlan() in brain.js keeps only
+  events, reminders and quests, cleans them, and reads them back in its own words ("From Dana Reed's email: … Add it?"). The plan is kept
+  on his turn in the convo log (field plan; pendingAsk on the phone) and runs only on a clear yes within 5 minutes. No = dropped.
+- After every lookup he's reminded of Mat's own request (askedFor), so "and remind me…" after a band lookup isn't forgotten either.
+- Security: on the phone, <tell>, <etq>, <passoff> and the other Hub tags weren't blocked while answering from email. They are now.
+- Report card: eight two-step questions with made-up emails, one of which tries to give him orders (103 in all).
+
 ## Reflexes: Haiku's worst misses, done in code (worker 2.35.0 / app 2.39.0, 2026-12-15)
 - Mat: stay on Haiku (Sonnet is about 10 times the cost per question). reflex() in brain.js answers these before the model is asked:
   "yes" to a delete (watch), power to computer/audio gear (asks, then acts on a yes), "Casey too", several students or pass-off numbers in

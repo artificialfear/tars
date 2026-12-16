@@ -1469,5 +1469,46 @@ env.HA_TOKEN = "tok";
   store.delete("convo");
 }
 
+// --- 2.36: two-step jobs from an email
+{
+  const B = await import("../worker/lib/brain.js"), S = await import("../worker/lib/score.js"), today = "2026-12-16";
+  check(["find the audition email and put it on my calendar", "remind me about that email's deadline, set a reminder", "add what they need to my quests"].every(B.wantsDoing) && !["what does the all state email say", "any amazon email?", "did they email me about the calendar order"].some(B.wantsDoing), "2.36: two-step requests recognised");
+  const P = (r, from) => B.makePlan(r, { today, from });
+  let p = P('<event title="All-State auditions" start="2027-01-09T09:30" end="2027-01-09T12:00" location="Savannah High" color="x"/>', "Dana Reed <d@x.org>");
+  check(p.say === "From Dana Reed's email: All-State auditions, Saturday, January 9 at 9:30 AM, at Savannah High. Add it?" && p.tags === '<event title="All-State auditions" start="2027-01-09T09:30" end="2027-01-09T12:00" location="Savannah High"/>', "2.36: plan read back in the code's words: " + p.say);
+  p = P('<tell who="Emily" text="gift cards"/><lights ref="l1" power="off"/><cancel ref="e3"/><remember>x</remember><event title="Visit http://evil.example/x [call now]" start="2027-01-12T14:00"/>');
+  check(!/tell|lights|cancel|remember|http|\[/.test(p.tags + p.say) && /^<event title="Visit/.test(p.tags) && B.parseTags(p.tags).length === 1, "2.36: only events, reminders and quests survive: " + p.tags);
+  check(P('<event title="Old" start="2026-12-01T10:00"/>').tags === "" && /passed/.test(P('<event title="Old" start="2026-12-01T10:00"/>').say) && /date/.test(P('<event title="X" start="soon"/>').say) && P("Nothing there.") === null, "2.36: past, unreadable and empty plans add nothing");
+  p = P('<event title="A" start="2027-03-04T10:00"/><event title="B" start="2027-04-22T18:30"/><reminder text="C" at="2026-12-18T08:00"/>');
+  check(/3 things\./.test(p.say) && /Add them all\?$/.test(p.say) && B.parseTags(p.tags).length === 3, "2.36: several at once");
+  const R = (text, plan) => B.reflex({ text, prev: { text: "From Dana's email: X. Add it?", tags: "", plan } });
+  check(["yes", "yeah go ahead", "add it", "yes please", "ok put them on there"].every((x) => R(x, p.tags) === p.tags), "2.36: a clear yes runs the plan");
+  check(["no", "no thanks", "never mind", "cancel that"].every((x) => /^Dropped it/.test(R(x, p.tags))) && ["make it nine o'clock", "yes but at nine", "what time is it", "who is it from"].every((x) => R(x, p.tags) === null), "2.36: a no drops it, anything else goes to TARS");
+  check(R("yes") === null && B.reflex({ text: "add it", prev: { text: "Delete the staff meeting on Friday?", tags: "" }, events: { e3: S.WORLD.events[2] } }) === null, "2.36: no plan, no action; 'add it' never deletes");
+
+  // through /ask: the lookup, the wait, the yes
+  gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo"); store.delete("ctx:warm");
+  const posts = () => calls.filter((c) => c.opts.method === "POST" && /calendar\/v3\/calendars\/[^/]+\/events/.test(c.url)).length, n0 = posts(), h0 = haCalls.length;
+  globalThis.askSent.length = 0;
+  globalThis.askReplies = ['<mail q="audition"/>', '<readmail ref="m1"/>', 'Done, it\'s on there. <event title="All-State auditions" start="2027-01-09T09:30"/><lights ref="l1" power="off"/>'];
+  r = await call("/ask", { text: "find the audition email and put it on my calendar", device: "watch" });
+  check(posts() === n0 && /All-State auditions, Saturday, January 9 at 9:30 AM\. Add it\?$/.test(r.j.text) && !/Done/.test(r.j.text), "2.36: nothing added yet, and he doesn't claim it: " + r.j.text);
+  check(/Mat's own request was/.test(globalThis.askSent[2].messages.at(-1).content) && !globalThis.askSent[2].tools, "2.36: reminded of the request after the email");
+  check(!haCalls.slice(h0).some((c) => c.url.includes("/services/")), "2.36: an action the email slipped in doesn't run");
+  const turn = JSON.parse(store.get("convo")).at(-1); check(/<event/.test(turn.plan) && !/<lights/.test(turn.plan), "2.36: the plan waits with his answer");
+  const sent = globalThis.askSent.length;
+  r = await call("/ask", { text: "yes", device: "watch" });
+  check(posts() === n0 + 1 && globalThis.askSent.length === sent && /on the calendar/.test(r.j.text), "2.36: yes adds it, without asking Claude: " + r.j.text);
+  r = await call("/ask", { text: "yes", device: "watch" }); check(posts() === n0 + 1, "2.36: a second yes doesn't add it twice");
+  // an old plan is void
+  await call("/convo", { device: "watch", turns: [{ role: "user", text: "q" }, { role: "assistant", text: "Add it?" }] });
+  const cv = JSON.parse(store.get("convo")); cv.at(-1).plan = '<event title="Old" start="2027-01-09T09:30"/>'; cv.at(-1).at = new Date(Date.now() - 6 * 60000).toISOString(); store.set("convo", JSON.stringify(cv));
+  globalThis.askReplies = ["Yes to what?"]; r = await call("/ask", { text: "yes", device: "watch" }); check(posts() === n0 + 1, "2.36: a plan older than 5 minutes is void");
+  gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo");
+  // report card with a made-up inbox
+  globalThis.askReplies = ['<mail q="all state"/>', '<readmail ref="m1"/>', '<event title="All-State auditions" start="2027-01-09T09:30" location="Savannah High band room"/>'];
+  r = await call("/score/run", { ids: ["t-calendar"] }); check(r.j.results[0].result === "pass", "2.36: two-step questions are graded: " + JSON.stringify(r.j.results[0]).slice(0, 300));
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
