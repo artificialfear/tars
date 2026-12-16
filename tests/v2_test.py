@@ -428,6 +428,18 @@ try:
         page.evaluate("handleUtterance('that was wrong, I said nine')"); page.wait_for_timeout(900)
         fl = [b for (pth, b) in state["posts"] if pth == "/flag"]
         check(fl and fl[-1]["note"] == "I said nine" and len(state["chat"]) == n_chat, "'that was wrong' is flagged, not sent to Claude")
+        # reflexes on the phone (2.39): no trip to Claude
+        n_chat = len(state["chat"]); n_hub = len([1 for (pth, b) in state["posts"] if pth == "/hub/do"])
+        page.evaluate("hubNames = ['Rio Castell', 'Casey Dunmore']; feat.hub = true; cfg.voiceOn = false; handleUtterance('Rio no instrument and Casey not participating')"); page.wait_for_timeout(3500)
+        hub = [b for (pth, b) in state["posts"] if pth == "/hub/do"][n_hub:]
+        check([b["who"] for b in hub] == ["Rio", "Casey"] and hub[1]["reason"] == "not participating" and len(state["chat"]) == n_chat, "phone: two students at once, both marked, Claude not asked")
+        n_home = len([1 for (pth, b) in state["posts"] if pth == "/home" and b])
+        page.evaluate("""freshContext = async () => {}; feat.home = true; homeCache.lights.push({ id: 'switch.mixer', name: 'Mixing Board Outlet', area: 'Studio', on: true }); homeRefs.l99 = 'switch.mixer'; handleUtterance('turn off the mixing board')"""); page.wait_for_timeout(1500)
+        posts = [b for (pth, b) in state["posts"] if pth == "/home" and b][n_home:]
+        check(not posts and "Turn it off?" in page.evaluate("lastAnswer().text") and len(state["chat"]) == n_chat, "phone: gear asks first, nothing switched")
+        page.evaluate("handleUtterance('yes')"); page.wait_for_timeout(2500)
+        posts = [b for (pth, b) in state["posts"] if pth == "/home" and b][n_home:]
+        check(len(posts) == 1 and posts[0]["ids"] == ["switch.mixer"] and posts[0]["on"] is False and len(state["chat"]) == n_chat, "phone: gear off after a yes: " + str(posts))
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:

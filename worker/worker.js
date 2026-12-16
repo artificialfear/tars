@@ -67,7 +67,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.34.1";
+const VERSION = "2.35.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1224,17 +1224,23 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
+    const before = c.before || [], last = before[before.length - 1], lights = worldLights(), refs = {};
+    const cal = briefingCalendar(WORLD.events, today, refs, smallHours(now)), prev = last && { text: last.text, tags: last.tags || "" };
     const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8, smallHours(now)), weather: WORLD.weather,
-      calendar: briefingCalendar(WORLD.events, today, {}, smallHours(now)), memory: WORLD.memory, lightsText: worldLights().text, timers: WORLD.timers,
+      calendar: cal, memory: WORLD.memory, lightsText: lights.text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones });
     const t0 = Date.now();
+    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, device });
+    if (quick) return { ...grade(c, quick, 0, device), reply: quick, ms: Date.now() - t0 };
     const r = await callClaude(env, { ...askPayload(env, system, tz), model: TIERS[tier], ...(tier === "sonnet" ? { thinking: { type: "between_tools" } } : {}),   // Sonnet 5.5's way to turn thinking off
       messages: [...(c.before || []).map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }] });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude " + r.status + ": " + JSON.stringify(j).slice(0, 160));
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     if (j.usage) { addUsage(u, j.usage); for (const k of Object.keys(usage)) usage[k] += u[k]; }   // addUsage keeps the largest; calls add up
-    const reply = brain.lineNotBand(brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q), c.q);
+    const raw = brain.lineNotBand(brain.fixSpelled((j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim(), c.q), c.q);
+    const g = brain.guardGear(brain.fixDelete(raw, device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
+    const reply = g.reply + (g.ask ? " " + g.ask : "");
     return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
   const one = async (c) => {
@@ -1356,7 +1362,11 @@ async function askTars(body, env, origin, log, emit, voice) {
   // ("Your first chair flute in 7th grade,") so his voice starts sooner (worker 2.25).
   const out = (t) => { mark("sentence"); emit({ type: "sentence", text: t }); if (voice) voice.say(t); };
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
-  let reply = await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
+  // His last answer, if it's under 5 minutes old: what "yes", "Casey too" and "close it" are about.
+  const lastTurn = recent[recent.length - 1], prev = lastTurn && lastTurn.role === "assistant" && Date.now() - Date.parse(lastTurn.at) < 5 * 60000 ? lastTurn : null;
+  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], device: "watch" });
+  if (quick && sentencer) sentencer.push(quick);
+  let reply = quick || await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
   if (hub) reply = brain.lineNotBand(reply, userText);
   const lookupFrom = Date.now();
@@ -1445,6 +1455,10 @@ async function askTars(body, env, origin, log, emit, voice) {
   const questTitles = brain.parseTags(reply).filter((x) => x.type === "quest" && x.finish === undefined).map((x) => String(x.title || "").toLowerCase().trim());
   const questTagFor = (title) => { const t = String(title).replace(/^Reminder:\s*/i, "").toLowerCase().trim(); return questTitles.some((q) => q && (q === t || q.includes(t) || t.includes(q))); };
   const actions = [], extra = [];
+  const delYes = brain.deleteConfirmed(userText, prev && prev.text);
+  reply = brain.fixDelete(reply, delYes);
+  const gear = brain.guardGear(reply, { home: homeOn ? home : null, refs: lights.refs, text: userText, prevText: prev && prev.text });
+  if (gear.ask) { reply = gear.reply; extra.push(gear.ask); log("ask", "held back: power to gear without a yes"); }
   const act = (type, ok, detail, more) => actions.push({ type, ok, detail, ...(more || {}) });
   for (const t of brain.parseTags(reply)) {
     if (["mail", "readmail", "set", "band", "quests", "youtube", "hub"].includes(t.type)) continue;
@@ -1623,6 +1637,8 @@ async function askTars(body, env, origin, log, emit, voice) {
     }
   }
   if (actions.length) timing.actions = Date.now() - actionsFrom;
+  // He can't say an event is gone unless it is (worker 2.35).
+  if (delYes && !actions.some((a) => a.type === "cancel") && brain.claimsDeleted(brain.spokenText(reply))) { extra.push("Correction: nothing was deleted from the calendar. Tell me which event."); log("ask", "said deleted, deleted nothing"); }
   const text = [brain.stripMeta(brain.spokenText(reply)), ...extra].filter(Boolean).join(" ");
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;

@@ -1429,5 +1429,45 @@ env.HA_TOKEN = "tok";
   check(r.j.usd === 3 && Math.abs(JSON.parse(store.get(month)).usd - was - 3) < 1e-6 && r.j.runs[0].tier === "sonnet" && r.j.runs[0].device === "phone", "2.34: a Sonnet run is charged at Sonnet's price, once");
 }
 
+// --- 2.35: reflexes
+{
+  const B = await import("../worker/lib/brain.js"), S = await import("../worker/lib/score.js"), W = S.WORLD, refs = S.worldLights().refs;
+  const ev = { e1: W.events[0], e2: W.events[1], e3: W.events[2] }, R = (text, said, tags, o) => B.reflex({ text, prev: said ? { text: said, tags } : null, events: ev, home: W.home, refs, roster: W.roster, ...o });
+  const Q = "Delete the staff meeting on Friday?";
+  check(["yes", "yeah do it", "Yep, go ahead.", "ok yes", "sure delete it"].every((t) => R(t, Q) === '<cancel ref="e3"/>'), "2.35: a clear yes deletes the event he named");
+  check(["no", "yes but not that one", "wait", "yes and add lunch", "what time is it", "don't"].every((t) => R(t, Q) === null), "2.35: anything else doesn't");
+  check(R("yes", "Delete something?") === null && R("yes", "Send Emily: leaving now?") === null && R("yes", "The staff meeting is Friday.") === null && R("yes", Q, "", { device: "phone" }) === null, "2.35: only a delete question about one event, only on the watch");
+  const two = { ...ev, e4: { title: "Staff meeting", start: "2026-12-21T15:15" } };
+  check(R("yes", Q, "", { events: two }) === '<cancel ref="e3"/>' && R("yes", "Delete the staff meeting?", "", { events: two }) === null, "2.35: two of the same name need the day");
+  const q = R("turn off the mixing board"); check(/Turn it off\?$/.test(q) && !/</.test(q), "2.35: gear: asks first");
+  check(R("yes", q) === `<lights ref="l5" power="off"/>Mixing board's off.` && R("no", q) === null, "2.35: gear: off after a yes");
+  check(["don't turn off the mixing board", "what happens if I turn off the mixing board", "turn off the studio lamp", "turn on the mixing board", "is the mixing board off"].every((t) => R(t) === null), "2.35: gear: only a plain order");
+  const g = B.guardGear('Done.<lights ref="l5" power="off"/>', { home: W.home, refs, text: "kill the studio audio", prevText: "" });
+  check(!/<lights/.test(g.reply) && /still on/.test(g.ask) && B.guardGear('<lights ref="l6" power="off"/>', { home: W.home, refs, text: "", prevText: "" }).ask === "", "2.35: gear: held back if the model goes ahead anyway; lamps aren't");
+  check(!B.isRiskyOutlet({ id: "switch.lamp_plug", name: "Lamp Plug" }) && B.isRiskyOutlet({ id: "switch.pc", name: "PC Outlet" }), "2.35: a lamp plug isn't an amp");
+  const E = '<etq who="Rio" reason="no instrument" block="1st"/>';
+  check(R("Casey too", "Marked.", E) === '<etq who="Casey" reason="no instrument"/>' && R("same for Jordan", "Marked.", E) === '<etq who="Jordan" reason="no instrument"/>' && R("and Casy as well", "Marked.", E) === '<etq who="Casy" reason="no instrument"/>', "2.35: 'too' repeats the mark for another student");
+  check(["me too", "music too", "that too", "Emily too", "Casey"].every((t) => R(t, "Marked.", E) === null) && R("Casey too", "Lit.", '<lights ref="l1"/>') === null && R("Casey too", "Undone.", '<passoff who="Rio" num="7" mode="undo"/>') === null, "2.35: 'too' needs a student and a mark");
+  check(B.manyStudents("Rio no instrument and Casey not participating", W.roster) === '<etq who="Rio" reason="no instrument"/><etq who="Casey" reason="not participating"/>' && B.manyStudents("Rio, Casey and Theo forgot their music", W.roster).match(/<etq/g).length === 3, "2.35: several students at once");
+  check(B.manyStudents("Lela passed 12 and 13", W.roster) === '<passoff who="Lela" num="12"/><passoff who="Lela" num="13"/>' && B.manyStudents("Lela passed seven and Theo passed 4", W.roster) === '<passoff who="Lela" num="7"/><passoff who="Theo" num="4"/>', "2.35: several numbers at once");
+  check(["Rio no instrument", "Jordan passed 7 I mean 8", "Rio no instrument and turn off the lights", "peanut butter and jelly", "Bob passed 3 and 4", "Lela passed 12 and remind me to call home"].every((t) => B.manyStudents(t, W.roster) === null), "2.35: anything unclear goes to TARS");
+  check(R("okay now close it", "Open.", '<passline block="4th" open="yes"/>') === '<passline block="4th" open="no"/>' && R("close it", "Hi.", "") === null, "2.35: close the line just opened");
+  check(B.fixDelete('<change ref="e3"/> Hmm. <cancel ref="e3"/>', true) === '<cancel ref="e3"/> Hmm. ' && B.fixDelete('<change ref="e3"/>', false) === '<change ref="e3"/>' && B.fixDelete('<change ref="e3" start="2026-12-18T16:00"/>', true).includes("change"), "2.35: an empty change after a yes is the delete");
+  check(B.claimsDeleted("Staff meeting's gone.") && !B.claimsDeleted("I couldn't find it, so nothing's gone."), "2.35: claims noticed");
+
+  // through /ask
+  store.delete("convo"); store.delete("ctx:warm");
+  await call("/convo", { device: "watch", turns: [{ role: "user", text: "delete the dentist" }, { role: "assistant", text: "Delete the dentist?" }] });
+  const n0 = globalThis.askSent.length, del = calls.filter((c) => c.opts.method === "DELETE").length;
+  r = await call("/ask", { text: "yes", device: "watch" });
+  check(globalThis.askSent.length === n0 && calls.filter((c) => c.opts.method === "DELETE").length === del + 1 && /^Deleted Dentist/.test(r.j.text), "2.35: the watch's yes really deletes, without asking Claude");
+  store.delete("convo");
+  await call("/convo", { device: "watch", turns: [{ role: "user", text: "delete the rehearsal" }, { role: "assistant", text: "Delete the rehearsal thing?" }] });
+  globalThis.askReplies = ["Rehearsal's gone."];
+  r = await call("/ask", { text: "yes", device: "watch" });
+  check(/Correction: nothing was deleted/.test(r.j.text), "2.35: he can't say it's gone when it isn't");
+  store.delete("convo");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

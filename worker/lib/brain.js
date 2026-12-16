@@ -385,3 +385,141 @@ export function rawTags(replies) {
   for (const r of replies) for (const m of String(r || "").matchAll(/<(?!\/|cue\b|remember\b|forget\b)[a-z]+\b[^>]*\/?>/gi)) out.push(m[0]);
   return out.join(" ").slice(0, 400);
 }
+
+/* ---------------------------------------------------------------- reflexes */
+// Things the code can answer exactly, before the model is asked (worker 2.35, Mat 12/15/2026: stay on Haiku, fix its worst
+// misses in code). "Yes" to a delete, power to computer or audio gear, "Casey too", several students in one breath, and
+// "close it". Anything that isn't clearly one of these returns null and goes to TARS as usual.
+
+// Gear that shouldn't lose power by surprise.
+export const isRiskyOutlet = (l) => isOutlet(l) && /\b(pc|daw|mix\w*|computers?|servers?|sub ?woofers?|speakers?|amps?|amplifiers?)\b/i.test(l.name);
+const gearName = (l) => l.name.toLowerCase().replace(/\b(outlet|plug|switch|smart)\b/g, " ").replace(/\s+/g, " ").trim();
+const plain = (s) => String(s || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
+const has = (text, words) => (" " + plain(text) + " ").includes(" " + plain(words) + " ");
+
+// A clear yes to his last question, and nothing else.
+const YES_RE = /^(?:(?:ok|okay|um|uh|tars)\s+)*(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|affirmative|correct|confirmed?|do it|go ahead|go for it|please do|delete it|remove it|turn it off|shut it off|cut it)\b/;
+export function saidYes(text) {
+  const t = plain(text);
+  return YES_RE.test(t) && t.split(" ").length <= 8 && !/\b(no|not|don't|dont|wait|but|instead|except|actually|never mind|nevermind|after|when|if|and)\b/.test(t);
+}
+const askedDelete = (said) => /\b(delete|remove|cancel|scrap|drop|take\b.{1,60}\boff)\b[^?]*\?/i.test(String(said || ""));
+export const deleteConfirmed = (text, prevText) => saidYes(text) && askedDelete(prevText);
+
+// The one event his question named, or null when it could be more than one.
+function namedEvent(said, events) {
+  const bare = (e) => String(e.title || "").replace(/^Reminder:\s*/i, "");
+  let hit = Object.entries(events || {}).filter(([, e]) => plain(bare(e)).length > 2 && has(said, bare(e)));
+  if (hit.length > 1) {
+    const longest = Math.max(...hit.map(([, e]) => bare(e).length)); hit = hit.filter(([, e]) => bare(e).length === longest);
+  }
+  if (hit.length > 1) hit = hit.filter(([, e]) => has(said, WD[new Date(e.start.slice(0, 10) + "T12:00:00Z").getUTCDay()]));
+  return hit.length === 1 ? hit[0][0] : null;
+}
+
+// Is turning this gear off what he asked about last time, and did Mat say yes?
+export function gearConfirmed(light, text, prevText) {
+  return /\?/.test(String(prevText || "")) && has(prevText, gearName(light)) && saidYes(text);
+}
+export const gearQuestion = (l) => `The ${gearName(l)} is gear I don't cut without a yes. Turn it off?`;
+
+const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const THINGS = "(?:instrument|music|materials|pencil|book|binder|reeds?|sticks|mouthpiece)";
+const REASON_RE = new RegExp(`^(?:(.+?) )?(?:(?:has|had|got|with|is|was|are|were) )?(no ${THINGS}|missing (?:his |her |their |the )?${THINGS}|without (?:an? |his |her |their )?${THINGS}|not participating|(?:forgot|left) (?:his |her |their )?${THINGS}(?: at (?:school|home))?|play(?:ed|ing) out of turn)$`, "i");
+const PASS_RE = /^(?:(.+?) )?passed (?:off )?(?:numbers? )?(\d{1,3}|[a-z]+)$/i;
+
+// Is this someone on the roster, give or take one misheard letter? (The Hub still does the real matching.)
+function onRoster(name, roster) {
+  const n = plain(name); if (!n || !/^[a-z' ]+$/.test(n) || n.split(" ").length > 3) return false;
+  const near = (a, b) => {
+    if (a === b) return true;
+    if (a.length < 4 || Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false;
+    let i = 0, j = 0, miss = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++miss > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+    return miss + (a.length - i) + (b.length - j) <= 1;
+  };
+  return (roster || []).some((r) => { const full = plain(r), p = full.split(" "); return near(n, full) || near(n, p[0]) || (p.length > 1 && near(n, p[p.length - 1])); });
+}
+const tagOf = (type, a) => "<" + type + Object.entries(a).map(([k, v]) => ` ${k}="${String(v).replace(/"/g, "")}"`).join("") + "/>";
+
+// "Rio no instrument and Casey not participating", "Rio and Casey passed 12", "Lela passed 12 and 13" → one tag each.
+export function manyStudents(text, roster) {
+  if (!(roster || []).length) return null;
+  const clean = String(text || "").replace(/[.!?]+$/, "").replace(/^\s*(?:(?:hey |ok |okay )?tars[, ]+)?(?:(?:please |now )?(?:mark|put down) )?/i, "");
+  const atoms = clean.split(/\s*(?:[,;]|\band\b)\s*/i).map((s) => s.trim()).filter(Boolean);
+  if (atoms.length < 2 || atoms.length > 8) return null;
+  const tags = []; let waiting = [], last = null;
+  const num = (w) => (/^\d{1,3}$/.test(w) ? w : NUM[w.toLowerCase()] ? String(NUM[w.toLowerCase()]) : null);
+  for (const atom of atoms) {
+    const n = num(atom), r = REASON_RE.exec(atom), p = PASS_RE.exec(atom);
+    if (n) { if (!last || last.type !== "passoff" || waiting.length) return null; for (const who of last.names) tags.push(tagOf("passoff", { who, num: n })); continue; }
+    if (r || (p && num(p[2]))) {
+      const who = (r || p)[1], names = who ? [...waiting, who] : waiting.length ? waiting : last ? last.names : [];
+      if (!names.length || (who && !onRoster(who, roster))) return null;
+      const type = r ? "etq" : "passoff";
+      for (const x of names) tags.push(tagOf(type, r ? { who: x, reason: r[2] } : { who: x, num: num(p[2]) }));
+      last = { type, names }; waiting = []; continue;
+    }
+    if (!onRoster(atom, roster)) return null;
+    waiting.push(atom);
+  }
+  return waiting.length || tags.length < 2 ? null : tags.join("");
+}
+
+// text: what Mat just said. prev: his last answer { text, tags } from the last few minutes. events: { e1: event }.
+// home / refs: the lights and their short ids. → what TARS "wrote" (tags and words), or null.
+export function reflex({ text, prev, events, home, refs, roster, device = "watch" }) {
+  const t = plain(text), said = (prev && prev.text) || "", tags = (prev && prev.tags) || "";
+  if (!t) return null;
+  // Yes to "Delete the staff meeting on Friday?" (the phone has a confirm card instead).
+  if (device === "watch" && deleteConfirmed(text, said)) {
+    const ref = namedEvent(said, events);
+    if (ref) return `<cancel ref="${ref}"/>`;
+  }
+  // Power to computer and audio gear: ask first, then do it.
+  const gear = ((home && home.lights) || []).filter(isRiskyOutlet), refOf = (l) => Object.keys(refs || {}).find((k) => refs[k] === l.id);
+  for (const l of gear) {
+    if (!refOf(l)) continue;
+    if (gearConfirmed(l, text, said)) { const n = gearName(l); return `<lights ref="${refOf(l)}" power="off"/>${n.charAt(0).toUpperCase() + n.slice(1)}'s off.`; }
+    const order = /^(?:(?:please|tars|hey|ok|okay|now|can you|could you|go ahead and) )*(?:turn|switch|shut|power|cut|kill)\b/.test(t) && /\b(off|down|cut|kill)\b/.test(t);
+    if (order && has(text, gearName(l)) && !/\b(and|then|don't|dont|not|if)\b/.test(t)) return gearQuestion(l);
+  }
+  // "Casey too": what was just marked, for someone else.
+  const too = /^(?:(?:and|also|mark|same for|same with|same goes for) )*(.+?)(?: (?:too|also|as well|same thing))?$/.exec(t);
+  if (too && /\b(too|also|as well|same)\b/.test(t) && onRoster(too[1], roster)) {
+    const marks = parseTags(tags).filter((x) => (x.type === "etq" || x.type === "passoff") && !/undo|remove|clear/.test(x.mode || ""));
+    const m = marks[marks.length - 1];
+    if (m) {
+      const who = too[1].replace(/\b[a-z]/g, (c) => c.toUpperCase()), { type, who: _, block: __, ...rest } = m;
+      return tagOf(type, { who, ...rest });
+    }
+  }
+  // "Okay now close it", right after opening a pass-off line.
+  if (/^(?:(?:ok|okay|now|and|tars) )*(?:close|shut) (?:it|that|the line|that line)(?: (?:now|down|up))?$/.test(t)) {
+    const open = parseTags(tags).find((x) => x.type === "passline" && /yes|true|open/i.test(x.open || ""));
+    if (open && open.block) return tagOf("passline", { block: open.block, open: "no" });
+  }
+  return manyStudents(text, roster);
+}
+
+// After the model has answered: the same two promises, in case it got there another way.
+// confirmed: Mat just said yes to a delete. An empty <change ref="e3"/> then means the delete it failed to write.
+export function fixDelete(reply, confirmed) {
+  if (!confirmed) return reply;
+  const seen = new Set();
+  return String(reply || "").replace(/<(change|cancel)\s+ref\s*=\s*"(\w+)"\s*\/?>/gi, (_, kind, ref) => (seen.has(ref) ? "" : (seen.add(ref), `<cancel ref="${ref}"/>`)));
+}
+export const claimsDeleted = (text) => /\b(gone|deleted|removed|cancell?ed|cleared|scrubbed|erased|off (?:the|your) (?:calendar|books|schedule))\b/i.test(String(text || "")) && !/\b(not|n't|nothing|couldn't|can't)\b/i.test(String(text || ""));
+// A tag that cuts power to risky gear without a yes is taken out; ask is the question to say instead.
+export function guardGear(reply, { home, refs, text, prevText }) {
+  let ask = "";
+  const out = String(reply || "").replace(/<lights\b[^>]*>/gi, (tag) => {
+    const a = parseAttrs(tag), ids = String(a.ref || "").split(/[\s,]+/).filter(Boolean);
+    if (ids.length !== 1 || !/^(off|false|0)$/i.test(a.power || "")) return tag;      // groups already leave outlets alone
+    const l = ((home && home.lights) || []).find((x) => x.id === (refs || {})[ids[0].toLowerCase()]);
+    if (!l || !isRiskyOutlet(l) || gearConfirmed(l, text, prevText)) return tag;
+    ask = "It's still on. " + gearQuestion(l);
+    return "";
+  });
+  return { reply: out, ask };
+}
