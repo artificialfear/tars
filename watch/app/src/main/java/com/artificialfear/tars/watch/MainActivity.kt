@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
     )
     private var greetPlayer: ExoPlayer? = null
     private var greetDone: (() -> Unit)? = null
+    private val GREET_LEAD_MS = 400L          // how long before the greeting ends the mic starts opening
     private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     // Kept as a fallback; the uplink's shared log (phone + watch) is what TARS normally remembers.
@@ -756,8 +757,37 @@ class MainActivity : ComponentActivity() {
         })
         if (f.exists()) p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))) else p.setMediaSource(ttsSource(g))
         p.prepare(); p.play()
+        // Build 41: the mic is connected while he talks, and opens as the greeting ends rather than after the file does
+        // (the recording has a little silence at the end, and the speech service takes a moment to open).
+        warmRecognizer()
+        lifecycleScope.launch {
+            while (greetPlayer === p) {
+                val left = p.duration - p.currentPosition
+                if (p.isPlaying && p.duration > 0 && left <= GREET_LEAD_MS) { val then2 = greetDone; greetDone = null; then2?.invoke(); break }
+                delay(40)
+            }
+        }
         lifecycleScope.launch { delay(8000); if (greetPlayer === p) finishGreeting() }      // never hold the mic up for long
         saveGreetings()
+    }
+
+    /** Connects to the speech service ahead of time (no listening yet), so the first listen opens sooner. */
+    private fun warmRecognizer() {
+        if (recognizer != null || !SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also {
+            it.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onResults(results: Bundle?) {}
+                override fun onError(error: Int) {}
+            })
+        }
     }
 
     private fun finishGreeting() {

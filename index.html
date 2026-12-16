@@ -760,7 +760,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.40.0";
+const VERSION = "2.40.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2356,6 +2356,7 @@ const localDay = () => { const d = new Date(), two = (n) => String(n).padStart(2
 async function runMail(req, depth) {
   setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : "MAIL";
   let data;
+  if (req.nudge) { mailBusy = false; return ask(null, { mailData: B.NUDGE, depth, nudged: req.nudge }); }      // he offered instead of planning (2.40.1)
   if (req.hub) {
     try {
       logSys("Checking the Raven Band Hub");
@@ -2498,6 +2499,7 @@ async function ask(userText, opts = {}) {
   }, 1800) : null;
 
   const applyTags = () => {
+    if (/<(event|reminder|change)\b/i.test(pending)) pending = B.fixYears(pending, localDay());
     if (/<(lights|scene|undo|timer|routine|event|reminder|change|cancel|quest)\b/i.test(pending)) perf.kind("action");
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
@@ -2573,6 +2575,11 @@ async function ask(userText, opts = {}) {
       if (!final) return;
       holding = false;
       if (!/<(mail|readmail)\b/i.test(full)) {
+        if (B.needsNudge(full, mailAsk)) {
+          if (!opts.nudged && (opts.depth || 0) < 4) { mailReq = { nudge: B.hideTags(full).trim() || "…" }; pending = ""; return; }
+          if (opts.nudged) full = opts.nudged;       // nothing to plan after all: what he said the first time
+          pending = full;
+        }
         plan = B.makePlan(full, { today: localDay(), from: mailFrom });
         if (plan) pending = plan.say;
         else if (!B.hideTags(full).trim()) pending = "I found the email but couldn't work out what to add. Nothing was added.";
@@ -2675,7 +2682,7 @@ async function ask(userText, opts = {}) {
     if (!mailReq) shared.record(opts.mailData ? "" : userText, shown, full);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
-    if (mailReq && (mailReq.band ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 3) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
+    if (mailReq && (mailReq.band ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
     if (!cfg.voiceOn || (!spokeAny && !take)) perf.send(false);
     if (mailReq && mailReq.crawl) logSys((opts.depth || 0) >= 3 ? "Stopped after three lookups in a row." : "The Crawl isn't linked on this uplink yet (Settings › The Crawl).");
     else if (mailReq) logSys(mailReq.band ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");
