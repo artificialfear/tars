@@ -1,5 +1,9 @@
 # Changelog
 
+## Watch: tempo row centered (2026-12-15, build 37)
+- The − / tempo / + row had gravity CENTER_VERTICAL in a full-width row, so it sat against the left edge and the round screen cut the −
+  button off (Mat's photos of builds 32 and 34). Now CENTER.
+
 ## Watch: metronome flashes instead of buzzing (2026-12-15, build 35)
 - Mat: "hold off on the buzzing, have it flash to the tempo". The screen lights on each beat (coral on beat 1, sky blue otherwise) and
   fades over 140 ms, drawn on Choreographer frames from one start time (no drift). Style button: 🔇 FLASH or 🔊 + SOUND (the sample-exact
