@@ -1327,6 +1327,8 @@ env.HA_TOKEN = "tok";
   const S = await import("../worker/lib/score.js");
   const note = (t) => { const f = S.flagOf(t); return f && f.note; };
   check(note("TARS, that was wrong") === "" && note("no, that was wrong, I said 92 BPM") === "I said 92 BPM" && note("tires you got that wrong.") === "", "2.32: flags heard, with a note");
+  check(note("that was wrong just testing") === "just testing" && note("tars that was wrong it's third block not fourth") === "it's third block not fourth" && note("you got that wrong the answer is Lela") === "the answer is Lela" && note("flag that") === "", "2.32.1: flags heard the way speech arrives, without commas");
+  check(["flag that email from the principal", "that was wrong for him to say", "wrong answer on the test"].every((t) => S.flagOf(t) === null), "2.32.1: still not flags");
   check([ "that was wrong of him", "what's wrong with the van", "is that wrong", "flag football practice Friday", "they got that wrong" ].every((t) => S.flagOf(t) === null), "2.32: ordinary sentences aren't flags");
   const page = (await import("node:fs")).readFileSync(new URL("../index.html", import.meta.url), "utf8"), lib = (await import("node:fs")).readFileSync(new URL("../worker/lib/score.js", import.meta.url), "utf8");
   const line = (t) => t.split("\n").find((l) => l.startsWith("const FLAG_RE"));

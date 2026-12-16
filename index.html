@@ -759,7 +759,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.36.0";
+const VERSION = "2.36.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2749,7 +2749,7 @@ function fixName(t) {
 }
 // "TARS, that was wrong" (2.36): the last answer goes on his record for Claude to fix. Copies of flagOf() and
 // rawTags() in worker/lib/score.js: keep them in step.
-const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer|flag (?:that|this|it)(?: one| answer| for claude)?)(?:[, ]+(?:tars|tires|taurus))?(?:\s*(?:$|[.!]\s*$)|\s*[,.;:!-]+\s*(.+)$|\s+(because .+|i (?:said|meant|asked|wanted) .+|it (?:should|was supposed) .+)$)/i;
+const FLAG_RE = /^(?:(?:hey|ok|okay|no|nope|well)[, ]+)*(?:(?:tars|tires|taurus|stars|cars|tar|charles)[,. ]+)?(?:no[, ]+)?(?:(?:(?:that|this)(?: answer| one)?(?: was|'s| is)(?: just| totally| completely| all)? (?:wrong|incorrect|not right|not correct|a wrong answer|the wrong answer)|you (?:got|had) (?:that|it)(?: one| all)? wrong|you were wrong(?: about that)?|wrong answer)(?:[, ]+(?:tars|tires|taurus))?(?:[\s,.;:!-]*$|\s*[,.;:!-]+\s*(.+)$|\s+(?!(?:of|for|to|with|on|in|at|by)\b)(.+)$)|flag (?:that|this|it)(?: one| answer| for claude)?[\s.!]*$)/i;
 function flagOf(text) {
   const m = FLAG_RE.exec(String(text || "").trim());
   return m ? { note: String(m[1] || m[2] || "").trim().slice(0, 300) } : null;

@@ -1,5 +1,8 @@
 # Changelog
 
+## Worker 2.32.1 / app 2.36.1 (2026-12-15)
+- "That was wrong just testing" (Mat, 8:10 PM) wasn't flagged: the rule wanted a comma before the note, and speech has none. Now it doesn't.
+
 ## Report card, "that was wrong", and weak signal (worker 2.32.0 / app 2.36.0 / next watch build, 2026-12-15)
 - "TARS, that was wrong" (with or without what Mat meant) on the watch or phone keeps the last exchange in KV "flags": what he heard, said
   and did (raw tags), the turns before, and Mat's note. flagOf() in lib/score.js, copied in index.html. Nothing older than 10 minutes.
