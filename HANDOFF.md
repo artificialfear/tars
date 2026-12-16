@@ -2,7 +2,7 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/15/2026, evening): uplink 2.35.0 · phone 2.39.0 · watch build 40 (installed)
+## Latest session (12/15/2026, evening): uplink 2.36.0 · phone 2.40.0 · watch build 40 (installed)
 - Report card: phone Settings › REPORT CARD › RUN THE TEST after any prompt or model change; compare with the last run before calling it done.
   Flags: GET /flags. Turn each real mistake into a question with POST /score/cases (made-up names), then fix it.
 - Mat chose to stay on Haiku (12/15): Sonnet scored 86–88 of 88 against 75–80, at about 10 times the cost per question. Fix misses in reflex().
