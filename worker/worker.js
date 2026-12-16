@@ -67,7 +67,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.36.0";
+const VERSION = "2.36.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1247,7 +1247,15 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
     // A question about email gets a made-up inbox, then goes through the same plan step as the real thing (worker 2.36).
     if (c.inbox) {
       let from = "", looked = false;
-      for (let k = 0; k < 3; k++) {
+      let nudged = false;
+      for (let k = 0; k < 4; k++) {
+        if (looked && !nudged && brain.needsNudge(raw, c.q)) {
+          nudged = true;
+          const was = raw;
+          messages.push({ role: "assistant", content: raw || "…" }, { role: "user", content: brain.NUDGE });
+          raw = await write(true);
+          if (brain.needsNudge(raw, c.q)) { raw = was; break; }
+        }
         const m = brain.parseTags(raw).find((x) => x.type === "mail" || x.type === "readmail"); if (!m) break;
         const open = m.type === "readmail" ? c.inbox[Number(String(m.ref).slice(1)) - 1] : null;
         from = open ? open.from : c.inbox.length === 1 ? c.inbox[0].from : "";
@@ -1258,7 +1266,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       const said = plan ? plan.tags + " " + plan.say : looked ? brain.spokenText(raw) : raw;      // without a plan nothing runs
       return { ...grade(c, said, u.searches, device), reply: said + (plan ? "" : looked ? "" : " (didn't look in the email)"), ms: Date.now() - t0 };
     }
-    const g = brain.guardGear(brain.fixDelete(raw, device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
+    const g = brain.guardGear(brain.fixDelete(brain.fixYears(raw, today), device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
     const reply = g.reply + (g.ask ? " " + g.ask : "");
     return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
@@ -1402,7 +1410,15 @@ async function askTars(body, env, origin, log, emit, voice) {
     timing.follow = (timing.follow || 0) + Date.now() - f0;      // Claude's second pass, after the data came back
     return r;
   };
-  for (let depth = 0; depth < 3; depth++) {
+  let nudged = false;
+  for (let depth = 0; depth < 4; depth++) {
+    if (fromMail && !nudged && brain.needsNudge(reply, userText)) {      // he offered instead of planning (worker 2.36.1)
+      nudged = true;
+      const before = reply;
+      messages.push({ role: "assistant", content: reply || "…" }, { role: "user", content: brain.NUDGE });
+      reply = await run(null, { noSearch: true });
+      if (brain.needsNudge(reply, userText)) { reply = before; break; }
+    }
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub");
     if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
@@ -1470,7 +1486,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   if (usage.input || usage.output) await recordSpend(env, usage).catch(() => {});
 
   // Carry out the tags.
-  reply = brain.fixSpelled(reply, userText);
+  reply = brain.fixYears(brain.fixSpelled(reply, userText), today);
   const actionsFrom = Date.now();
   // A reminder goes on The Crawl by itself; if he also wrote a quest tag for the same thing, only that one is added.
   const questTitles = brain.parseTags(reply).filter((x) => x.type === "quest" && x.finish === undefined).map((x) => String(x.title || "").toLowerCase().trim());

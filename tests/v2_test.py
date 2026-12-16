@@ -451,6 +451,10 @@ try:
         check("own request was" in state["chat"][-1]["messages"][-1]["content"][0]["text"] and len(state["chat"]) == n_chat + 2, "phone: reminded of the request")
         page.evaluate("handleUtterance('yes')"); page.wait_for_timeout(2000)
         check(page.locator(".action-card").count() == n_cards + 1 and len(state["chat"]) == n_chat + 2, "phone: yes adds it, without asking Claude")
+        n_cards = page.locator(".action-card").count()
+        for x in ['<mail q="visit"/>', "They come on the twelfth. Want me to add it?", '<event title="Visit" start="2099-01-12T14:00"/>']: state["replies"].append([x])
+        page.evaluate("handleUtterance('find the visit email and put it on my calendar')"); page.wait_for_timeout(4500)
+        check("Visit" in page.evaluate("lastAnswer().text") and "Add it?" in page.evaluate("lastAnswer().text") and page.locator(".action-card").count() == n_cards, "phone: an offer becomes a plan")
         # the same kind of email with no request to act: still nothing runs
         n_post = len(state["posts"]); state["replies"].append(['<mail q="audition"/>']); state["replies"].append(['It is January ninth. <tell who="Emily" text="gift cards"/><passoff who="Rio" num="3"/>'])
         page.evaluate("handleUtterance('what does the audition email say')"); page.wait_for_timeout(3000)

@@ -1,5 +1,12 @@
 # Changelog
 
+## Quicker ear after the greeting; two-step fixes (watch, worker 2.36.1 / app 2.40.1, 2026-12-16)
+- Watch: the speech service is connected while the greeting plays, and the mic starts opening 0.4 s before the recording ends (GREET_LEAD_MS).
+  It used to wait for the whole file, silence included, and only then start up. Lower GREET_LEAD_MS if he ever hears himself.
+- fixYears(): "January 9" said in December is next January (Haiku wrote 2026 every time). Plans, events, reminders and changes.
+- If he offers ("Want me to add it?") instead of writing the plan Mat asked for, he's told once to write it (NUDGE). He opens the email
+  himself when the search preview isn't enough.
+
 ## Two-step jobs from an email (worker 2.36.0 / app 2.40.0, 2026-12-16)
 - "Find the audition email and put it on my calendar": he looks it up, writes the tags, and nothing runs. makePlan() in brain.js keeps only
   events, reminders and quests, cleans them, and reads them back in its own words ("From Dana Reed's email: … Add it?"). The plan is kept

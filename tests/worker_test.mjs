@@ -1510,5 +1510,21 @@ env.HA_TOKEN = "tok";
   r = await call("/score/run", { ids: ["t-calendar"] }); check(r.j.results[0].result === "pass", "2.36: two-step questions are graded: " + JSON.stringify(r.j.results[0]).slice(0, 300));
 }
 
+// --- 2.36.1: next January, and a plan instead of an offer
+{
+  const B = await import("../worker/lib/brain.js"), Y = (d, t = "2026-12-16") => /start="([^"]*)"/.exec(B.fixYears(`<event title="x" start="${d}"/>`, t))[1];
+  check(Y("2026-01-09T09:30") === "2027-01-09T09:30" && Y("2026-05-06") === "2027-05-06" && Y("2026-11-30T10:00") === "2026-11-30T10:00" && Y("2027-01-09T09:30") === "2027-01-09T09:30" && Y("2025-01-09") === "2025-01-09", "2.36.1: a date over half a year gone is next year's");
+  check(/January 9 at 9:30 AM\. Add it/.test(B.makePlan('<event title="A" start="2026-01-09T09:30"/>', { today: "2026-12-16" }).say), "2.36.1: in plans too");
+  check(B.needsNudge("Want me to add it?", "find the email and put it on my calendar") && !B.needsNudge('<readmail ref="m1"/>', "find the email and put it on my calendar") && !B.needsNudge("It says Friday.", "what does the email say"), "2.36.1: offers are noticed");
+  gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo"); store.delete("ctx:warm"); globalThis.askSent.length = 0;
+  globalThis.askReplies = ['<mail q="visit"/>', "They're coming January 12 at two. Want me to add it?", '<event title="Visit" start="2099-01-12T14:00"/>'];
+  r = await call("/ask", { text: "find the visit email and put it on my calendar", device: "watch" });
+  check(/Visit, .*Add it\?$/.test(r.j.text) && /already asked/.test(globalThis.askSent[2].messages.at(-1).content), "2.36.1: an offer becomes a plan: " + r.j.text);
+  store.delete("convo"); globalThis.askReplies = ['<mail q="donation"/>', "No pickup date in it. When suits you?", "NO DATE"];
+  r = await call("/ask", { text: "find the donation email and put the pickup on my calendar", device: "watch" });
+  check(r.j.text === "No pickup date in it. When suits you?", "2.36.1: with no date, his question stands");
+  gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
