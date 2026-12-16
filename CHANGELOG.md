@@ -1,5 +1,13 @@
 # Changelog
 
+## Reflexes: Haiku's worst misses, done in code (worker 2.35.0 / app 2.39.0, 2026-12-15)
+- Mat: stay on Haiku (Sonnet is about 10 times the cost per question). reflex() in brain.js answers these before the model is asked:
+  "yes" to a delete (watch), power to computer/audio gear (asks, then acts on a yes), "Casey too", several students or pass-off numbers in
+  one breath, "close it" after opening a line. Anything not clearly one of these goes to TARS as usual.
+- Backstops after the model: fixDelete (an empty <change/> after a yes is the delete), guardGear (no power cut without a yes), and
+  "Correction: nothing was deleted" if he claims it anyway. "Lamp Plug" no longer counts as an amp on the phone.
+- Seven more hard questions (95 in all).
+
 ## One brain, harder questions, Haiku against Sonnet (worker 2.34.0 / app 2.38.0, 2026-12-15)
 - worker/lib/brain.js is the only copy of his instructions, date rules and tag handling. The phone app loads that file from GitHub Pages
   (import(), versioned address) instead of keeping its own; systemPrompt({device}) holds the few differences (settings, confirm cards).
