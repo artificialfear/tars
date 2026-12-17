@@ -98,6 +98,14 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
             if path == "/context":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True, "hub": True}))
+            if path == "/vinyl":
+                if body: state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "say": "Hereditary, logged. First spin on record."}))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "CRATE", "canSpin": True, "crate": [{"artist": "Colin Stetson", "title": "Hereditary"}]}))
+            if path == "/vinyl/code": return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "set": True}))
+            if path == "/cook":
+                state["posts"].append((path, body))
+                out = {"ok": True, "say": "Step 1. Simmer 25 minutes. Want a timer for 25 minutes?", "plan": '<timer minutes="25" label="simmer"/>25 minutes.'} if body.get("go") else {"ok": True, "say": "Soup. 2 steps. You'll need carrots."}
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
             if path == "/house":
                 if body: state["posts"].append((path, body))
                 again = body.get("again") == "yes"
@@ -503,6 +511,22 @@ try:
         check([b for (pth, b) in state["posts"] if pth == "/house"][-1] == {"type": "shop", "add": "milk"} and "Added milk." in page.text_content("#log"), "phone: shopping list")
         state["replies"].append(["<house/>"]); state["replies"].append(["The air filter is overdue."]); page.evaluate("handleUtterance('what is due around the house')"); page.wait_for_timeout(2500)
         check("HOUSE DATA" in state["chat"][-1]["messages"][-1]["content"][0]["text"] and "The air filter is overdue." in page.text_content("#log"), "phone: what the house needs")
+        # the Vinyl Vault and cooking (2.43)
+        page.evaluate("feat.timers = true; ctxCache.vinyl = true; homeCache.scenes = [{ id: 'scene.lnv', name: 'Late Night Vinyl' }]; homeRefs.s1 = 'scene.lnv'; window.scenesRun = []; runRoutine = async (sc) => { scenesRun.push(sc.name); }; 0")
+        n_chat = len(state["chat"]); state["replies"].append(['<vinyl pick="spooky"/>']); state["replies"].append(["Colin Stetson, Hereditary. Sleep well."])
+        page.evaluate("handleUtterance('pick me something spooky')"); page.wait_for_timeout(3000)
+        check("Pick ONE record" in state["chat"][-1]["messages"][-1]["content"][0]["text"] and "Set Late Night Vinyl and log the spin?" in page.evaluate("lastAnswer().text"), "phone: a record is picked and the lights are offered")
+        page.evaluate("handleUtterance('yes')"); page.wait_for_timeout(2500)
+        vp = [b for (pth, b) in state["posts"] if pth == "/vinyl"]
+        check(len(state["chat"]) == n_chat + 2 and vp == [{"record": "Colin Stetson Hereditary"}] and "Hereditary, logged." in page.text_content("#log"), "phone: yes logs the spin: %r" % vp)
+        state["replies"].append(['Soup. Working it out. <cook dish="soup"/>']); page.evaluate("handleUtterance('walk me through soup')"); page.wait_for_timeout(2500)
+        check("You'll need carrots." in page.text_content("#log") and "- Cooking:" in state["chat"][-1]["system"][0]["text"], "phone: a recipe starts")
+        n_chat = len(state["chat"]); page.evaluate("handleUtterance('next')"); page.wait_for_timeout(2000)
+        check(len(state["chat"]) == n_chat and "Want a timer for 25 minutes?" in page.evaluate("lastAnswer().text"), "phone: next reads the step without Claude")
+        page.evaluate("handleUtterance('yes')"); page.wait_for_timeout(1500)
+        check("25 minutes." in page.text_content("#log") and len(state["chat"]) == n_chat, "phone: yes starts the timer")
+        page.evaluate("document.getElementById('vinylCode').value = 'family1'; document.getElementById('vinylLink').click()"); page.wait_for_timeout(600)
+        check(page.evaluate("document.getElementById('vinylCode').value") == "" and "can log spins" in page.text_content("#vinylOut"), "phone: the passcode is saved and cleared")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:

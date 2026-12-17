@@ -1,5 +1,15 @@
 # Changelog
 
+## The Vinyl Vault and cooking (worker 2.39.0 / app 2.43.0, 2026-12-16)
+- Vinyl (lib/vinyl.js, tags <vinyl>, <spin>): "do I own Rumours?", "does Chris have Alien?", "which record has Blue in Green on it?", "pick me
+  something spooky", "what's my collection worth?". Read straight from the Vault's sheet (settings.vinyl.sheet). After a pick he offers Late
+  Night Vinyl and the spin, and a yes does both. "I'm playing Kind of Blue" logs a spin through the Vault's own app, which needs the family
+  passcode: phone app Settings > VINYL VAULT (KV "vinyl:code", checked before it's kept, never sent back).
+- Cooking (lib/cook.js, tags <cook>, <step>, KV "cook"): "walk me through turkey chili for four", or a recipe link (schema.org data only). One step
+  at a time; next / back / repeat / ingredients / step four / done are answered in code (cookMove). Steps with a wait offer a timer. Safe
+  inside temperatures are added in code (safeTemps) whoever wrote the recipe. The open recipe is in the status, so he can answer about it.
+- Emails can't use any of it. 18 new report-card questions.
+
 ## The Home Hub: Wolfie, the house, the shopping list (worker 2.38.0 / app 2.42.0, 2026-12-16)
 - "I gave Wolfie his heartworm pill", "changed the air filter on Saturday", "what's due around the house?", "add dog food to the list".
   Tags <chore>, <house/>, <shop>; route /house. The Hub's side is TarsBridge.gs in the home-hub repo, on its own private deployment

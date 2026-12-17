@@ -8,7 +8,7 @@ export const DEFAULT_PERSONA = { humor: 75, honesty: 90, discretion: 60 };
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 export const isOutlet = (l) => l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name));
 
-export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], notes = false, patterns = false, running = false, house = null, device = "watch", calendars = [], autoMemory = true }) {
+export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], notes = false, patterns = false, running = false, house = null, vinyl = false, cook = false, device = "watch", calendars = [], autoMemory = true }) {
   const phone = device !== "watch";   // the phone app or a browser: it has a screen with cards, and settings he can change
   return `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
@@ -45,6 +45,8 @@ ${patterns ? PATTERNS_RULE : ""}
 ${running ? RUNNING_RULE : ""}
 ${home ? MOVIE_RULE : ""}
 ${house ? houseRule(house) : ""}
+${vinyl ? VINYL_RULE : ""}
+${cook ? COOK_RULE : ""}
 - Mood: when the status has a MOOD section, it sets your tone for this reply (the settings still apply). Follow it silently; never mention it.
 ${hub ? HUB_RULE + (roster.length ? "\n- Student names in the Hub (spell names in tags this way when what he said is close to one): " + roster.join(", ") + "." : "") : ""}
 - Briefings: if he asks for a briefing, a rundown or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
@@ -67,6 +69,11 @@ export const HUB_RULE = `- Raven Band Hub (Mat's band command center), five thin
 export const NOTES_RULE = `- Rehearsal notes: when Mat tells you how the band is playing something ("trumpets are rushing at measure 24", "low brass needs to watch the key change in Star Taker", "clarinets are flat at letter B"), save it: <note piece="Star Taker" text="Low brass: watch the key change"/> and confirm in a few dry words. text: short, in his words, with the section and the measure. piece: the title he names, or the one you were just talking about; spell it like the titles in REHEARSAL NOTES; leave it out if he doesn't say one (don't ask). Add block="4th" only when he names the class. It's never a reminder, a quest or a calendar event. A student's pass-off that didn't pass ("Rio, not yet on 7, rushing") is not one of these. The open notes are listed in REHEARSAL NOTES with ids: answer "what did I say about Star Taker" or "what does fourth block need to work on" from them. When he says one is fixed ("that's fixed", "trumpets have measure 24 now", "clear the Star Taker notes"), output <note done="n3"/> for each one it covers and confirm.`;
 export const PATTERNS_RULE = `- Patterns: for "anything I should know?", "notice anything?", "any patterns", "what am I missing", "who keeps forgetting their instrument", or which class has gone quiet, reply with only <patterns/> and nothing else. You get what the records show across the last few weeks. Answer with the two or three that matter most, worst first, in at most three sentences, then offer one useful next step you can really do (a reminder, a quest, or opening the line). You can't email home yourself: offer to remind him to. Only bring patterns up when he asks. What's waiting for him right now is still the Hub list.`;
 export const RUNNING_RULE = `- Running jokes: the RUNNING JOKES section keeps score between you and Mat. Use the score when it comes up (how often you've been wrong, who's to blame). If it offers a callback, you may work it in once as one short dry aside after answering, when the moment is light; leave it out when he's asking for something to be done, when it's serious, or when it would be forced. When something funny or memorable happens between you two, or Mat tells a story on himself (a mishap, a bet, blaming you), keep it for later with <bit text="Mat burned the chili and blamed the stove"/> alongside your reply, without mentioning it. Rarely: most conversations have none. Never about students, health, money, bad news or other people's private matters.`;
+export const VINYL_RULE = `- The Vinyl Vault (Mat's records, his family's records, and his brother Chris's movies):
+  "Do I own Rumours", "does Chris have Alien on Blu-ray", "which record has Blue in Green on it": reply with only <vinyl find="rumours"/> (the title, artist or song he named). "Pick me a record", "something spooky for tonight": only <vinyl pick="spooky"/> (pick="any" with no mood named). How many, what it's worth, most played, newest: only <vinyl stats="yes"/>. Never answer these from your own knowledge.
+  "I'm playing Kind of Blue", "log a spin of Master of Puppets": <spin record="Kind of Blue"/>; "take that back" right after: <spin undo="yes"/>. The uplink reads back what happened, so add nothing. Planning to play or buy one isn't a spin.`;
+export const COOK_RULE = `- Cooking: when Mat wants to make something with you ("walk me through turkey chili", "let's cook chicken parm for four", or he gives a recipe link), say one short line ("Turkey chili. Working it out.") and output <cook dish="turkey chili" servings="4"/> (servings only if he says; put his wishes in dish: "turkey chili, no beans"), or <cook url="https://…"/> for a link. The uplink works out the recipe and reads the start; never recite a recipe yourself and never search the web for one. "What can I make with chicken and rice" is only a question: name two or three dishes and ask which. He has to pick before you start.
+  While the status has a COOKING section, that recipe is open. To move: <step go="next"/> (or back, repeat, ingredients, done, or a step number) and say nothing else; the uplink reads the step. Answer everything else about it yourself from that section in a sentence or two: amounts, swaps, what comes later, how to tell it's done. Something he's missing can go on the shopping list if he asks. Inside temperatures don't bend: chicken and turkey 165, ground meat 160, whole cuts and fish 145.`;
 export const MOVIE_RULE = `- Movie night: when Mat says it's movie night or that they're watching a film now, and names it ("movie night, we're watching Alien"), you're the host. Introduce it in two or three spoken sentences as TARS: roughly when it's from, what they're in for, and one deadpan observation of your own. No spoilers, no quotes from the film, and only facts you're sure of; if you don't know the film, say so dryly and introduce it by title alone. End with <movie title="Alien"/>: the lights go down by themselves once you finish talking, so never add a scene or lights tag, and don't search the web. If he doesn't say which film, your whole reply is a short question to him ("What's playing?"). A film for another day ("we might watch Alien on Friday") isn't starting now: just answer, no introduction and no tag. "It's showtime" on its own is just the scene.`;
 // The Home Hub's data with his question after it: asked about one thing, he'd list everything else too (12/16).
 export const houseData = (text, asked) => "[The Home Hub, read just now.]\n" + text + "\n\n[End of the Home Hub's data. Mat asked: " + JSON.stringify(String(asked || "").slice(0, 300)) + ". Answer only that. If he asked about one thing, give that one thing in one sentence and mention nothing else, overdue or not. If he asked what's due or what needs doing, give the overdue ones, then anything due this week, in at most two sentences.]";
@@ -90,7 +97,7 @@ export function nowNote(h, m, today, tomorrow, yesterday) {
   return t;
 }
 
-export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calendar, memory, lightsText, timers, routines, location, phones, notes, mood, running, cue }) {
+export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calendar, memory, lightsText, timers, routines, location, phones, notes, mood, running, cue, cooking }) {
   const p = { ...DEFAULT_PERSONA, ...(persona || {}) };
   const parts = [`[STATUS ${nowText}]`, ...(nowLine ? ["NOW\n" + nowLine] : []), `SETTINGS: humor ${p.humor}%, honesty ${p.honesty}%, discretion ${p.discretion}%.`];
   if (dateKey) parts.push("DATE KEY\n" + dateKey);
@@ -104,6 +111,7 @@ export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calen
   if (phones && phones.length) parts.push("PHONES (you can send a note)\n" + phones.map((p) => p.name).join(", "));
   if (notes) parts.push("REHEARSAL NOTES\n" + notes);
   if (running) parts.push("RUNNING JOKES\n" + running);
+  if (cooking) parts.push("COOKING\n" + cooking);
   if (mood) parts.push("MOOD\n" + mood);
   if (cue) parts.push(cue);
   parts.push("[END STATUS]");
@@ -145,7 +153,7 @@ export function parseAttrs(str) {
 // Every action tag in a reply, in order.
 export function parseTags(text) {
   const tags = [];
-  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop)\b([^>]*?)\/?>/gi;
+  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step)\b([^>]*?)\/?>/gi;
   let m;
   while ((m = re.exec(text))) {
     if (m[1]) tags.push({ type: m[1].toLowerCase(), text: m[2].trim() });
@@ -204,7 +212,7 @@ export function stripMeta(text) {
 // The reply with every tag out (and any tag still being written), for the screen while he writes.
 export function hideTags(text) {
   return text.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 export function spokenText(text) {
@@ -307,8 +315,8 @@ export class Sentencer {
   push(piece) {
     this.raw += piece;
     if (this.muted) return;
-    if (/^\s*<(mail|readmail|band|quests|youtube|hub|patterns|house)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
-    if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai|b|ba|ban|q|qu|que|ques|quest|y|yo|you|yout|youtu|youtub|h|hu|ho|hou|hous|p|pa|pat|patt|patte|patter|pattern)$/i.test(this.raw)) { this.buf += piece; return; }
+    if (/^\s*<(mail|readmail|band|quests|youtube|hub|patterns|house|vinyl)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
+    if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai|b|ba|ban|q|qu|que|ques|quest|y|yo|you|yout|youtu|youtub|h|hu|ho|hou|hous|v|vi|vin|viny|p|pa|pat|patt|patte|patter|pattern)$/i.test(this.raw)) { this.buf += piece; return; }
     this.buf += piece;
     this.flush(false);
   }
@@ -417,7 +425,7 @@ export function rawTags(replies) {
 // Gear that shouldn't lose power by surprise.
 export const isRiskyOutlet = (l) => isOutlet(l) && /\b(pc|daw|mix\w*|computers?|servers?|sub ?woofers?|speakers?|amps?|amplifiers?)\b/i.test(l.name);
 const gearName = (l) => l.name.toLowerCase().replace(/\b(outlet|plug|switch|smart)\b/g, " ").replace(/\s+/g, " ").trim();
-const plain = (s) => String(s || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
+export const plain = (s) => String(s || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
 const has = (text, words) => (" " + plain(text) + " ").includes(" " + plain(words) + " ");
 
 // A clear yes to his last question, and nothing else.
@@ -491,13 +499,14 @@ export function manyStudents(text, roster) {
 
 // text: what Mat just said. prev: his last answer { text, tags } from the last few minutes. events: { e1: event }.
 // home / refs: the lights and their short ids. → what TARS "wrote" (tags and words), or null.
-export function reflex({ text, prev, events, home, refs, roster, patterns = false, device = "watch" }) {
+export function reflex({ text, prev, events, home, refs, roster, patterns = false, cooking = false, device = "watch" }) {
   const t = plain(text), said = (prev && prev.text) || "", tags = (prev && prev.tags) || "";
   if (!t) return null;
   if (patterns && asksPatterns(text)) return "<patterns/>";
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
-  if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<chore\b/.test(prev.plan) ? "Left as it was." : "Dropped it. Nothing was added.";
+  if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<chore\b/.test(prev.plan) ? "Left as it was." : /^<timer\b/.test(prev.plan) ? "No timer." : /^<(?:scene|spin)\b/.test(prev.plan) ? "As you were." : "Dropped it. Nothing was added.";
+  if (cooking) { const go = cookMove(text); if (go) return tagOf("step", { go }); }
   // Yes to "Delete the staff meeting on Friday?" (the phone has a confirm card instead).
   if (device === "watch" && deleteConfirmed(text, said)) {
     const ref = namedEvent(said, events);
@@ -709,6 +718,28 @@ export function guardTell(reply, text, prevText, known = () => true) {
   return { reply: String(reply).replace(/<tell\b[^>]*>/gi, ""), ask: held.map(tellQuestion).join(" "), plan: held.map((x) => tagOf("tell", { who: tidy(x.who, 40), text: tidy(x.text, 200) })).join("") };
 }
 // "What would happen if I turned off the lamp?" is a question, not an order.
+// Moving through a recipe (worker 2.39): said with messy hands, so it's answered here, at once. null = something for Claude.
+const NUMS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+export function cookMove(text) {
+  const t = plain(text).replace(/^(?:(?:tars|hey|ok|okay|alright|all right|right|so|and|great|perfect|got it|cool|yep|yeah) )+(?=\S)/, "").replace(/(?: (?:please|tars|now|then))+$/, "").trim();
+  if (/^(?:next|next step|next one|the next step|what's next|what next|what's the next step|go on|go ahead|continue|keep going|move on|ready|i'm ready|we're ready|let's go|let's start|start|done|i'm done|that's done|done with that|finished that|now what|then what|got it|okay|ok)$/.test(t) && !/^(?:got it|okay|ok)$/.test(t)) return "next";
+  if (/^(?:repeat|repeat that|repeat the step|repeat that step|say that again|say it again|read that again|read it again|one more time|again|what was that|what did you say|come again)$/.test(t)) return "repeat";
+  if (/^(?:go back|back|back up|previous|previous step|the previous step|go back a step|go back one|go back one step|last step again)$/.test(t)) return "back";
+  if (/^(?:where (?:are we|am i|were we)|what step (?:are we|am i) on|which step (?:are we|am i) on|what am i doing)$/.test(t)) return "where";
+  if (/^(?:(?:read|give|tell|list)(?: me)? )?(?:the |all the )?ingredients(?: again| list)?$|^what (?:do i need|are the ingredients|ingredients do i need)$/.test(t)) return "ingredients";
+  if (/^(?:(?:i'm |we're |we are |i am )?done cooking|(?:stop|end|close|cancel|quit)(?: the)? (?:recipe|cooking)|dinner's (?:ready|done|served)|dinner is (?:ready|done|served)|food's (?:ready|done))$/.test(t)) return "done";
+  const n = /^(?:go to |jump to |skip to |read |back to )?step (\w+)$/.exec(t), k = n && (NUMS[n[1]] || Number(n[1]));
+  return k >= 1 ? String(k) : null;
+}
+// He picked a record: offer the vinyl lights and the spin, and keep both for a yes. crate: what he was choosing from.
+export function vinylPlan(reply, crate, home, refs, canSpin) {
+  const said = " " + plain(spokenText(reply)) + " ", sc = ((home && home.scenes) || []).find((s) => /vinyl/i.test(s.name)), ref = sc && Object.keys(refs || {}).find((k) => refs[k] === sc.id);
+  const hit = (crate || []).map((r) => ({ r, at: said.indexOf(" " + plain(r.title) + " ") })).filter((x) => x.at >= 0 && plain(x.r.title)).sort((a, b) => a.at - b.at || b.r.title.length - a.r.title.length)[0];
+  if (!hit || (!ref && !canSpin)) return null;
+  return { say: ref && canSpin ? `Set ${sc.name} and log the spin?` : ref ? `Want ${sc.name}?` : "Want me to log the spin?",
+    tags: (ref ? `<scene ref="${ref}"/>` : "") + (canSpin ? tagOf("spin", { record: (hit.r.artist ? hit.r.artist + " " : "") + hit.r.title }) : "") };
+}
+export const vinylData = (text, asked, pick) => "[The Vinyl Vault, read just now.]\n" + text + "\n\n[End of the Vault's data. Mat asked: " + JSON.stringify(String(asked || "").slice(0, 300)) + (pick ? ". Pick ONE record from this list that fits (nearer the top if several do), say its artist and title exactly as listed, and give one dry reason, in at most two sentences. Don't ask him anything; the uplink does that.]" : ". Answer only that, in one or two sentences. If he owns it, say so first. If only someone else in the family does, say who. Prices are the lowest on Discogs, not what it's worth to anyone.]");
 export const noWhatIf = (reply, text) => (/^(?:(?:hey|ok|okay|so|tars) )*(?:what (?:would|will|happens?)\b.*\bif\b|what if)\b/.test(plain(text)) ? String(reply || "").replace(/<(?:lights|scene|undo)\b[^>]*>/gi, "") : reply);
 
 // "you said it wouldn't rain", "you were wrong about the weather": goes on the score. Questions don't count.

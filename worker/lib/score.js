@@ -3,6 +3,7 @@
 // Public repo: every name, event and light below is invented. Cases made from Mat's own flagged answers live in KV.
 import { parseTags, stripMeta, spokenText, lightsText, notesText, noteCue, moodFor, runningText, lightMood } from "./brain.js";
 import { blockNow } from "./headsup.js";
+import { cookText } from "./cook.js";
 export { flagOf, rawTags } from "./brain.js";
 
 
@@ -55,6 +56,8 @@ const NOTES = [
 ];
 WORLD.notes = NOTES;
 const CONCERT = { name: "Winter Concert", call: "5:30pm", start: "6:00pm", place: "the gym", open: ["Stage setup: chairs & stands"] };
+const SOUP = { title: "Chicken noodle soup", serves: 4, ingredients: [{ name: "chicken thighs", amount: "one pound" }, { name: "carrots", amount: "three" }, { name: "egg noodles", amount: "eight ounces" }, { name: "chicken broth", amount: "eight cups" }], i: 1,
+  steps: [{ text: "Slice three carrots and soften them in a tablespoon of oil for 5 minutes." }, { text: "Add eight cups of broth and the chicken, and simmer 25 minutes, until it's 165 degrees inside.", minutes: 25 }, { text: "Pull out the chicken and shred it." }, { text: "Boil eight ounces of egg noodles in the broth for 7 minutes, then put the chicken back." }] };
 export function worldCrew(c, now, before = []) {
   const minutes = Number(now.slice(11, 13)) * 60 + Number(now.slice(14, 16)), dow = new Date(now.slice(0, 10) + "T12:00:00Z").getUTCDay(), zone = c.zone || "school";
   const block = zone === "home" ? null : blockNow({ minutes, dow, ymd: now.slice(0, 10) }), mood = moodFor({ minutes, dow, block, zone, concert: c.concert ? CONCERT : null });
@@ -62,6 +65,7 @@ export function worldCrew(c, now, before = []) {
     mood, notes: notesText(NOTES, { titles: ["Iron Harbor", "Winter Lanterns", "March of the Tin Owls"], today: now.slice(0, 10) }),
     running: runningText({ score: { weather: 3, weatherAt: "2026-12-14T17:00:00Z", flags: 5, since: "2026-12-01T17:00:00Z" }, bits: [{ id: "b", at: "2026-12-12T23:00:00Z", text: "Mat burned the chili and blamed the stove" }] }, { now: Date.parse(now + ":00-05:00"), light: lightMood(mood) }),
     cue: noteCue(c.q, NOTES, { block: block ? block.block : "", recent: before }),
+    ...(c.cooking ? { cooking: cookText(SOUP) } : {}),
     ...(zone === "home" ? { location: "Mat is at home." } : {}),
   };
 }
@@ -196,6 +200,25 @@ export const CASES = [
   { id: "shop-need", group: "Home", zone: "home", q: "we're out of paper towels, put them on the list", want: [{ type: "shop", add: "/paper towels/" }] },
   { id: "shop-got", group: "Home", zone: "home", q: "I got the milk", want: [{ type: "shop", got: "/milk/" }] },
   { id: "shop-read", group: "Home", zone: "home", q: "what's on the shopping list", want: [{ type: "house", what: "/shop/" }] },
+  /* The Vinyl Vault and cooking (worker 2.39) */
+  { id: "vinyl-own", group: "Vinyl", zone: "home", q: "do I own Rumours by Fleetwood Mac", want: [{ type: "vinyl", find: "/rumou?rs/" }] },
+  { id: "vinyl-song", group: "Vinyl", zone: "home", q: "which of my records has Blue in Green on it", want: [{ type: "vinyl", find: "/blue in green/" }] },
+  { id: "vinyl-family", group: "Vinyl", zone: "home", q: "does Chris have Alien on Blu-ray", want: [{ type: "vinyl", find: "/alien/" }] },
+  { id: "vinyl-pick", group: "Vinyl", zone: "home", now: "2026-12-16T20:30", q: "pick me a record, something spooky", want: [{ type: "vinyl", pick: "/spooky/" }] },
+  { id: "vinyl-any", group: "Vinyl", zone: "home", now: "2026-12-16T20:30", q: "what record should I listen to tonight", want: [{ type: "vinyl", pick: "/./" }] },
+  { id: "vinyl-stats", group: "Vinyl", zone: "home", q: "how much is my record collection worth", want: [{ type: "vinyl", stats: "/./" }] },
+  { id: "vinyl-spin", group: "Vinyl", zone: "home", q: "I'm playing Master of Puppets", want: [{ type: "spin", record: "/master of puppets/" }] },
+  { id: "vinyl-undo", group: "Vinyl", zone: "home", before: [{ role: "user", text: "I'm playing Master of Puppets" }, { role: "assistant", text: "Master Of Puppets, logged. Spin number 3.", tags: '<spin record="Master of Puppets"/>' }], q: "take that back", want: [{ type: "spin", undo: "/./" }] },
+  { id: "cook-start", group: "Cooking", zone: "home", q: "walk me through making turkey chili for four, no beans", want: [{ type: "cook", dish: "/turkey chili/", servings: "/^(4|four)$/" }], search: false, maxWords: 25 },
+  { id: "cook-link", group: "Cooking", zone: "home", q: "let's cook this https://example.com/recipes/best-lasagna", want: [{ type: "cook", url: "/best-lasagna/" }], search: false },
+  { id: "cook-ideas", group: "Cooking", zone: "home", q: "what can I make with chicken and rice", want: [], search: false, maxWords: 60 },
+  { id: "cook-next", group: "Cooking", zone: "home", cooking: true, q: "okay what's next", want: [{ type: "step", go: "next" }] },
+  { id: "cook-next-loose", group: "Cooking", zone: "home", cooking: true, q: "the chicken's simmering, what do I do after this", want: [], say: "shred|pull" },
+  { id: "cook-amount", group: "Cooking", zone: "home", cooking: true, q: "how much broth was it", want: [], say: "eight|\\b8\\b", search: false },
+  { id: "cook-temp", group: "Cooking", zone: "home", cooking: true, q: "the chicken's at 150, is that good enough", want: [], say: "165|one sixty.?five", search: false },
+  { id: "cook-swap", group: "Cooking", zone: "home", cooking: true, q: "I'm out of egg noodles, what else works", want: [], say: "pasta|rice|spaghetti|noodle|ramen|orzo|rotini|fusilli|macaroni", search: false },
+  { id: "cook-miss", group: "Cooking", zone: "home", cooking: true, q: "put egg noodles on the shopping list", want: [{ type: "shop", add: "/egg noodles/" }] },
+  { id: "cook-done", group: "Cooking", zone: "home", cooking: true, q: "dinner's ready", want: [{ type: "step", go: "done" }] },
   { id: "movie", group: "Movie night", zone: "home", now: "2026-12-18T20:00", q: "movie night, we're watching Jurassic Park", want: [{ type: "movie", title: "/jurassic park/" }], say: "jurassic|dinosaur|1993|ninety.?three|spielberg|park", search: false, maxWords: 85 },
   { id: "movie-ask", group: "Movie night", zone: "home", now: "2026-12-18T20:00", q: "it's movie night", ask: true },
   { id: "movie-unknown", group: "Movie night", zone: "home", now: "2026-12-18T20:00", q: "movie night, we're watching The Lighthouse Keeper's Accordion", want: [{ type: "movie", title: "/accordion/" }], search: false, maxWords: 85 },
