@@ -8,6 +8,7 @@
 - Cooking (lib/cook.js, tags <cook>, <step>, KV "cook"): "walk me through turkey chili for four", or a recipe link (schema.org data only). One step
   at a time; next / back / repeat / ingredients / step four / done are answered in code (cookMove). Steps with a wait offer a timer. Safe
   inside temperatures are added in code (safeTemps) whoever wrote the recipe. The open recipe is in the status, so he can answer about it.
+- 2.39.2 / 2.43.2: "take that back" after a chore or a spin is answered in code.
 - Emails can't use any of it. 18 new report-card questions.
 
 ## The Home Hub: Wolfie, the house, the shopping list (worker 2.38.0 / app 2.42.0, 2026-12-16)

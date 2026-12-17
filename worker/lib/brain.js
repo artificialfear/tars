@@ -506,6 +506,11 @@ export function reflex({ text, prev, events, home, refs, roster, patterns = fals
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
   if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<chore\b/.test(prev.plan) ? "Left as it was." : /^<timer\b/.test(prev.plan) ? "No timer." : /^<(?:scene|spin)\b/.test(prev.plan) ? "As you were." : "Dropped it. Nothing was added.";
+  // "Take that back", right after something was logged in the Home Hub or the Vinyl Vault.
+  if (/^(?:(?:no|oh|wait|oops|actually|tars|sorry) )*(?:take (?:that|it) back|undo (?:that|it)|scratch that|never mind that|that was (?:a mistake|wrong one))(?: (?:please|tars))*$/.test(t)) {
+    const l = parseTags(tags).filter((x) => x.type === "chore" || x.type === "spin").pop();
+    if (l && !l.undo && !/undo/.test(l.mode || "")) return l.type === "spin" ? tagOf("spin", { undo: "yes" }) : tagOf("chore", { mode: "undo" });
+  }
   if (cooking) { const go = cookMove(text); if (go) return tagOf("step", { go }); }
   // Yes to "Delete the staff meeting on Friday?" (the phone has a confirm card instead).
   if (device === "watch" && deleteConfirmed(text, said)) {
