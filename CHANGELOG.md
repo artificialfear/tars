@@ -1,5 +1,9 @@
 # Changelog
 
+## Watch: eight scenes on the Scenes tile, and MORE (2026-12-16)
+- Added Vinyl, Basement, Movie Over and Movie Room to Showtime, Intermission, Stand Down and Rip & Tear. MORE opens a scrolling list of every
+  scene the house has (ScenesActivity), so new Home Assistant scenes show up there by themselves. Buttons are 34 dp tall (were 46).
+
 ## Watch: TARS centred when he opens straight into listening (2026-12-16)
 - With the spoken greeting off, the big slabs sat down and to the right: stage() set the scaling point from the view's width before the first
   layout, when it's still 0. The default (the view's own middle) is right at any time, so the line is gone.

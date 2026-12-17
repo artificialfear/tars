@@ -76,6 +76,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Every scene in a scrolling list: MORE on the Scenes tile (build 44) -->
+        <activity
+            android:name=".ScenesActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <!-- A routine's song played on the watch when the Movie Room TV is off; Stand Down when it ends -->
         <service
             android:name=".SongService"
@@ -85,7 +93,7 @@
         <!-- Timers set from the watch ring here -->
         <receiver android:name=".TimerReceiver" android:exported="false" />
 
-        <!-- Scenes tile: four scene buttons, no talking -->
+        <!-- Scenes tile: eight scene buttons and MORE, no talking -->
         <service
             android:name=".TarsScenesTileService"
             android:exported="true"
