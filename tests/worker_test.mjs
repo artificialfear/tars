@@ -1652,7 +1652,7 @@ env.HA_TOKEN = "tok";
     r = await ask("add milk to the list", '<shop add="milk"/>'); check(r.j.text === "Added milk. 1 thing on the list." && got.at(-1).add === "milk", "2.38: shopping list");
     await ask("got the milk", '<shop got="milk"/>'); check(got.at(-1).got === "milk" && !got.at(-1).clear, "2.38: one thing checked off"); await ask("clear it", '<shop clear="yes"/>'); check(got.at(-1).clear === true, "2.38: list cleared");
     r = await ask("take that back", '<chore mode="undo"/>'); check(got.at(-1).action === "undo" && r.j.text === "Taken back.", "2.38: undo");
-    globalThis.askSent.length = 0; r = await ask("what's due around the house", "<house/>", "The air filter, overdue."); check(/Overdue \(1\)/.test(globalThis.askSent[1].messages.at(-1).content) && r.j.text === "The air filter, overdue.", "2.38: what the house needs");
+    globalThis.askSent.length = 0; r = await ask("what's due around the house", "<house/>", "The air filter, overdue."); check(/Overdue \(1\)[\s\S]*Mat asked: "what's due around the house"\. Answer only that/.test(globalThis.askSent[1].messages.at(-1).content) && r.j.text === "The air filter, overdue.", "2.38: what the house needs");
     r = await call("/context"); check(r.j.house.length === 2, "2.38: the phone knows what's tracked");
     r = await call("/house", { type: "chore", item: "heartworm" }); check(r.j.ok === false && /again="yes"/.test(r.j.plan) && /Log it again\?/.test(r.j.say), "2.38: the phone gets the same question");
     down = true; r = await ask("add eggs", '<shop add="eggs"/>'); check(/^Correction: .*Nothing was changed\.$/.test(r.j.text), "2.38: says so when the Home Hub is down: " + r.j.text); down = false;
