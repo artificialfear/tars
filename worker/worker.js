@@ -53,7 +53,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
-import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay, shoppingList, wantsShopping } from "./lib/hub.js";
+import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay, shoppingList, houseStatus, wantsShopping } from "./lib/hub.js";
 import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
@@ -71,7 +71,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.40.0";
+const VERSION = "2.41.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -558,7 +558,7 @@ export default {
         case "/house": {
           try {
             if (request.method !== "POST" && wantsShopping(url.searchParams.get("what"))) { const r = await shoppingList(env, log); return json({ ok: true, text: r.text, ...(r.items ? { say: brain.shoppingSay(r.items) } : {}) }); }
-            if (request.method !== "POST") { const r = await houseCall(env, { action: "house", what: url.searchParams.get("what") || "" }); if (!r.ok) throw new Error(r.error || "no answer"); return json({ ok: true, text: r.text }); }
+            if (request.method !== "POST") { const r = await houseStatus(env, log, { script: url.searchParams.get("from") === "script" }); return json({ ok: true, ...r }); }
             const type = body.type === "shop" ? "shop" : "chore", r = await houseCall(env, houseBody(type, body));
             return json({ ok: !!r.ok, ...houseSay(type, body, r) });
           } catch (e) { log("house", e.message); return json({ ok: false, error: e.message, ...houseSay("chore", body, { error: e.message }) }, 502); }
@@ -1426,7 +1426,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     return { text: f.say, joke: false, actions: [{ type: "flag", ok: f.ok, detail: f.ok ? "for Claude" : "nothing recent" }], ...(emit ? { tail: f.say } : {}), timing: { total: Date.now() - T0 }, kind: "plain" };
   }
   // Likely a Home Hub question: start the slow read now, next to everything else (worker 2.40). Used only if he does ask for it.
-  const early = brain.houseLikely(userText) ? houseCall(env, { action: "house", what: "" }).catch((e) => ({ ok: false, error: e.message })) : null;
+  const early = brain.houseLikely(userText) ? houseStatus(env, log).catch((e) => ({ error: e.message })) : null;
   const tz = tzOf(env);
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
@@ -1588,7 +1588,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       let said = "";
       try {
         if (list) { const r = await shoppingList(env, log); data = brain.houseData(r.text, userText); if (r.items && brain.asksShopping(userText)) said = brain.shoppingSay(r.items); }
-        else { const r = await (early || houseCall(env, { action: "house", what: t.what || "" })); if (!r.ok) throw new Error(r.error || "no answer"); data = brain.houseData(r.text, userText); }
+        else { const r = await (early || houseStatus(env, log)); if (r.error) throw new Error(r.error); data = brain.houseData(r.text, userText); }
       }
       catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; log("house", e.message); }
       clearTimeout(cueTimer);

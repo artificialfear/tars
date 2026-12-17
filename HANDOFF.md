@@ -446,3 +446,5 @@ the full report card on both devices. 4) Ideas not chosen yet: hot tub log, savi
 - hub.js shoppingList() reads Shopping!A:B with the read-only Google sign-in when settings.house.sheet is set (POST /settings { house: { sheet } };
   never in this repo), else asks the script. If the Shopping tab's name or first two columns change, fix it there.
 - brain.js asksShopping / asksDue are the reflexes, shoppingSay the wording, houseLikely the early read in askTars.
+- Worker 2.41: what's due is read from the Sheet as well (houseStatus). It finds columns by heading, so columns can move but not be renamed
+  (ID, Pet, Item, Task, Frequency (days), Last Done, Next Due, Active). If tarsHouse_ in TarsBridge.gs is reworded, change houseText to match.
