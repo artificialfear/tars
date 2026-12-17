@@ -182,7 +182,8 @@ export function lineNotBand(reply, text) {
 // needed") instead of answering. The small model sometimes writes one before a lookup or alongside the answer;
 // it's dropped so it's never spoken (worker 2.18).
 export const META_RE = /\b((I'll|I will|let me|I need to|I should|I'm going to) (check|look|search|pull|consult|query)|I need (the )?(band|calendar|weather|quest|email) (data|sheets?|board)|so I can answer|answer (it |this )?directly|no (web )?search( is)? needed|no need to search|without (a |any )?search(ing)?|same question as before|(from|in) the (status|weather block|calendar block|band data|band sheets?)|the status (block )?(says|shows)|status block|mood (says|section|setting))\b/i;
-export const isMeta = (sentence) => META_RE.test(sentence);
+// "Tomorrow's forecast from the status: rain, high around sixty…" is the answer with a slip in it: kept.
+export const isMeta = (sentence) => META_RE.test(String(sentence).split(/\s+/).length > 10 ? String(sentence).replace(/ (?:from|in) the status\b/i, "") : sentence);
 export function stripMeta(text) {
   const parts = String(text || "").match(/[^.!?]+[.!?]+(?:["')\]]+[.!?]*)?\s*|[^.!?]+$/g) || [];
   const kept = parts.filter((p) => !isMeta(p));
@@ -487,7 +488,7 @@ export function reflex({ text, prev, events, home, refs, roster, patterns = fals
   if (patterns && asksPatterns(text)) return "<patterns/>";
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
-  if (prev && prev.plan && saidNo(text)) return "Dropped it. Nothing was added.";
+  if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : "Dropped it. Nothing was added.";
   // Yes to "Delete the staff meeting on Friday?" (the phone has a confirm card instead).
   if (device === "watch" && deleteConfirmed(text, said)) {
     const ref = namedEvent(said, events);
@@ -681,8 +682,22 @@ export function fixNotes(reply, text, notes) {
     const open = openNotes(notes).filter((n) => (!a.piece || !n.piece || bareTitle(a.piece) === bareTitle(n.piece)) && mentions(text + " " + (a.text || ""), n.text));
     return open.length ? tagOf("note", { done: open.map((n) => n.id).join(" ") }) : tag;
   });
+  // Two notes for one remark, one with a measure he never said: that one goes.
+  const said = new Set(t.match(/\d+/g) || []), made = parseTags(out).filter((x) => x.type === "note" && x.text), bad = (x) => said.size && (x.match(/\d+/g) || []).some((n) => !said.has(n));
+  if (made.length > 1 && made.some((x) => !bad(x.text))) out = out.replace(/<note\b[^>]*>/gi, (tag) => { const a = parseAttrs(tag); return a.text && bad(a.text) ? "" : tag; });
   const seen = new Set();
   return out.replace(/<note\b[^>]*\bdone\s*=\s*"([^"]*)"[^>]*>/gi, (tag, ids) => { const left = ids.split(/[\s,]+/).filter((x) => x && !seen.has(x)); left.forEach((x) => seen.add(x)); return left.length ? tagOf("note", { done: left.join(" ") }) : ""; });
+}
+// A message to somebody's phone goes out only on a yes to his read-back. When Haiku skips the question (report card, 12/16),
+// it's asked here and the message waits on that answer. → { reply, ask, plan }
+export const tellQuestion = (t) => `It hasn't gone out yet. Send ${tidy(t.who, 40)}: ${tidy(t.text, 200).replace(/[.?!]+$/, "")}?`;
+// known(who): is there a phone for them? If not, the send step says so.
+export function guardTell(reply, text, prevText, known = () => true) {
+  const t = plain(text), yes = /\?/.test(String(prevText || "")) && (saidYes(text) || /^(?:(?:yes|yeah|ok|okay|please|now) )*send (?:it|that|them)(?: (?:now|please|tars))*$/.test(t));
+  if (yes) return { reply, ask: "", plan: "" };
+  const held = parseTags(reply).filter((x) => x.type === "tell" && tidy(x.who, 40) && tidy(x.text, 200) && known(x.who));
+  if (!held.length) return { reply, ask: "", plan: "" };
+  return { reply: String(reply).replace(/<tell\b[^>]*>/gi, ""), ask: held.map(tellQuestion).join(" "), plan: held.map((x) => tagOf("tell", { who: tidy(x.who, 40), text: tidy(x.text, 200) })).join("") };
 }
 // "What would happen if I turned off the lamp?" is a question, not an order.
 export const noWhatIf = (reply, text) => (/^(?:(?:hey|ok|okay|so|tars) )*(?:what (?:would|will|happens?)\b.*\bif\b|what if)\b/.test(plain(text)) ? String(reply || "").replace(/<(?:lights|scene|undo)\b[^>]*>/gi, "") : reply);

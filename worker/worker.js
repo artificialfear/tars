@@ -69,7 +69,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.37.1";
+const VERSION = "2.37.2";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1326,6 +1326,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       return { ...grade(c, said, u.searches, device), reply: said + (plan ? "" : looked ? "" : " (didn't look in the email)"), ms: Date.now() - t0 };
     }
     const g = brain.guardGear(brain.fixDelete(brain.fixYears(raw, today), device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
+    const held = brain.guardTell(g.reply, c.q, prev && prev.text); g.reply = held.reply; if (held.ask) g.ask = [g.ask, held.ask].filter(Boolean).join(" ");
     const reply = brain.fixMovie(brain.fixNotes(brain.noWhatIf(g.reply, c.q), c.q, WORLD.notes), c.q, WORLD.home, lights.refs) + (g.ask ? " " + g.ask : "");
     return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
@@ -1582,6 +1583,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     plan = brain.makePlan(reply, { today, from: mailFrom });
     if (plan) { reply = reply.replace(/<(event|reminder|quest)\b[^>]*>/gi, ""); const rest = brain.parseTags(reply); reply = rest.map((t) => `<${t.type}/>`).join(""); extra.push(plan.say); act("plan", !!plan.tags, plan.tags ? "waiting for a yes" : "nothing to add"); }
   }
+  const held = fromMail ? { plan: "" } : brain.guardTell(reply, userText, prev && prev.text, (who) => !!phoneFor(phones, who));
+  if (held.plan) { reply = held.reply; extra.push(held.ask); plan = { tags: held.plan, say: held.ask }; act("plan", true, "message waiting for a yes"); }
   for (const t of brain.parseTags(reply)) {
     if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }

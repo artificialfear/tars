@@ -207,6 +207,11 @@ try:
         check("Also on your quest board in The Crawl: Order reeds" in page.text_content("#log"), "reminder card says it's on The Crawl too")
 
         # 2.32: notes to Emily's phone, YouTube stats
+        state["replies"].append(['<tell who="Emily" text="Leaving now."/>Sent.'])
+        page.fill("#typeInput", "tell Emily I'm leaving now"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
+        check(not [b for (pth, b) in state["posts"] if pth == "/tell"] and "Send Emily: Leaving now?" in page.evaluate("lastAnswer().text"), "a message he didn't ask about first is held")
+        state["replies"].append(["Send Emily: leaving school now?"])
+        page.fill("#typeInput", "no, say leaving school"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
         state["replies"].append(["Sending it. ", '<tell who="Emily" text="Leaving school now."/>'])
         page.fill("#typeInput", "yes send it"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
         tells = [b for (pth, b) in state["posts"] if pth == "/tell"]
