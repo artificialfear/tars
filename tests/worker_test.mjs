@@ -1085,6 +1085,10 @@ env.HA_TOKEN = "tok";
   check(r.status === 404 && /isn't set up/.test(r.j.say) && notes.length === 1, "tell: unknown person, nothing sent");
   // the watch: TARS reads it back first (prompt), sends on the tag
   store.delete("ctx:warm");
+  globalThis.askReplies = ['<tell who="Emily" text="Leaving school now."/>Sent.'];
+  const early = await call("/ask", { text: "tell Emily I'm leaving school now", device: "watch" });
+  check(notes.length === 1 && /hasn't gone out yet\. Send Emily: Leaving school now\?$/.test(early.j.text), "2.37.2: skipping the question doesn't send it: " + early.j.text);
+  await call("/convo", { device: "watch", turns: [{ role: "user", text: "tell Emily I'm leaving" }, { role: "assistant", text: "Send Emily: leaving school now?" }] });
   globalThis.askStream = [['<tell who="Emily" text="Leaving school now."/>Sent.']];
   const res = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "yes send it", stream: true, device: "watch" }) }), env, ctx);
   const L = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)); await settle();
@@ -1579,6 +1583,11 @@ env.HA_TOKEN = "tok";
   check(FN('<note piece="Star Taker" text="Trumpets fixed measure 24"/>Clean.', "the trumpets fixed measure 24 in Star Taker") === '<note done="n1"/>Clean.' && /text=/.test(FN('<note piece="Star Taker" text="Trumpets still not fixed at 24"/>', "trumpets still haven't fixed measure 24")) && FN("<remember>Flutes breathe together before measure 12 in rehearsal.</remember>Noted.", "flutes need to breathe together before measure 12") === '<note text="Flutes breathe together before measure 12."/>Noted.' && /<remember>/.test(FN("<remember>Mat hates cilantro</remember>", "I hate cilantro")), "2.37.1: a fix closes the note, and a measure is a note, not a memory");
   check(FN('<note piece="Star Taker" text="Trumpets: measure 24 rushing is fixed"/><note done="n1"/>', "the trumpets fixed measure 24") === '<note done="n1"/>', "2.37.1: closed once");
   check(B.noWhatIf('Dark. <lights ref="l6" power="off"/>', "what would happen if I turned off the studio lamp") === "Dark. " && /lights/.test(B.noWhatIf('<lights ref="l6"/>', "turn off the lamp")), "2.37.1: what-if isn't an order");
+  const G = (r, t, p) => B.guardTell(r, t, p), TL = '<tell who="Emily" text="I will be late."/>';
+  check(G(TL + "Sending.", "no wait, say I'll be late", "Send Emily: leaving now?").ask === "It hasn't gone out yet. Send Emily: I will be late?" && G(TL, "yes", "Send Emily: I will be late?").reply === TL && G(TL, "send it", "Send Emily: late?").reply === TL && G(TL, "yes", "Noted.").plan === TL, "2.37.2: a message never goes out without a yes");
+  check(B.reflex({ text: "yes", prev: { text: "Send Emily: late?", plan: TL } }) === TL && B.reflex({ text: "no", prev: { text: "Send Emily: late?", plan: TL } }) === "Not sent.", "2.37.2: and waits on his answer");
+  check(FN('<note text="Trumpets rushed at measure 24"/>X<note piece="Star Taker" text="Trumpets rushing at measure 40"/>', "trumpets are rushing at measure 40 in Star Taker") === 'X<note piece="Star Taker" text="Trumpets rushing at measure 40"/>', "2.37.2: a measure he never said isn't saved");
+  check(!B.isMeta("Tomorrow's forecast from the status: rain, high around sixty, bring a coat and an umbrella.") && B.isMeta("The status says rain."), "2.37.2: an answer isn't cut for a slip");
   check(B.stripMeta("It would go dark. Mood says no jokes.") === "It would go dark.", "2.37.1: the mood is never mentioned");
 
   // movie night: introduction first, then the dark

@@ -138,7 +138,7 @@ try:
         page.evaluate("stopSpeaking(); chatAbort = new AbortController(); setMode('thinking'); recEndedAt = performance.now()")
         page.evaluate("document.getElementById('talk').click()"); page.wait_for_timeout(100)
         check(page.evaluate("mode") == "thinking", "late 'stop' tap right after the mic ends does not cancel the answer")
-        page.evaluate("recEndedAt = 0")
+        page.evaluate("recEndedAt = -1e6")
         page.click("#talk"); page.wait_for_timeout(100)
         check(page.evaluate("mode") == "standby", "a later tap while thinking still hushes")
         page.wait_for_timeout(900)

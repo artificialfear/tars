@@ -1,5 +1,9 @@
 # Changelog
 
+## A message waits for a yes, in code (worker 2.37.2 / app 2.41.2, 2026-12-16)
+- "No wait, say I'll be late" could send the reworded message to a phone without asking. guardTell() now holds any <tell> that isn't an
+  answer to his own question, asks it, and sends only on a yes.
+
 ## Notes follow-up (worker 2.37.1 / app 2.41.1, 2026-12-16)
 - From the first report card: "the trumpets fixed measure 24" closes the note (it was saved as a new one), and a remark about a measure
   always becomes a note, not a memory (fixNotes). He never mentions his mood. Students with a mark twice are listed when nobody has three.
