@@ -1,5 +1,18 @@
 # Changelog
 
+## Rehearsal notes, patterns, moods, running jokes, movie night (worker 2.37.0 / app 2.41.0, 2026-12-16)
+- Rehearsal notes: "trumpets are rushing at measure 24 in Star Taker" is saved (KV "rehearsal", lib/notes.js) with the piece, the class in
+  session and the day. When Mat starts that piece (or that class's rehearsal), noteCue() puts the open notes in front of the model, so the
+  reminder doesn't depend on Haiku remembering. "That's fixed" closes one. Titles come from the Hub's program (KV "hub:show", titles only).
+- Patterns: "anything I should know?" (lib/patterns.js, only when asked). Same etiquette mark 3+ times in 4 weeks, classes gone quiet on
+  pass-offs, old videos, quarter end, past-due concert tasks, old rehearsal notes. Read fresh, never stored. New sheet id: settings.band.etiquette.
+- Moods: moodFor() sets the tone in code: class in session (short, no jokes), at home, late, and concert day (mission control with the real
+  T-minus and what's left on the Hub checklist).
+- Running jokes (KV "running"): a score of bad forecasts and flagged answers, and moments he keeps with <bit>. At most one callback a day,
+  not the same one for five days, never with a student's name (checked in code).
+- Movie night: "movie night, we're watching Alien": he introduces it, then the Showtime scene runs once he's done talking (<movie>).
+- Emails can't use any of the new tags. Band events now say what isn't checked off. 22 new report-card questions.
+
 ## Watch: eight scenes on the Scenes tile, and MORE (2026-12-16)
 - Added Vinyl, Basement, Movie Over and Movie Room to Showtime, Intermission, Stand Down and Rip & Tear. MORE opens a scrolling list of every
   scene the house has (ScenesActivity), so new Home Assistant scenes show up there by themselves. Buttons are 34 dp tall (were 46).

@@ -8,7 +8,7 @@ export const DEFAULT_PERSONA = { humor: 75, honesty: 90, discretion: 60 };
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 export const isOutlet = (l) => l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name));
 
-export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], device = "watch", calendars = [], autoMemory = true }) {
+export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], notes = false, patterns = false, running = false, device = "watch", calendars = [], autoMemory = true }) {
   const phone = device !== "watch";   // the phone app or a browser: it has a screen with cards, and settings he can change
   return `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
@@ -40,6 +40,11 @@ ${band ? BAND_RULE : ""}
 ${crawl ? CRAWL_RULE : ""}
 ${phones ? TELL_RULE : ""}
 ${youtube ? YOUTUBE_RULE : ""}
+${notes ? NOTES_RULE : ""}
+${patterns ? PATTERNS_RULE : ""}
+${running ? RUNNING_RULE : ""}
+${home ? MOVIE_RULE : ""}
+- Mood: when the status has a MOOD section, it sets your tone for this reply (the settings still apply). Follow it silently; never mention it.
 ${hub ? HUB_RULE + (roster.length ? "\n- Student names in the Hub (spell names in tags this way when what he said is close to one): " + roster.join(", ") + "." : "") : ""}
 - Briefings: if he asks for a briefing, a rundown or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 - Where Mat is: the LOCATION section says whether he's home, at school or out. At school, keep answers especially short and don't bring up the house unless he asks. Away from home, house changes are fine when he asks, but mention that he isn't there if he turns lights on.
@@ -58,6 +63,10 @@ export const HUB_RULE = `- Raven Band Hub (Mat's band command center), five thin
   5. The pass-off line, live right now: anything about who's in line, waiting or next ("who's next", "who's in line for fourth block", "is anybody waiting") → <linewho block="4th"/> (block only if he names one), never the band passoffs lookup, which is progress, not the line; "call the next student" / "call Rio" → <linecall/> or <linecall who="Rio"/> (block if he names one). The uplink says the answer; don't add names yourself.
   3. Pass-off line: "open the line for fourth block" → <passline block="4th" open="yes"/>; "close the line" → open="no" with the class; "close all the lines" → block="all". If he doesn't say which class, ask.
   Students are minors: first and last names only.`;
+export const NOTES_RULE = `- Rehearsal notes: when Mat tells you how the band is playing something ("trumpets are rushing at measure 24", "low brass needs to watch the key change in Star Taker", "clarinets are flat at letter B"), save it: <note piece="Star Taker" text="Low brass: watch the key change"/> and confirm in a few dry words. text: short, in his words, with the section and the measure. piece: the title he names, or the one you were just talking about; spell it like the titles in REHEARSAL NOTES; leave it out if he doesn't say one (don't ask). Add block="4th" only when he names the class. It's never a reminder, a quest or a calendar event. A student's pass-off that didn't pass ("Rio, not yet on 7, rushing") is not one of these. The open notes are listed in REHEARSAL NOTES with ids: answer "what did I say about Star Taker" or "what does fourth block need to work on" from them. When he says one is fixed ("that's fixed", "trumpets have measure 24 now", "clear the Star Taker notes"), output <note done="n3"/> for each one it covers and confirm.`;
+export const PATTERNS_RULE = `- Patterns: for "anything I should know?", "notice anything?", "any patterns", "what am I missing", "who keeps forgetting their instrument", or which class has gone quiet, reply with only <patterns/> and nothing else. You get what the records show across the last few weeks. Answer with the two or three that matter most, worst first, in at most three sentences, then offer one useful next step you can really do (a reminder, a quest, or opening the line). You can't email home yourself: offer to remind him to. Only bring patterns up when he asks. What's waiting for him right now is still the Hub list.`;
+export const RUNNING_RULE = `- Running jokes: the RUNNING JOKES section keeps score between you and Mat. Use the score when it comes up (how often you've been wrong, who's to blame). If it offers a callback, you may work it in once as one short dry aside after answering, when the moment is light; leave it out when he's asking for something to be done, when it's serious, or when it would be forced. When something funny or memorable happens between you two, or Mat tells a story on himself (a mishap, a bet, blaming you), keep it for later with <bit text="Mat burned the chili and blamed the stove"/> alongside your reply, without mentioning it. Rarely: most conversations have none. Never about students, health, money, bad news or other people's private matters.`;
+export const MOVIE_RULE = `- Movie night: when Mat says it's movie night or that they're watching a film now, and names it ("movie night, we're watching Alien"), you're the host. Introduce it in two or three spoken sentences as TARS: roughly when it's from, what they're in for, and one deadpan observation of your own. No spoilers, no quotes from the film, and only facts you're sure of; if you don't know the film, say so dryly and introduce it by title alone. End with <movie title="Alien"/>: the lights go down by themselves once you finish talking, so never add a scene or lights tag, and don't search the web. If he doesn't say which film, ask what's playing. A film for another day isn't starting now. "It's showtime" on its own is just the scene.`;
 export const YOUTUBE_RULE = `- Mat's YouTube channel, Artificial Fear (read-only stats): for how the channel or a video is doing (views, subscribers, watch time, his latest upload, what's doing well this week), reply with only <youtube/> and nothing else: no words before it. You get the numbers as the next message; answer in a sentence or two with the numbers that matter, said naturally ("about twelve thousand views"). The weekly numbers run about two days behind; mention it only if he asks about today.`;
 export const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-off progress, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else: no words before it (don't announce that you're checking). Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. "Seventh grade" or "7th grade" means block="7th grade" (both of its blocks), never one block: only use a single block when Mat names a block. The uplink sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else. His words come from speech recognition, which mishears band terms ("share", "chef" or "cheer" for chair, "pass of" or "pass also" for pass-off): if a question could be about his band program, students, sections or chairs, look it up. Never say you don't have the roster or the data in front of you: you can always look it up.`;
 
@@ -72,7 +81,7 @@ export function nowNote(h, m, today, tomorrow, yesterday) {
   return t;
 }
 
-export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calendar, memory, lightsText, timers, routines, location, phones }) {
+export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calendar, memory, lightsText, timers, routines, location, phones, notes, mood, running, cue }) {
   const p = { ...DEFAULT_PERSONA, ...(persona || {}) };
   const parts = [`[STATUS ${nowText}]`, ...(nowLine ? ["NOW\n" + nowLine] : []), `SETTINGS: humor ${p.humor}%, honesty ${p.honesty}%, discretion ${p.discretion}%.`];
   if (dateKey) parts.push("DATE KEY\n" + dateKey);
@@ -84,6 +93,10 @@ export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calen
   if (timers !== undefined) parts.push("TIMERS AND REMINDERS\n" + (timers || "None running."));
   if (routines !== undefined) parts.push("ROUTINES (ones you made)\n" + (routines || "None yet."));
   if (phones && phones.length) parts.push("PHONES (you can send a note)\n" + phones.map((p) => p.name).join(", "));
+  if (notes) parts.push("REHEARSAL NOTES\n" + notes);
+  if (running) parts.push("RUNNING JOKES\n" + running);
+  if (mood) parts.push("MOOD\n" + mood);
+  if (cue) parts.push(cue);
   parts.push("[END STATUS]");
   return parts.join("\n\n");
 }
@@ -123,7 +136,7 @@ export function parseAttrs(str) {
 // Every action tag in a reply, in order.
 export function parseTags(text) {
   const tags = [];
-  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall)\b([^>]*?)\/?>/gi;
+  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie)\b([^>]*?)\/?>/gi;
   let m;
   while ((m = re.exec(text))) {
     if (m[1]) tags.push({ type: m[1].toLowerCase(), text: m[2].trim() });
@@ -181,7 +194,7 @@ export function stripMeta(text) {
 // The reply with every tag out (and any tag still being written), for the screen while he writes.
 export function hideTags(text) {
   return text.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 export function spokenText(text) {
@@ -284,8 +297,8 @@ export class Sentencer {
   push(piece) {
     this.raw += piece;
     if (this.muted) return;
-    if (/^\s*<(mail|readmail|band|quests|youtube|hub)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
-    if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai|b|ba|ban|q|qu|que|ques|quest|y|yo|you|yout|youtu|youtub|h|hu)$/i.test(this.raw)) { this.buf += piece; return; }
+    if (/^\s*<(mail|readmail|band|quests|youtube|hub|patterns)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
+    if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai|b|ba|ban|q|qu|que|ques|quest|y|yo|you|yout|youtu|youtub|h|hu|p|pa|pat|patt|patte|patter|pattern)$/i.test(this.raw)) { this.buf += piece; return; }
     this.buf += piece;
     this.flush(false);
   }
@@ -468,9 +481,10 @@ export function manyStudents(text, roster) {
 
 // text: what Mat just said. prev: his last answer { text, tags } from the last few minutes. events: { e1: event }.
 // home / refs: the lights and their short ids. → what TARS "wrote" (tags and words), or null.
-export function reflex({ text, prev, events, home, refs, roster, device = "watch" }) {
+export function reflex({ text, prev, events, home, refs, roster, patterns = false, device = "watch" }) {
   const t = plain(text), said = (prev && prev.text) || "", tags = (prev && prev.tags) || "";
   if (!t) return null;
+  if (patterns && asksPatterns(text)) return "<patterns/>";
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
   if (prev && prev.plan && saidNo(text)) return "Dropped it. Nothing was added.";
@@ -605,3 +619,110 @@ export function fixYears(reply, today) {
 // told to write it. Nothing runs either way: Mat hears the plan and says yes or no.
 export const NUDGE = "[Mat already asked for that, so don't offer it. Write the <event/>, <reminder/> or <quest/> tag(s) for it now with the details from the email, and nothing else. Missing end times or lengths don't matter: leave them out. He'll hear it and confirm before anything is added. Only if the email gives no date at all for something that needs one, reply with exactly: NO DATE]";
 export const needsNudge = (reply, asked) => wantsDoing(asked) && !parseTags(reply).some((t) => ["mail", "readmail", "event", "reminder", "quest"].includes(t.type));
+
+/* ---------------------------------------------------------------- rehearsal notes, moods, running jokes, movie night */
+// (worker 2.37, Mat 12/16/2026)
+export const asksPatterns = (text) => /^(?:(?:hey|ok|okay|so|and|tars) )*(?:is there )?(?:anything|something|what) (?:else )?(?:that )?(?:i should know(?: about)?|should i know(?: about)?|i need to know(?: about)?|i'm missing|am i missing)(?: (?:today|tars|right now|this week|about (?:the )?(?:band|my classes|my students)))*$/.test(plain(text))
+  || /^(?:(?:hey|ok|okay|so|and|tars) )*(?:have you |do you |did you )?(?:noticed?|seen?|see|spot(?:ted)?|any) (?:any |anything|a )?(?:patterns?|trends?)?(?: (?:lately|this week|this month|today|tars))*$/.test(plain(text)) && /anything|pattern|trend/.test(plain(text));
+
+// The words that carry a note or a joke, for "did he already say this?".
+const COMMON = new Set("about after again before because their there these those they've would could should where which while with from have this that when what your mat's tars just into over said says measure measures need needs watch".split(" "));
+const keyWords = (s) => [...new Set(plain(s).split(" ").filter((w) => (w.length > 4 || /^\d{1,3}$/.test(w)) && !COMMON.has(w)))];
+export function mentions(said, text) {
+  const k = keyWords(text), t = " " + plain(said) + " ";
+  return k.length > 0 && k.filter((w) => t.includes(" " + w + " ")).length >= Math.min(2, k.length);
+}
+const editDist = (a, b) => { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; };
+const bareTitle = (s) => plain(s).replace(/^(?:the|a|an) /, "").replace(/ /g, "");
+// "star taker" / "Startaker" → "Star Taker", when it's clearly one of the titles; otherwise what he said.
+export function pieceName(said, titles = []) {
+  const q = bareTitle(said); if (!q) return "";
+  let best = null, bd = 9;
+  for (const t of titles) { const b = bareTitle(t), d = editDist(q, b); if (d < bd) { bd = d; best = t; } }
+  return best && bd <= Math.floor(Math.max(q.length, bareTitle(best).length) / 4) ? best : String(said).replace(/\s+/g, " ").trim();
+}
+// Is this piece named in what he said? Long titles may be off by a letter or two (speech).
+function namesPiece(text, piece) {
+  if (has(text, piece)) return true;
+  const q = bareTitle(piece), w = plain(text).split(" "), n = plain(piece).split(" ").length;
+  if (q.length < 6) return false;
+  for (let i = 0; i < w.length; i++) for (let k = Math.max(1, n - 1); k <= n + 1 && i + k <= w.length; k++) {
+    const x = w.slice(i, i + k).join(""); if (x[0] === q[0] && editDist(x, q) <= Math.floor(q.length / 5)) return true;
+  }
+  return false;
+}
+const openNotes = (notes) => (notes || []).filter((n) => !n.done);
+const noteDay = (n, today) => { const d = String(n.day || "").slice(0, 10); return d === today ? "today" : d ? spokenWhen(d, true, d > today ? d : today).replace(/,? (\d+)$/, " $1") : ""; };
+export function notesText(notes, { titles = [], today = "" } = {}) {
+  const open = openNotes(notes).slice(-25);
+  const lines = open.map((n) => `- [${n.id}] ${n.piece || "No piece named"}${n.block ? " (" + n.block + " block)" : ""}, ${noteDay(n, today)}: ${n.text}`);
+  return (lines.length ? lines.join("\n") : "None open.") + (titles.length ? "\nPieces he's working on: " + titles.slice(0, 40).join(", ") + "." : "");
+}
+// About to rehearse something with open notes: what TARS must bring back with his answer. Found here, not left to the model.
+const REHEARSE_RE = /\b(rehears\w*|run(?:ning)?|start(?:ing)?|work(?:ing)? on|play(?:ing)?|practic\w*|do(?:ing)?|moving (?:on )?to|move (?:on )?to|next up|up next|pull(?:ing)? (?:out|up)|get(?:ting)? out|going (?:to|over|through)|go (?:over|through)|hit(?:ting)?|time for|minutes?)\b/;
+export function noteCue(text, notes, { block = "", recent = [] } = {}) {
+  const t = plain(text);
+  if (!REHEARSE_RE.test(t) || /^(?:what|who|when|where|why|did|does|is|are|how)\b/.test(t) || /\b(remind|fixed|don't|dont|stop|clear|remember|measure|letter|rushing|dragging|flat|sharp)\b/.test(t)) return "";
+  const open = openNotes(notes), said = recent.filter((m) => m.role === "assistant").map((m) => m.text || m.content || "").join(" ");
+  let hit = open.filter((n) => n.piece && namesPiece(text, n.piece));
+  if (!hit.length && block && /\b(rehears\w*|start(?:ing)? (?:class|rehearsal|band)|rehearsal plan)\b/.test(t)) hit = open.filter((n) => n.block === block);
+  hit = hit.filter((n) => !mentions(said, n.text)).slice(-3);
+  return hit.length ? "BEFORE HE STARTS\nHe's about to rehearse this. Do what he asked first, then remind him of these open notes in one short sentence, with the section and the measure:\n" + hit.map((n) => `- ${n.piece ? n.piece + ": " : ""}${n.text}`).join("\n") : "";
+}
+
+// "you said it wouldn't rain", "you were wrong about the weather": goes on the score. Questions don't count.
+export function weatherWrong(text) {
+  const t = plain(text);
+  if (/^(?:(?:hey|ok|okay|tars) )*(?:how (?:many|often)|when|were|was|are|have|did|what|who)\b/.test(t)) return false;
+  return /\b(?:wrong|lied|lying|off) (?:again )?(?:about|on) (?:the |that |today's )?(?:weather|rain|forecast|temperature|snow|storm)\b/.test(t)
+    || /\byou (?:said|told me|promised)\b.{0,30}\b(?:rain|sunny|clear|dry|cold|warm|snow|storm\w*|umbrella|jacket|coat)\b.{0,60}\b(?:but|and (?:it|i'm|now|there)|soaked|wet|pouring|raining|freezing|it's not|it isn't|it didn't|never)\b/.test(t);
+}
+const daysSince = (at, now) => (now - Date.parse(at)) / 86400000;
+// One old moment he may bring up today: at least a day old, not used in five days, and only one a day.
+export function pickBit(bits, convo, now = Date.now()) {
+  const mine = (convo || []).filter((m) => m.role === "assistant");
+  const after = (b) => mine.filter((m) => Date.parse(m.at) - Date.parse(b.at) > 12 * 3600000);
+  if ((bits || []).some((b) => after(b).some((m) => daysSince(m.at, now) < 0.8 && mentions(m.text, b.text)))) return null;
+  const ok = (bits || []).filter((b) => daysSince(b.at, now) >= 0.8 && daysSince(b.at, now) < 60 && !after(b).some((m) => daysSince(m.at, now) < 5 && mentions(m.text, b.text)));
+  return ok.length ? ok[Math.floor(now / 86400000) % ok.length] : null;
+}
+export function runningText(running, { convo = [], now = Date.now(), light = true } = {}) {
+  const r = running || {}, sc = r.score || {}, n = sc.weather || 0, day = (at) => { const d = new Date(Date.parse(at) - 5 * 3600000); return MO[d.getUTCMonth()] + " " + d.getUTCDate(); };
+  const out = [`Score: wrong about the weather ${n ? n + (n === 1 ? " time" : " times") + (sc.weatherAt ? ", last on " + day(sc.weatherAt) : "") : "zero times so far"}; ${sc.flags || 0} of your answers flagged as wrong by Mat${sc.since ? " (counting since " + day(sc.since) + ")" : ""}.`];
+  const b = light ? pickBit(r.bits, convo, now) : null;
+  if (b) out.push(`A callback you may use, once, if the moment is light: on ${day(b.at)}, ${b.text}`);
+  return out.join("\n");
+}
+
+const minsOf = (s) => { const m = /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m/i.exec(String(s || "")); return m ? (Number(m[1]) % 12 + (/p/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2] || 0) : null; };
+const span = (n) => { const h = Math.floor(n / 60), m = n % 60; return [h && h + (h === 1 ? " hour" : " hours"), m && m + (m === 1 ? " minute" : " minutes")].filter(Boolean).join(" ") || "no time"; };
+// The tone for right now. minutes: since midnight. block: { block, end } while a class is in session. zone: home | school | not_home.
+// concert: today's band event { name, call, start, place, open: [tasks left] }.
+export function moodFor({ minutes, dow = 1, block = null, zone = "", concert = null }) {
+  if (concert) {
+    const call = minsOf(concert.call), start = minsOf(concert.start), name = concert.name + (concert.place ? ", " + concert.place : "");
+    const left = (concert.open || []).length ? ` Not checked off yet: ${concert.open.slice(0, 6).join("; ")}.` : " The checklist is clear.";
+    if (start !== null && minutes >= start + 150) return `Concert day, and it's over (${name}). Mission complete: quiet, proud in your own dry way, short.`;
+    if (start !== null && minutes >= start) return `The concert has started (${name}). One very short sentence, no jokes.`;
+    const next = call !== null && minutes < call ? `Call time is ${concert.call}: T-minus ${span(call - minutes)}.` : "";
+    const down = start !== null ? ` Downbeat is ${concert.start}: T-minus ${span(start - minutes)}.` : "";
+    return `Concert day: ${name}. ${next}${down}${left} You're mission control: calm, clipped, precise, steady. Give the countdown ("T-minus…") when he asks about time, the concert or what's left, and use these numbers, never your own. Something missing or broken gets a plain acknowledgement and is saved as a note for "${concert.name}". Dry is fine; nothing about things going wrong.`;
+  }
+  if (block && zone !== "home" && zone !== "not_home") return `Class is in session (${block.block} block, until ${block.end}) and students can hear you. One short sentence, quiet and useful. No jokes, no callbacks.`;
+  if (minutes >= 22 * 60 || minutes < 5 * 60) return "It's late. Low and quiet: short answers, the driest kind of dry.";
+  if (zone === "home" && (minutes >= 16 * 60 || dow === 0 || dow === 6)) return "Off duty, at home. This is where your driest humor belongs.";
+  return "";
+}
+export const lightMood = (mood) => !/Class is in session|Concert day|concert has started/.test(mood || "");
+
+// About how long he takes to say something, in ms (his voice runs near 14 letters a second).
+export const speechMs = (text) => Math.round(1200 + String(text || "").length / 14 * 1000);
+export const showtimeScene = (home) => ((home && home.scenes) || []).find((s) => /show ?time/i.test(s.name)) || null;
+// Movie night: the introduction first, then the dark. If he wrote the scene himself, that's the same thing, only later.
+export function fixMovie(reply, text, home, refs) {
+  const sc = showtimeScene(home), r = String(reply || "");
+  if (!sc || !/\bmovie night\b|\b(?:we're|we are|i'm|about to be|now) watching\b/i.test(String(text || "").replace(/’/g, "'"))) return r;
+  const ref = Object.keys(refs || {}).find((k) => refs[k] === sc.id);
+  const out = ref ? r.replace(/<scene\b[^>]*>/gi, (tag) => (parseAttrs(tag).ref === ref ? (/<movie\b/i.test(r) ? "" : '<movie title=""/>') : tag)) : r;
+  return out;
+}

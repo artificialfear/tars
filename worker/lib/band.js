@@ -10,15 +10,15 @@ import { googleAccessToken, googleScopes } from "./google.js";
 
 // The three spreadsheet ids aren't in this (public) repo: they're kept in the uplink's settings (KV "settings".band,
 // set with POST /settings { band: { progress, admin, hub } }) or the BAND_PROGRESS / BAND_ADMIN / BAND_HUB variables.
-async function sheetIds(env) {
+export async function sheetIds(env) {
   let b = {};
   if (env.KV) { const s = await env.KV.get("settings", "json"); b = (s && s.band) || {}; }
-  const ids = { progress: env.BAND_PROGRESS || b.progress, admin: env.BAND_ADMIN || b.admin, hub: env.BAND_HUB || b.hub };
+  const ids = { progress: env.BAND_PROGRESS || b.progress, admin: env.BAND_ADMIN || b.admin, hub: env.BAND_HUB || b.hub, etiquette: env.BAND_ETIQUETTE || b.etiquette };
   return ids.progress && ids.admin ? ids : null;
 }
 export const validSheetId = (x) => /^[A-Za-z0-9_-]{30,80}$/.test(String(x || ""));
-const BLOCKS = ["1st Block", "3rd Block", "4th Block", "6th Block", "7th Block"];
-const GRADE = { "1st Block": 8, "3rd Block": 7, "4th Block": 7, "6th Block": 6, "7th Block": 6 };
+export const BLOCKS = ["1st Block", "3rd Block", "4th Block", "6th Block", "7th Block"];
+export const GRADE = { "1st Block": 8, "3rd Block": 7, "4th Block": 7, "6th Block": 6, "7th Block": 6 };
 const ENSEMBLE = { "1st Block": "8th Grade Band", "3rd Block": "7th Grade Band", "4th Block": "7th Grade Band", "6th Block": "6th Grade Intermediate Band", "7th Block": "6th Grade Beginning Band" };
 const STALL_DAYS = 14;
 
@@ -33,7 +33,7 @@ async function needIds(env) {
   return ids;
 }
 
-async function batch(env, id, ranges) {
+export async function batch(env, id, ranges) {
   const token = await googleAccessToken(env);
   const q = ranges.map((r) => "ranges=" + encodeURIComponent(r)).join("&");
   const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values:batchGet?${q}&valueRenderOption=FORMATTED_VALUE`, { headers: { Authorization: "Bearer " + token } });
@@ -59,7 +59,7 @@ export async function bandCheck(env) {
 export async function bandWarm(env) {
   const ids = await sheetIds(env);
   if (!ids) return 0;
-  const list = [ids.progress, ids.admin, ids.hub].filter(Boolean);
+  const list = [ids.progress, ids.admin, ids.hub, ids.etiquette].filter(Boolean);
   await Promise.all(list.map((id) => batch(env, id, ["A1"]).catch(() => null)));
   return list.length;
 }
@@ -145,12 +145,13 @@ export async function roster(env, blockText, instrument) {
   return out.join("\n");
 }
 
+const openTasks = (list, id) => { const t = list.filter((c) => c[0] === id && c[1] && !/^true$/i.test(c[3] || "")).map((c) => c[1]); return t.length ? `. Not checked off yet: ${t.slice(0, 8).join("; ")}` : ""; };
 export async function events(env, now = Date.now()) {
   const { admin: ADMIN, hub: HUB } = await needIds(env);
-  const [[ev], [imp]] = await Promise.all([HUB ? batch(env, HUB, ["Events!A2:H100"]) : [[]], batch(env, ADMIN, ["Important Dates!A2:C100"])]);
+  const [[ev, list = []], [imp]] = await Promise.all([HUB ? batch(env, HUB, ["Events!A2:H100", "Checklist!A2:E600"]) : [[], []], batch(env, ADMIN, ["Important Dates!A2:C100"])]);
   const day = 86400000;
   const up = ev.filter((r) => r[1] && parseDate(r[2]) + day > now).sort((a, b) => parseDate(a[2]) - parseDate(b[2]))
-    .map((r) => `- ${r[1]}: ${r[2]}${r[3] ? ", call time " + r[3] : ""}${r[4] ? ", starts " + r[4] : ""}${r[5] ? ", " + r[5] : ""}${r[6] ? " (" + r[6] + ")" : ""}${r[7] ? ". Notes: " + String(r[7]).slice(0, 200) : ""}`);
+    .map((r) => `- ${r[1]}: ${r[2]}${r[3] ? ", call time " + r[3] : ""}${r[4] ? ", starts " + r[4] : ""}${r[5] ? ", " + r[5] : ""}${r[6] ? " (" + r[6] + ")" : ""}${r[7] ? ". Notes: " + String(r[7]).slice(0, 200) : ""}${openTasks(list, r[0])}`);
   const dates = imp.filter((r) => r[0] && parseDate(r[1]) + day > now).map((r) => `- ${r[0]}: ${String(r[1]).split(" ")[0]}${r[2] ? " (" + r[2] + ")" : ""}`);
   return "Upcoming band events (Raven Band Hub):\n" + (up.length ? up.join("\n") : "None listed.") + "\nImportant dates (Band Ninja):\n" + (dates.length ? dates.join("\n") : "None listed.");
 }

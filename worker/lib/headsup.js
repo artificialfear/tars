@@ -25,6 +25,13 @@ export function blockStarting({ minutes, dow, ymd, s }) {
   return b ? { block: b[0], start: b[1], end: b[2], startMin: mins(b[1]), endMin: mins(b[2]), ifDay: list === BLOCKS.if } : null;
 }
 
+// The band class in session right now: { block: "4th", end: "11:13" }, or null (worker 2.37: his tone in class, and which class a note is about).
+export function blockNow({ minutes, dow, ymd, s }) {
+  if (dow < 1 || dow > 5) return null;
+  const b = (dow === ifDow(ymd, s) ? BLOCKS.if : BLOCKS.regular).find(([, start, end]) => minutes >= mins(start) && minutes < mins(end));
+  return b ? { block: b[0], end: clock(mins(b[2])) } : null;
+}
+
 // No band today: an all-day calendar event that says so.
 export const NO_SCHOOL_RE = /\b(no school|no students|holiday|winter break|spring break|fall break|thanksgiving break|teacher work ?day|planning day|professional (learning|development) day|school closed|closed)\b/i;
 export function noSchool(events) {

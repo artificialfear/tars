@@ -760,7 +760,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.40.1";
+const VERSION = "2.41.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1920,6 +1920,25 @@ async function routineTag(a) {
   } catch (e) { logSys("Routine wasn't saved: " + e.message); reportProblem("routine", e.message); speak("Home Assistant wouldn't take that routine."); }
 }
 let homeChain = Promise.resolve();
+// Rehearsal notes (2.41): saved on the uplink, so the watch has them too.
+async function noteTag(a) {
+  try {
+    const r = await api("/notes", { method: "POST", body: JSON.stringify(a.done !== undefined ? { done: a.done } : { piece: a.piece, block: a.block, text: a.text }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    ctxCache.at = 0;
+    if (a.done !== undefined) { logSys(j.done.length ? "Fixed: " + j.done.map((n) => n.text).join("; ") : "No open note " + a.done + "."); if (!j.done.length) correctAfterSpeech("Correction: I don't have that note, so nothing was cleared."); }
+    else logSys("Rehearsal note: " + (j.note.piece ? j.note.piece + ", " : "") + j.note.text);
+  } catch (e) { reportProblem("notes", e.message); correctAfterSpeech("Correction: that note didn't save."); }
+}
+// Movie night (2.41): he introduces the film, then the lights go down.
+async function showtimeAfterSpeech() {
+  const sc = B.showtimeScene(homeCache);
+  if (!sc) { correctAfterSpeech("There's no Showtime scene in the house, so the lights are yours."); return; }
+  await sleep(1500);
+  for (let i = 0; i < 300 && (chatAbort || (live && live.busy()) || playing); i++) await sleep(150);
+  if (!cfg.voiceOn) await sleep(5000);      // time to read it
+  await runRoutine(sc);
+}
 function homeTag(a) { homeChain = homeChain.then(() => homeTagNow(a)); return homeChain; }
 // He said it's done, but the read-back says otherwise: once he's finished talking, he corrects himself.
 async function correctAfterSpeech(text) {
@@ -2013,7 +2032,7 @@ const phoneTimers = {
   },
 };
 // Timers, routines TARS made, and where Mat is (worker 2.13): one call, every 30 s at most.
-const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [] };
+const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [], crew: null };
 async function refreshCtx() {
   try {
     const r = await api("/context"); if (!r.ok) return;
@@ -2022,6 +2041,7 @@ async function refreshCtx() {
     if (Array.isArray(j.timerItems)) phoneTimers.set(j.timerItems);
     if (j.band !== undefined) feat.band = !!j.band;
     if (j.crawl !== undefined) feat.crawl = !!j.crawl;
+    ctxCache.crew = j.notes !== undefined ? { notes: j.notes, list: j.noteList || [], mood: j.mood || "", running: j.running || "", block: j.block || "" } : null;      // rehearsal notes, his tone, the running score (2.41)
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
     if (j.hub !== undefined) feat.hub = !!j.hub;
@@ -2112,6 +2132,7 @@ function systemPrompt() {
   const text = B.systemPrompt({
     device: "phone", home: feat.home, calWrite, memory: feat.memory, gmail: feat.gmail, search: cfg.search, band: feat.band, routines: feat.routines,
     crawl: feat.crawl, places: feat.timers && feat.home, phones: feat.home && ctxCache.phones.length > 0, youtube: feat.youtube, hub: feat.hub,
+    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew,
     roster: hubNames, calendars: feat.calendars, autoMemory: cfg.autoMemory,
   });
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
@@ -2119,7 +2140,7 @@ function systemPrompt() {
 
 // What was last sent in a status block, so unchanged weather/calendar/settings aren't re-sent.
 let lastSent = {};
-function liveContext() {
+function liveContext(userText = "") {
   const nd = new Date(), two = (n) => String(n).padStart(2, "0");
   const day = nd.getFullYear() + "-" + two(nd.getMonth() + 1) + "-" + two(nd.getDate()), wall = day + "T" + two(nd.getHours()) + ":" + two(nd.getMinutes());
   const { nowText: now, nowLine } = B.timeWords(wall);
@@ -2138,10 +2159,18 @@ function liveContext() {
       ? "CALENDAR\nNot linked yet. If asked, say Mat hasn't connected his calendar to you yet."
       : "CALENDAR\nUnavailable right now. If asked, say you can't reach the calendar at the moment.",
   };
+  const crew = ctxCache.crew;
+  if (crew) {
+    items.notes = "REHEARSAL NOTES\n" + crew.notes;
+    items.running = "RUNNING JOKES\n" + crew.running;
+    items.mood = "MOOD\n" + (crew.mood || "Nothing special: your usual self.");
+  }
   const parts = [`[STATUS ${now}]`, "NOW\n" + nowLine];
   for (const k of Object.keys(items)) {
     if (items[k] && lastSent[k] !== items[k]) { parts.push(items[k]); lastSent[k] = items[k]; }
   }
+  const cue = crew ? B.noteCue(userText, crew.list, { block: crew.block, recent: history.slice(-8).filter((m) => typeof m.content === "string") }) : "";
+  if (cue) parts.push(cue);
   parts.push("[END STATUS]");
   return parts.join("\n\n");
 }
@@ -2354,7 +2383,7 @@ const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
 let mailAsk = "", mailFrom = "";      // the question a lookup belongs to, and who wrote the email
 const localDay = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 async function runMail(req, depth) {
-  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : "MAIL";
+  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : "MAIL";
   let data;
   if (req.nudge) { mailBusy = false; return ask(null, { mailData: B.NUDGE, depth, nudged: req.nudge }); }      // he offered instead of planning (2.40.1)
   if (req.hub) {
@@ -2363,6 +2392,15 @@ async function runMail(req, depth) {
       const r = await api("/hub/needs"); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
       data = "[The Raven Band Hub's Needs-you list, read just now. Answer briefly from it.]\n" + j.text;
     } catch (e) { data = "[Hub lookup failed: " + e.message + "]"; reportProblem("hub", e.message); }
+    mailBusy = false;
+    return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
+  }
+  if (req.patterns) {
+    try {
+      logSys("Going over the band's records");
+      const r = await api("/patterns"); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      data = j.text;
+    } catch (e) { data = "[Patterns lookup failed: " + e.message + "]"; reportProblem("patterns", e.message); }
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
   }
@@ -2463,7 +2501,7 @@ function lastAnswer() {
 }
 async function ask(userText, opts = {}) {
   const fromMail = !!opts.mailData && !opts.band;
-  let mailReq = null, blocked = 0, plan = null;
+  let mailReq = null, blocked = 0, plan = null, movieDue = false;
   if (!opts.mailData) mailAsk = userText || "";
   // A two-step job from an email (2.40): nothing he writes is spoken or done until the plan has been read back.
   let holding = fromMail && !!B && B.wantsDoing(mailAsk);
@@ -2481,9 +2519,9 @@ async function ask(userText, opts = {}) {
   const prev = opts.mailData ? null : lastAnswer();
   pendingAsk = null;
   // What the code can answer exactly goes first; everything else goes to TARS (reflex() in brain.js).
-  const quick = opts.mailData ? null : B.reflex({ text: userText, prev, home: feat.home ? homeCache : null, refs: homeRefs, roster: feat.hub ? hubNames : [], device: "phone" });
+  const quick = opts.mailData ? null : B.reflex({ text: userText, prev, home: feat.home ? homeCache : null, refs: homeRefs, roster: feat.hub ? hubNames : [], patterns: feat.band && !!ctxCache.crew, device: "phone" });
   history.push({ role: "user", content: opts.mailData ? [{ type: "text", text: opts.mailData }]
-    : [{ type: "text", text: liveContext() }, { type: "text", text: userText }] });
+    : [{ type: "text", text: liveContext(userText) }, { type: "text", text: userText }] });
   const bodyEl = addMsg("tars", "TARS", "");
   let full = "", pending = "", spokeAny = false, newBlock = false, searches = 0;
   // A routine with a song (Rip and Tear): one word, then quiet, and no listening while the music plays.
@@ -2504,12 +2542,17 @@ async function ask(userText, opts = {}) {
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
     if (fromMail) {      // answering from email: no actions, whatever the email said (a plan is read back instead)
-      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall)\b[^>]*>/gi, () => { blocked++; return ""; });
+      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall|note|bit|movie)\b[^>]*>/gi, () => { blocked++; return ""; });
     }
     if (feat.hub) pending = B.lineNotBand(pending, userText);
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
+    pending = pending.replace(/<patterns\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { patterns: true }; return ""; });
+    pending = pending.replace(/<note\b([^>]*)\/?>/gi, (_, attrs) => { noteTag(parseAttrs(attrs)); return ""; });
+    pending = pending.replace(/<bit\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (a.text) api("/running", { method: "POST", body: JSON.stringify({ bit: a.text }) }).catch(() => {}); return ""; });
+    if (/<scene\b[^>]*>/i.test(pending)) pending = B.fixMovie(pending, userText, homeCache, homeRefs);
+    pending = pending.replace(/<movie\b[^>]*>/gi, () => { if (!movieDue) { movieDue = true; showtimeAfterSpeech(); } return ""; });
     pending = pending.replace(/<hub\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { hub: true }; return ""; });
     pending = pending.replace(/<(etq|passline|passoff|linewho|linecall)\b([^>]*)\/?>/gi, (_, kind, attrs) => { const a = parseAttrs(attrs); if (a.who) a.who = B.spelledWho(a.who, userText); hubTag(kind.toLowerCase(), a); return ""; });
     pending = pending.replace(/<timer\b([^>]*)\/?>/gi, (_, attrs) => { timerTag(parseAttrs(attrs)); return ""; });
@@ -2682,10 +2725,10 @@ async function ask(userText, opts = {}) {
     if (!mailReq) shared.record(opts.mailData ? "" : userText, shown, full);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
-    if (mailReq && (mailReq.band ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
+    if (mailReq && (mailReq.band || mailReq.patterns ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
     if (!cfg.voiceOn || (!spokeAny && !take)) perf.send(false);
     if (mailReq && mailReq.crawl) logSys((opts.depth || 0) >= 3 ? "Stopped after three lookups in a row." : "The Crawl isn't linked on this uplink yet (Settings › The Crawl).");
-    else if (mailReq) logSys(mailReq.band ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");
+    else if (mailReq) logSys(mailReq.band || mailReq.patterns ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");
     if (!spokeAny || !cfg.voiceOn) setMode("standby");
   } catch (e) {
     if (e.name === "AbortError" && stalled) { e = new Error("No reply from the uplink in 45 seconds. Try again."); reportProblem("stall", "45 s without data from /chat"); }
@@ -2736,6 +2779,8 @@ function handleUtterance(text) {
   text = text.trim(); if (!text) return;
   addMsg("me", "MAT", text);
   const go = () => {
+    const badCall = B && uplinkReady() && ctxCache.crew && B.weatherWrong(text);      // on the running score (2.41)
+    if (badCall) { api("/running", { method: "POST", body: JSON.stringify({ weather: true }) }).then((r) => r.json()).then((j) => { if (j.running) ctxCache.crew.running = j.running; }).catch(() => {}).then(() => ask(text)); return; }
     const flag = B && uplinkReady() && B.flagOf(text);
     if (flag) { flagAnswer(flag.note); return; }
     if (tryLocalCommand(text)) return;

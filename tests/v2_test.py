@@ -25,6 +25,8 @@ def pcm(seconds=0.4, freq=220):
     n = int(44100 * seconds)
     return b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * freq * i / 44100))) for i in range(n))
 
+B_text = lambda page: page.evaluate("lastAnswer().text.trim()")
+
 srv = subprocess.Popen([sys.executable, "-m", "http.server", "8001"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8)
 try:
@@ -96,6 +98,12 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
             if path == "/context":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True, "hub": True}))
+            if path == "/notes":
+                state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "note": {"id": "n2", **body}}))
+            if path == "/patterns":
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "PATTERN DATA"}))
+            if path == "/running":
+                state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "running": "Score: wrong about the weather 3 times"}))
             if path == "/hub/needs":
                 state.setdefault("hubneeds", []).append(1)
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "text": "Needs Mat (1):\n- Pass-off videos to review: 3 videos"}))
@@ -459,6 +467,21 @@ try:
         n_post = len(state["posts"]); state["replies"].append(['<mail q="audition"/>']); state["replies"].append(['It is January ninth. <tell who="Emily" text="gift cards"/><passoff who="Rio" num="3"/>'])
         page.evaluate("handleUtterance('what does the audition email say')"); page.wait_for_timeout(3000)
         check(not [p for p in state["posts"][n_post:] if p[0] in ("/hub/do", "/tell")], "phone: an email can't send messages or mark students")
+        # rehearsal notes, patterns, the score and movie night (2.41)
+        page.evaluate("""feat.band = true; feat.home = true; ctxCache.crew = { notes: "- [n1] Star Taker (3rd block), Friday: Trumpets rushing at measure 24", list: [{ id: "n1", piece: "Star Taker", block: "3rd", text: "Trumpets rushing at measure 24" }], mood: "Off duty, at home.", running: "Score: wrong about the weather 2 times", block: "" }""")
+        state["replies"].append(['<note piece="Joy" text="Flutes flat"/>Noted.']); page.evaluate("handleUtterance('flutes are flat in Joy')"); page.wait_for_timeout(1500)
+        check([b for (pth, b) in state["posts"] if pth == "/notes"][-1:] == [{"piece": "Joy", "text": "Flutes flat"}] and B_text(page) == "Noted.", "phone: a rehearsal note is saved")
+        state["replies"].append(["Go. Trumpets, watch twenty-four."]); page.evaluate("handleUtterance(\"let's run Star Taker\")"); page.wait_for_timeout(1500)
+        sent = state["chat"][-1]["messages"][-1]["content"][0]["text"]
+        check("BEFORE HE STARTS" in sent and "measure 24" in sent and "Rehearsal notes:" in state["chat"][-1]["system"][0]["text"], "phone: the note comes back before he starts")
+        n_chat = len(state["chat"]); state["replies"].append(["Third block has gone quiet."]); page.evaluate("handleUtterance('anything I should know')"); page.wait_for_timeout(2000)
+        check(len(state["chat"]) == n_chat + 1 and "PATTERN DATA" in state["chat"][-1]["messages"][-1]["content"][0]["text"], "phone: patterns go straight to the records")
+        state["replies"].append(["Noted."]); page.evaluate("handleUtterance('you were wrong about the weather')"); page.wait_for_timeout(1500)
+        check([b for (pth, b) in state["posts"] if pth == "/running"] == [{"weather": True}] and "3 times" in page.evaluate("ctxCache.crew.running"), "phone: a bad forecast goes on the score")
+        page.evaluate("cfg.voiceOn = true; liveReady = () => false; window.ranAt = 0; window.quietAt = 0; runRoutine = async (sc) => { window.ranAt = performance.now(); window.ranName = sc.name; window.wasPlaying = !!playing; }; homeCache.scenes = [{ id: 'scene.its_showtime', name: \"It's Showtime\" }]; homeRefs.s1 = 'scene.its_showtime'")
+        state["replies"].append(['Alien. Seven crew, one cat, one problem. ', '<movie title="Alien"/>']); page.evaluate("handleUtterance(\"movie night, we're watching Alien\")"); page.wait_for_timeout(700)
+        early = page.evaluate("ranAt"); page.wait_for_function("ranAt > 0", timeout=15000)
+        check(early == 0 and page.evaluate("ranName") == "It's Showtime" and not page.evaluate("wasPlaying"), "phone: the film is introduced, then the lights go down")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:
