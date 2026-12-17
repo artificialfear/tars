@@ -69,7 +69,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.37.0";
+const VERSION = "2.37.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1326,7 +1326,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       return { ...grade(c, said, u.searches, device), reply: said + (plan ? "" : looked ? "" : " (didn't look in the email)"), ms: Date.now() - t0 };
     }
     const g = brain.guardGear(brain.fixDelete(brain.fixYears(raw, today), device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
-    const reply = brain.fixMovie(g.reply, c.q, WORLD.home, lights.refs) + (g.ask ? " " + g.ask : "");
+    const reply = brain.fixMovie(brain.fixNotes(brain.noWhatIf(g.reply, c.q), c.q, WORLD.notes), c.q, WORLD.home, lights.refs) + (g.ask ? " " + g.ask : "");
     return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
   const one = async (c) => {
@@ -1563,6 +1563,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
 
   // Carry out the tags.
   reply = brain.fixYears(brain.fixSpelled(reply, userText), today);
+  reply = brain.noWhatIf(reply, userText);
+  if (!fromMail) reply = brain.fixNotes(reply, userText, crew ? crew.notes : []);
   if (homeOn && !fromMail) reply = brain.fixMovie(reply, userText, home, lights.refs);
   const actionsFrom = Date.now();
   // A reminder goes on The Crawl by itself; if he also wrote a quest tag for the same thing, only that one is added.
