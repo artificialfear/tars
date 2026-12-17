@@ -405,3 +405,8 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - worker/lib/hub.js houseCall/houseBody/houseSay; KV settings.house.url (never in this repo) and KV house:items (names, 12 h).
 - Connect: deploy TarsBridge.gs as its own web app (Execute as Me, Only myself), then POST /settings { house: { url } }. { house: { clear: true } } turns it off.
 - Mat plans to rework the Home Hub app itself in another chat; TarsBridge.gs depends on the Code.gs functions listed at its top.
+
+## Vinyl and cooking (worker 2.39 / app 2.43, 2026-12-16)
+- vinyl.js reads Records by column position (A..I, R..V, Y, and M for track lists): if the Vault's columns ever move, fix readVault. Spins go to the
+  Vault's /exec with the passcode; Vault code unchanged. Routes: /vinyl, /vinyl/code, /cook.
+- cook.js: KV "cook" lasts 3 h after the last step. The recipe comes from Claude as tool data (RECIPE_TOOL) or a page's JSON-LD Recipe.

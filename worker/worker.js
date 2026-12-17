@@ -60,6 +60,8 @@ import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
 import { listNotes, addNote, doneNote, getRunning, bumpScore, addBit } from "./lib/notes.js";
+import { vinylReady, canSpin, vinylLookup, spin, pingVault, validVaultUrl, dropVault } from "./lib/vinyl.js";
+import { getCook, startCook, stepCook, cookText } from "./lib/cook.js";
 import { patterns, patternsIntro, readShow } from "./lib/patterns.js";
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
@@ -69,7 +71,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.38.1";
+const VERSION = "2.39.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -434,6 +436,17 @@ export default {
             if (body.welcome && typeof body.welcome.enabled === "boolean") s.welcome.enabled = body.welcome.enabled;
             // The Raven Band Hub's /exec link (worker 2.28; kept here, not in the public repo).
             if (body.hub) { if (body.hub.clear) delete s.hub; else if (validHubUrl(body.hub.url)) s.hub = { url: body.hub.url }; }
+            // The Vinyl Vault (worker 2.39): its sheet, whose records are Mat's, its app link, and the family passcode (kept apart, never sent back).
+            if (body.vinyl) {
+              if (body.vinyl.clear) { delete s.vinyl; await env.KV.delete("vinyl:code"); }
+              else {
+                const v = (s.vinyl = s.vinyl || { owner: "Mat" });
+                if (validSheetId(body.vinyl.sheet)) v.sheet = body.vinyl.sheet;
+                if (validVaultUrl(body.vinyl.url)) v.url = body.vinyl.url;
+                if (body.vinyl.owner) v.owner = String(body.vinyl.owner).slice(0, 40);
+                dropVault();
+              }
+            }
             // The Graham Home Hub's own link for TARS (worker 2.38).
             if (body.house) { if (body.house.clear) { delete s.house; await env.KV.delete("house:items"); } else if (validHubUrl(body.house.url)) s.house = { url: body.house.url }; }
             if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub", "etiquette"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
@@ -493,7 +506,7 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew, house] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew, house, vinyl, cook] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
@@ -505,10 +518,38 @@ export default {
             hubReady(env).catch(() => false),
             crewParts(env, tz).catch((e) => { log("crew", e.message); return null; }),
             houseItems(env).catch(() => null),
+            vinylReady(env).catch(() => false),
+            getCook(env).catch(() => null),
           ]);
           const tone = crew && crewText(crew, loc);
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
-            phones: phones.map((p) => p.name), youtube, hub, house });
+            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, cooking: cookText(cook) });
+        }
+        // The Vinyl Vault (worker 2.39): the phone's lookups and spins, and the family passcode (checked with the Vault before it's kept).
+        case "/vinyl": {
+          try {
+            if (request.method === "POST") return json(await spin(env, { record: body.record, undo: body.undo }));
+            const pick = url.searchParams.get("pick"), find = url.searchParams.get("find");
+            const r = await vinylLookup(env, find ? { find } : pick ? { pick } : { stats: 1 }, { today: fmtWall(toWall(new Date(), tz), true) });
+            return json({ ok: true, ...r, canSpin: await canSpin(env) });
+          } catch (e) { log("vinyl", e.message); return json({ ok: false, error: e.message, say: "Correction: " + e.message }, 502); }
+        }
+        case "/vinyl/code": {
+          if (request.method !== "POST" || !env.KV) return json({ ok: true, set: !!(env.KV && (await env.KV.get("vinyl:code"))) });
+          let code = String(body.code || "").trim(); try { if (/^https?:/i.test(code)) code = new URL(code).searchParams.get("code") || ""; } catch { code = ""; }
+          if (!code || code.length > 100) return json({ error: "That isn't a passcode or an invite link." }, 400);
+          const was = await env.KV.get("vinyl:code"); await env.KV.put("vinyl:code", code);
+          try { await pingVault(env); return json({ ok: true, set: true }); }
+          catch (e) { if (was) await env.KV.put("vinyl:code", was); else await env.KV.delete("vinyl:code"); return json({ error: e.message.replace(/ Check it in.*$/, "") }, 400); }
+        }
+        // Cooking (worker 2.39): start a recipe, or move to a step.
+        case "/cook": {
+          if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
+          try {
+            if (request.method !== "POST") return json({ ok: true, cooking: cookText(await getCook(env)) });
+            if (body.go) return json({ ok: true, ...(await stepCook(env, body.go)) });
+            return json({ ok: true, say: (await startCook(env, body, { make: recipeMaker(env), notes: await foodNotes(env) })).say });
+          } catch (e) { log("cook", e.message); return json({ ok: false, error: e.message, say: "Correction: " + e.message }, 502); }
         }
         // The Graham Home Hub (worker 2.38): what the house needs, and the phone's <chore> and <shop> tags.
         case "/house": {
@@ -1176,7 +1217,7 @@ async function slowContext(env, tz, homeOn, saved) {
     const lastTurn = convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0;
     if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at && c.at > lastTurn) return { ...c.v, warm: true };
   }
-  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, house] = await Promise.all([
+  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, house, vinyl] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     homeOn ? listHome(env).catch(() => null) : null,
@@ -1190,10 +1231,11 @@ async function slowContext(env, tz, homeOn, saved) {
     ytReady(env).catch(() => false),
     hubReady(env).catch(() => false),
     houseItems(env).catch(() => null),
+    vinylReady(env).catch(() => false),
   ]);
   const roster = hub && env.KV ? ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [] : [];
   const show = band ? await showNow(env, tz).catch(() => null) : null;
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show, house };
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show, house, vinyl };
 }
 
 /* ---- rehearsal notes, his mood, the running score (worker 2.37) ---- */
@@ -1235,7 +1277,7 @@ function askSystem(env, slow, homeOn, device) {
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
     phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [],
-    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, device });
+    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, vinyl: !!slow.vinyl, cook: !!env.KV, device });
 }
 
 function askTools(tz) {
@@ -1292,7 +1334,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
   const tz = tzOf(env);
   const every = CASES.concat(await kvGet(env, "score:cases", []));
   const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
-  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, house: WORLD.house, device });
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, house: WORLD.house, vinyl: true, cook: true, device });
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
@@ -1302,7 +1344,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       calendar: cal, memory: WORLD.memory, lightsText: lights.text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones, ...worldCrew(c, now, before) });
     const t0 = Date.now();
-    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, device });
+    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, cooking: !!c.cooking, device });
     if (quick) return { ...grade(c, quick, 0, device), reply: quick, ms: Date.now() - t0 };
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     const messages = [...before.map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }];
@@ -1386,13 +1428,14 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const homeOn = homeReady(env);
   // The slow parts (Google, Home Assistant, weather…) come from /warm when the watch fetched them in the last
   // 30 s while Mat was talking; the quick ones (memory, conversation, timers) are always read fresh.
-  const [slow, memory, persona, convo, alarms, places] = await Promise.all([
+  const [slow, memory, persona, convo, alarms, places, cook] = await Promise.all([
     slowContext(env, tz, homeOn, true),
     env.KV ? kvGet(env, "memory", []) : null,
     env.KV ? kvGet(env, "persona", null) : null,
     env.KV ? kvGet(env, "convo", []) : [],
     env.KV ? listAlarms(env).catch(() => []) : [],
     env.KV ? listPlaces(env).catch(() => []) : [],
+    getCook(env).catch(() => null),
   ]);
   const { weather, cal, home, media, gmail, routines, loc, band, crawl, youtube, hub } = slow;
   const phones = slow.phones || [];
@@ -1406,7 +1449,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const crew = env.KV ? await crewParts(env, tz, slow).catch((e) => { log("crew", e.message); return null; }) : null;
   const tone = crew ? crewText({ ...crew, convo }, loc) : {};
   const status = brain.statusBlock({
-    notes: tone.notes, mood: tone.mood, running: tone.running,
+    notes: tone.notes, mood: tone.mood, running: tone.running, cooking: cookText(cook),
     cue: crew ? brain.noteCue(userText, crew.notes, { block: crew.block ? crew.block.block : "", recent: (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 60 * 60000) }) : "",
     nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8, smallHours(fmtWall(nowWall))), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null, smallHours(fmtWall(nowWall))),
@@ -1472,7 +1515,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   // His last answer, if it's under 5 minutes old: what "yes", "Casey too" and "close it" are about.
   const lastTurn = recent[recent.length - 1], prev = lastTurn && lastTurn.role === "assistant" && Date.now() - Date.parse(lastTurn.at) < 5 * 60000 ? lastTurn : null;
-  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, device: "watch" });
+  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, cooking: !!cook, device: "watch" });
   if (quick && sentencer) sentencer.push(quick);
   let reply = quick || await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
@@ -1491,7 +1534,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     timing.follow = (timing.follow || 0) + Date.now() - f0;      // Claude's second pass, after the data came back
     return r;
   };
-  let nudged = false;
+  let nudged = false, crate = null;      // crate: the records he's picking from
   for (let depth = 0; depth < 4; depth++) {
     if (fromMail && !nudged && brain.needsNudge(reply, userText)) {      // he offered instead of planning (worker 2.36.1)
       nudged = true;
@@ -1500,8 +1543,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       reply = await run(null, { noSearch: true });
       if (brain.needsNudge(reply, userText)) { reply = before; break; }
     }
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house");
-    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house" || x.type === "vinyl");
+    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "vinyl" && !slow.vinyl) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
     if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
     let data;
@@ -1518,6 +1561,15 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     if (t.type === "hub") {
       try { const r = await hubCall(env, { action: "needs" }); if (!r.ok) throw new Error(r.error || "no list"); data = "[The Raven Band Hub's Needs-you list, read just now. Answer briefly from it.]\n" + r.text; }
       catch (e) { data = "[Hub lookup failed: " + e.message + "]"; log("hub", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
+      looked = true;
+      reply = await followUp();
+      continue;
+    }
+    if (t.type === "vinyl") {
+      try { const r = await vinylLookup(env, t, { today }); data = brain.vinylData(r.text, userText, !!r.crate); crate = r.crate || null; }
+      catch (e) { data = "[Vinyl Vault lookup failed: " + e.message + "]"; log("vinyl", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
@@ -1607,8 +1659,11 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   }
   const held = fromMail ? { plan: "" } : brain.guardTell(reply, userText, prev && prev.text, (who) => !!phoneFor(phones, who));
   if (held.plan) { reply = held.reply; extra.push(held.ask); plan = { tags: held.plan, say: held.ask }; act("plan", true, "message waiting for a yes"); }
+  // He picked a record: the lights and the spin wait for a yes (worker 2.39).
+  const tonight = crate && !plan ? brain.vinylPlan(reply, crate, homeOn ? home : null, lights.refs, await canSpin(env).catch(() => false)) : null;
+  if (tonight) { plan = tonight; extra.push(tonight.say); act("plan", true, "lights and the spin, waiting for a yes"); }
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns", "house"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns", "house", "vinyl"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -1617,6 +1672,14 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
         if (!items.some((m) => m.text.toLowerCase() === text.toLowerCase())) items.push({ id: crypto.randomUUID().slice(0, 8), text, at: new Date().toISOString() });
         await kvPutRetry(env, "memory", JSON.stringify(items.slice(-150)));
         act("remember", true, text);
+      } else if (t.type === "spin" && slow.vinyl) {
+        const r = await spin(env, t); act("spin", r.ok, r.say); extra.push(r.say);
+      } else if (t.type === "cook" && env.KV) {
+        const r = await startCook(env, t, { make: recipeMaker(env), notes: (memory || []).map((m) => m.text) });
+        act("cook", true, r.cook.title + ", " + r.cook.steps.length + " steps"); extra.push(r.say);
+      } else if (t.type === "step" && env.KV) {
+        const r = await stepCook(env, t.go); act("step", true, String(t.go || "next")); extra.push(r.say);
+        if (r.plan) plan = { tags: r.plan, say: r.say };
       } else if ((t.type === "chore" || t.type === "shop") && slow.house) {
         const r = await houseCall(env, houseBody(t.type, t)), h = houseSay(t.type, t, r);
         act(t.type, !!r.ok, r.ok ? r.text : r.confirm ? "asked first" : r.ask ? "asked which" : r.error);
@@ -1801,6 +1864,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
       else if (t.type === "tell") extra.push("Correction: that message didn't go through.");
+      else if (t.type === "spin" || t.type === "cook" || t.type === "step") extra.push("Correction: " + e.message);
       else if (t.type === "chore" || t.type === "shop") extra.push(houseSay(t.type, t, { error: e.message }).say);
       else if (t.type === "note") extra.push("Correction: that note didn't save.");
       else if (t.type === "movie") extra.push("The house didn't answer, so the lights are yours.");
@@ -2043,6 +2107,15 @@ function hubBodyOf(t) {
 
 // Every student's "First Last" from the Hub, kept 12 h in KV for the speech hints and TARS's spelling (worker 2.30).
 const ROSTER_MS = 12 * 3600 * 1000;
+// Claude writes the recipe as data, not as talk (worker 2.39).
+const recipeMaker = (env) => async (prompt, tool) => {
+  const r = await callClaude(env, { model: model(env), max_tokens: 4000, thinking: { type: "disabled" }, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages: [{ role: "user", content: prompt }] });
+  if (!r.ok) throw new Error("I couldn't work out that recipe (Claude " + r.status + ").");
+  const j = await r.json(); if (j.usage) { const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 }; addUsage(u, j.usage); await recordSpend(env, u).catch(() => {}); }
+  const t = (j.content || []).find((b) => b.type === "tool_use"); if (!t || j.stop_reason === "max_tokens") throw new Error("I couldn't work out that recipe. Try again.");
+  return t.input;
+};
+const foodNotes = async (env) => (await kvGet(env, "memory", [])).map((m) => m.text);
 // What the Home Hub tracks, by name (worker 2.38): the same 12 h copy. null = the Home Hub isn't connected.
 async function houseItems(env) {
   if (!(await houseReady(env).catch(() => false))) return null;
