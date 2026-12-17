@@ -393,3 +393,10 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Public repo: never commit student names, sheet IDs, tokens or home coordinates (band sheet IDs live in KV settings.band).
 - Known issues: leave-by has no live traffic; the sccpss.com email rule may be noisy; no HA backup timer if the watch dies mid-song; evening days aren't editable in the app; the old "Stand Down button missing" question (which screen) was never answered.
 - Next: install build 15, use TARS normally for a day, then read Settings › RESPONSE SPEED (or GET /perf) and fix the slowest stage; test the evening wrap-up; test the greeting toggle, listen window and countdown on the watch; build the animated slabs if Mat approves the mockup; tune leave-by/email after real alerts; maybe an HA safety timer for Rip and Tear and editable wrap-up days. Watch face is parked.
+
+## Crew features (worker 2.37 / app 2.41, 2026-12-16)
+- worker/lib/notes.js (KV "rehearsal", "running"), worker/lib/patterns.js (reads the band sheets and the etiquette tracker; KV "hub:show" holds
+  events, open checklist tasks and piece titles, never students). Tone, cue and callback rules are pure functions at the end of brain.js.
+- Status sections: REHEARSAL NOTES, RUNNING JOKES, MOOD, and BEFORE HE STARTS (the cue). The phone gets them from /context.
+- Routes: /notes, /patterns, /running. Tags: <note>, <patterns/>, <bit>, <movie>.
+- Patterns are never spoken unprompted (Mat turned heads-ups off).

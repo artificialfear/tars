@@ -1526,5 +1526,92 @@ env.HA_TOKEN = "tok";
   gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo");
 }
 
+// --- 2.37: rehearsal notes, patterns, moods, running jokes, movie night
+{
+  const B = await import("../worker/lib/brain.js"), P = await import("../worker/lib/patterns.js"), N = await import("../worker/lib/notes.js"), H = await import("../worker/lib/headsup.js");
+  const notes = [{ id: "n1", day: "2026-12-11", piece: "Star Taker", block: "3rd", text: "Trumpets rushing at measure 24" }, { id: "n2", day: "2026-12-12", piece: "Joy", block: "1st", text: "Flutes flat", done: "x" }, { id: "n3", day: "2026-12-12", piece: "Joy", block: "1st", text: "Oboes late at 30" }];
+  const cue = (t, o) => /measure 24/.test(B.noteCue(t, notes, o));
+  check(cue("okay let's run Star Taker") && cue("10 minutes warm ups then 20 on star taker") && cue("let's play startaker") && cue("start rehearsal", { block: "3rd" }), "2.37: an open note comes back when he starts the piece or the class");
+  check(!cue("trumpets are rushing at measure 24 in Star Taker") && !cue("what did I say about Star Taker") && !cue("let's run Turbo Rock") && !cue("remind me to run Star Taker tomorrow") && !cue("turn on the lamp") && !cue("start rehearsal", { block: "4th" }) && !cue("enjoy running Joyful"), "2.37: and stays quiet otherwise");
+  check(!cue("run Star Taker again", { recent: [{ role: "assistant", text: "Trumpets, rushing at measure 24." }] }), "2.37: not twice in the same rehearsal");
+  check(B.pieceName("startaker", ["Star Taker", "Joy"]) === "Star Taker" && B.pieceName("Nevixis", ["Nevesxis"]) === "Nevesxis" && B.pieceName("Hoedown", ["Star Taker"]) === "Hoedown", "2.37: titles are spelled like the Hub's");
+  // patterns
+  check(["anything I should know", "TARS, anything I should know?", "is there anything I should know about today", "notice any patterns lately", "what am I missing"].every(B.asksPatterns) && !["anything I should know about the dentist", "what should I wear", "is there anything on my calendar", "what do you notice about this chord"].some(B.asksPatterns), "2.37: the patterns question is recognised");
+  const A = (w, b, s, ...d) => [w, b, "Gifted", s, ...d, "16"];
+  const arch = [A("2026-12-04", "6th", "Vale, Nico", "NI", "", "NI", "", ""), A("2026-12-11", "6th", "Vale, Nico", "", "", "", "NI, MM", ""), A("2026-10-23", "6th", "Orr, Pia", "NI", "NI", "NI", "", ""), A("2026-12-11", "1st", "Orr, Pia", "3", "NP", "", "", "")];
+  const marks = P.etqMarks(arch, { "6th Block": [["Vale, Nico", "G", "NI", "", "", "NI", ""]] }, "2026-12-16"), reps = P.etqRepeats(marks, { NI: "No Instrument" }, "2026-12-16");
+  check(reps.length === 1 && reps[0].who === "Nico Vale" && reps[0].n === 4 && reps[0].last === "2026-12-14" && reps[0].what === "no instrument", "2.37: same mark three times in four weeks: " + JSON.stringify(reps));
+  check(P.etqMarks([...arch, A("2026-12-18", "6th", "Vale, Nico", "NI")], { "6th Block": [["Vale, Nico", "G", "NI"]] }, "2026-12-16").filter((m) => m.day === "2026-12-14").length === 1, "2.37: a week already archived isn't counted twice");
+  check(P.fridayOf("2026-12-16") === "2026-12-18" && P.fridayOf("2026-12-19") === "2026-12-18" && P.fridayOf("2026-12-20") === "2026-12-18" && P.sheetDay("Dec 9, 2026") === "2026-12-09" && P.sheetDay("12/1/2026 8:00") === "2026-12-01", "2.37: sheet dates");
+  const lg = (n, d, b) => Array.from({ length: n }, () => [d, "x", b]);
+  const q = P.quietBlocks([...lg(12, "12/1/2026", "3rd Block"), ...lg(2, "12/10/2026", "3rd Block"), ...lg(3, "11/20/2026", "4th Block"), ...lg(9, "12/14/2026", "1st Block")], "2026-12-16");
+  check(q.length === 2 && /3rd Block: pass-offs dropped to 2 .* from 12/.test(q[0]) && /4th Block: no pass-offs in two weeks .*Nov 20/.test(q[1]), "2.37: a class gone quiet: " + q.join(" | "));
+  // moods
+  const con = { name: "Winter Concert", call: "5:30pm", start: "6:00pm", place: "Gym", open: ["Chairs"] }, m = (o) => B.moodFor({ dow: 3, ...o });
+  check(/T-minus 2 hours 20 minutes\. Downbeat is 6:00pm: T-minus 2 hours 50 minutes/.test(m({ minutes: 910, concert: con })) && /Chairs/.test(m({ minutes: 910, concert: con })) && /has started/.test(m({ minutes: 1100, concert: con })) && /Mission complete/.test(m({ minutes: 1240, concert: con })), "2.37: concert-day countdown");
+  check(/Class is in session \(4th block, until 11:13\)/.test(m({ minutes: 640, block: H.blockNow({ minutes: 640, dow: 3, ymd: "2026-12-16" }), zone: "school" })) && !/Class/.test(m({ minutes: 640, block: { block: "4th", end: "x" }, zone: "home" })) && /driest/.test(m({ minutes: 1200, zone: "home" })) && H.blockNow({ minutes: 640, dow: 6, ymd: "2026-12-19" }) === null, "2.37: class, home and weekend tones");
+  // running jokes
+  check(["you said it wouldn't rain and now I'm soaked", "you were wrong about the weather again", "TARS you were wrong about the rain"].every(B.weatherWrong) && !["how many times were you wrong about the weather", "were you wrong about the weather", "you said it would rain tomorrow", "that was wrong"].some(B.weatherWrong), "2.37: the weather score");
+  const t0 = Date.parse("2026-12-16T22:00:00Z"), bits = [{ id: "a", at: "2026-12-12T22:00:00Z", text: "Mat burned the chili and blamed the stove" }];
+  check(B.pickBit(bits, [], t0) && !B.pickBit(bits, [{ role: "assistant", at: "2026-12-16T20:00:00Z", text: "Unlike the chili you burned." }], t0) && !B.pickBit([{ ...bits[0], at: "2026-12-16T20:00:00Z" }], [], t0) && B.pickBit(bits, [{ role: "assistant", at: "2026-12-12T22:00:01Z", text: "The stove burned the chili. Noted." }], t0), "2.37: a callback is old enough and not repeated");
+  store.delete("running"); const put = async (e, k, v) => store.set(k, v), ros = ["Rio Castell", "Emily Stone"];
+  const nb = (t) => N.addBit(env, t, { roster: ros, put });
+  check((await nb("Rio dropped the tuba down the stairs")).why === "names a student" && (await nb("Mat told Emily the dog ate the remote")).ok && (await nb("Emily says the dog ate the remote again")).why === "already kept" && (await nb("Mat lost a bet about penguins")).ok && (await nb("Mat drove to the wrong airport")).why === "enough for today", "2.37: jokes never name a student, and only two a day");
+
+  // through /ask: save, spell, remind, fix
+  store.delete("convo"); store.delete("ctx:warm"); store.delete("rehearsal"); store.set("hub:show", JSON.stringify({ at: Date.now(), events: [], pieces: ["Star Taker"] }));
+  globalThis.askReplies = ['<note piece="Startaker" text="Trumpets rushing at measure 24"/>Noted. The trumpets have been logged.'];
+  r = await call("/ask", { text: "trumpets are rushing at measure 24 in startaker", device: "watch" });
+  let kept = JSON.parse(store.get("rehearsal")); check(kept.length === 1 && kept[0].id === "n1" && /measure 24/.test(kept[0].text) && r.j.text === "Noted. The trumpets have been logged.", "2.37: a note is saved: " + JSON.stringify(kept[0]));
+  store.delete("convo"); globalThis.askSent.length = 0; globalThis.askReplies = ["Go. Trumpets, watch 24."];
+  r = await call("/ask", { text: `let's run ${kept[0].piece}`, device: "watch" });
+  const sent = globalThis.askSent[0].messages.at(-1).content;
+  check(/REHEARSAL NOTES\n- \[n1\]/.test(sent) && /BEFORE HE STARTS[\s\S]*measure 24/.test(sent) && /RUNNING JOKES/.test(sent), "2.37: and comes back before he starts");
+  globalThis.askReplies = ['<note done="n1"/>Cleared.']; r = await call("/ask", { text: "the trumpets fixed it", device: "watch" });
+  check(JSON.parse(store.get("rehearsal"))[0].done && r.j.text === "Cleared.", "2.37: marked fixed");
+  globalThis.askReplies = ['<note done="n9"/>Cleared.']; r = await call("/ask", { text: "fixed", device: "watch" }); check(/nothing was cleared/.test(r.j.text), "2.37: a note he doesn't have isn't claimed");
+  r = await call("/notes", { piece: "Joy", text: "Flutes flat" }); check(r.j.note.id === "n2", "2.37: the phone saves one"); r = await call("/context"); check(/Joy/.test(r.j.notes) && r.j.noteList.length === 1 && r.j.running && typeof r.j.mood === "string", "2.37: the phone gets notes, tone and score");
+  globalThis.askReplies = ["Noted. That makes me wrong."]; store.delete("convo"); r = await call("/ask", { text: "you were wrong about the weather", device: "watch" });
+  check(JSON.parse(store.get("running")).score.weather === 1 && r.j.text === "Noted. That makes me wrong.", "2.37: a bad forecast goes on the score");
+  store.delete("convo"); store.delete("hub:show"); store.delete("rehearsal");
+
+  // movie night: introduction first, then the dark
+  const home = { scenes: [{ id: "scene.it_s_showtime", name: "It's Showtime" }], lights: [] }, refs = { s1: "scene.it_s_showtime" };
+  check(B.fixMovie('An alien. <scene ref="s1"/>', "movie night, we're watching Alien", home, refs) === 'An alien. <movie title=""/>' && B.fixMovie('<scene ref="s1"/>', "it's showtime", home, refs) === '<scene ref="s1"/>' && B.fixMovie('X. <movie title="Alien"/><scene ref="s1"/>', "movie night", home, refs) === 'X. <movie title="Alien"/>' && B.spokenText('Alien. <movie title="Alien"/>') === "Alien.", "2.37: the scene waits for the introduction");
+  const ha = env.HA_TOKEN; env.HA_TOKEN = "tok"; store.delete("ctx:warm"); haCalls.length = 0;
+  const t1 = Date.now(); globalThis.askReplies = ['Alien. <movie title="Alien"/>'];
+  const req = worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "movie night, we're watching Alien", device: "watch" }) }), env, ctx);
+  const ans = await (await req).json(), ran = () => haCalls.some((c) => c.url.endsWith("/scene/turn_on") && c.body.entity_id === "scene.its_showtime");
+  check(ans.text === "Alien." && !ran(), "2.37: he answers while the lights are still up"); await settle();
+  check(ran() && Date.now() - t1 >= 1200, "2.37: then Showtime runs"); env.HA_TOKEN = ha;
+
+  // patterns, end to end, with the sheets
+  const real = globalThis.fetch; store.delete("convo"); store.delete("ctx:warm");
+  globalThis.fetch = async (u, o = {}) => {
+    u = String(u);
+    if (u.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "t3", expires_in: 3600, scope: "https://www.googleapis.com/auth/spreadsheets.readonly" }));
+    if (u.includes("sheets.googleapis.com")) {
+      const data = { "Etiquette Archive!A2:K9000": [[P.fridayOf(d(-7)), "6th", "G", "Vale, Nico", "NI", "NI", "NI", "", ""]], "Events!A2:H100": [["E1", "Spring Concert", d(5), "5:30pm", "6:00pm", "Gym"]], "Checklist!A2:E600": [["E1", "Send letter", d(-2), "FALSE"], ["E1", "Program", d(-2), "TRUE"]], "Program!A2:F400": [["E1", "1", "8th", "Star Taker"]] };
+      if (u.includes("E".repeat(44))) return new Response(JSON.stringify({ error: { message: "nope" } }), { status: 500 });
+      return new Response(JSON.stringify({ valueRanges: new URL(u).searchParams.getAll("ranges").map((x) => ({ values: data[x] || [] })) }));
+    }
+    return real(u, o);
+  };
+  env.GOOGLE_REFRESH_TOKEN = "pat" + Math.random(); await call("/settings", { band: { etiquette: "E".repeat(44) } });
+  globalThis.askSent.length = 0; globalThis.askReplies = ["Nico has no instrument three times. Want a reminder?"];
+  r = await call("/ask", { text: "anything I should know", device: "watch" });
+  const told = globalThis.askSent[0].messages.at(-1).content;
+  check(globalThis.askSent.length === 1 && /Nico Vale \(6th block\), no instrument, 3 times/.test(told) && /Spring Concert is .* past due on its checklist: Send letter\./.test(told) && /Couldn't read: this week's etiquette/.test(told) && /^Nico has/.test(r.j.text), "2.37: patterns, read fresh: " + told.slice(0, 900));
+  check(JSON.parse(store.get("hub:show")).pieces[0] === "Star Taker" && ![...store.entries()].some(([k, v]) => k !== "convo" && /Vale/.test(v)), "2.37: titles are kept, students from the sheets aren't");
+  r = await call("/band?topic=events"); check(/Spring Concert.*Not checked off yet: Send letter/.test(r.j.text), "2.37: band events say what's left");
+  globalThis.fetch = real; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("hub:show"); store.delete("convo"); store.delete("ctx:warm");
+
+  // an email can't use any of it
+  gmailScope = true; globalThis.askReplies = ['<mail q="x"/>', 'It says hi. <note text="Tubas bad"/><bit text="Mat owes a fortune here"/><movie title="X"/>'];
+  const was = store.get("rehearsal") || "", run0 = store.get("running"); r = await call("/ask", { text: "what does the email say", device: "watch" });
+  check((store.get("rehearsal") || "") === was && store.get("running") === run0 && !/showtime/i.test(JSON.stringify(r.j.actions.filter((a) => a.ok))), "2.37: an email can't save notes or run the movie");
+  gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo");
+}
+
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

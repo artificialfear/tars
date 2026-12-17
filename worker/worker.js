@@ -54,20 +54,22 @@ import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
 import { hubReady, hubCall, hubSayLine, validHubUrl } from "./lib/hub.js";
-import { blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
+import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
+import { listNotes, addNote, doneNote, getRunning, bumpScore, addBit } from "./lib/notes.js";
+import { patterns, patternsIntro, readShow } from "./lib/patterns.js";
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
 import { LiveVoice } from "./lib/livevoice.js";
-import { CASES, WORLD, worldLights, grade, cleanCase, lastExchange } from "./lib/score.js";
+import { CASES, WORLD, worldLights, worldCrew, grade, cleanCase, lastExchange } from "./lib/score.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.36.1";
+const VERSION = "2.37.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -113,6 +115,7 @@ export default {
     const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json" } });
     const url = new URL(request.url);
     const log = (kind, detail) => ctx.waitUntil(writeLog(env, kind, detail));
+    const later = (ms, fn) => ctx.waitUntil(new Promise((r) => setTimeout(r, ms)).then(fn).catch((e) => log("later", e.message)));
 
     if (url.pathname === "/google/connect" || url.pathname === "/google/callback") return googleSignIn(url, env);
 
@@ -167,7 +170,7 @@ export default {
         // with lights, calendar adds and memory done on the uplink.
         case "/ask": {
           if (!body.stream) {
-            try { return json(await askTars(body, env, url.origin, log)); }
+            try { return json(await askTars(body, env, url.origin, log, undefined, undefined, later)); }
             catch (e) { log("ask", e.message); return json({ error: e.message }, 502); }
           }
           // stream: one JSON object per line: {type:"sentence",text} as he writes, then {type:"done",…}.
@@ -184,7 +187,7 @@ export default {
           }).open() : null;
           ctx.waitUntil((async () => {
             try {
-              const r = await askTars(body, env, url.origin, log, emit, voice);
+              const r = await askTars(body, env, url.origin, log, emit, voice, later);
               // Keep the finished answer 5 min under the watch's request id, so a dropped connection (Wear OS:
               // "Software caused connection abort", 12/15) can fetch it instead of asking again (worker 2.29).
               // Saved only when the stream was cut (KV writes are capped at 1,000 a day on the free plan).
@@ -431,7 +434,7 @@ export default {
             if (body.welcome && typeof body.welcome.enabled === "boolean") s.welcome.enabled = body.welcome.enabled;
             // The Raven Band Hub's /exec link (worker 2.28; kept here, not in the public repo).
             if (body.hub) { if (body.hub.clear) delete s.hub; else if (validHubUrl(body.hub.url)) s.hub = { url: body.hub.url }; }
-            if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
+            if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub", "etiquette"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
             // The Crawl: which crawler is Mat. Give the Google email he signs in with (looked up) or the uid itself.
             if (body.crawl) {
               if (body.crawl.clear) delete s.crawl;
@@ -487,7 +490,7 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
@@ -497,8 +500,10 @@ export default {
             homeReady(env) ? listPhones(env).catch(() => []) : [],
             ytReady(env).catch(() => false),
             hubReady(env).catch(() => false),
+            crewParts(env, tz).catch((e) => { log("crew", e.message); return null; }),
           ]);
-          return json({ ok: true, timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
+          const tone = crew && crewText(crew, loc);
+          return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
             phones: phones.map((p) => p.name), youtube, hub });
         }
         case "/band": {
@@ -516,6 +521,23 @@ export default {
           if (!["etq", "line", "pass", "linewho", "call"].includes(action)) return json({ error: "Not a Hub action TARS can do." }, 400);
           try { const r = await hubCall(env, body); return json({ ...r, say: hubSayLine(action, r) }, r.ok || r.ask ? 200 : 400); }
           catch (e) { log("hub", e.message); return json({ ok: false, error: e.message, say: hubSayLine(action, { error: e.message }) }, 502); }
+        }
+        // Rehearsal notes, "anything I should know?" and the running score, for the phone (worker 2.37).
+        case "/notes": {
+          if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
+          if (request.method !== "POST") return json({ ok: true, notes: await listNotes(env) });
+          const opt = { put: kvPutRetry, ...(await noteOpts(env, tz)) };
+          if (body.done) { const r = await doneNote(env, body.done, opt); return json({ ok: true, done: r.done }); }
+          const r = await addNote(env, body, opt); return json({ ok: true, note: r.note });
+        }
+        case "/patterns": {
+          try { return json({ ok: true, text: patternsIntro + await patterns(env, { today: fmtWall(toWall(new Date(), tz), true), notes: await listNotes(env) }) }); }
+          catch (e) { log("patterns", e.message); return json({ error: e.message }, 502); }
+        }
+        case "/running": {
+          if (!env.KV || request.method !== "POST") return json({ ok: true, ...(await getRunning(env)) });
+          if (body.weather) return json({ ok: true, running: brain.runningText(await bumpScore(env, "weather", { put: kvPutRetry }), { light: false }) });
+          return json(await addBit(env, body.bit, { roster: await rosterNames(env), put: kvPutRetry }));
         }
         // Student names for the watch's speech hints (worker 2.30): the copy the schedule keeps (12 h).
         case "/hub/roster": {
@@ -1157,14 +1179,50 @@ async function slowContext(env, tz, homeOn, saved) {
     hubReady(env).catch(() => false),
   ]);
   const roster = hub && env.KV ? ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [] : [];
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster };
+  const show = band ? await showNow(env, tz).catch(() => null) : null;
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show };
+}
+
+/* ---- rehearsal notes, his mood, the running score (worker 2.37) ---- */
+const rosterNames = async (env) => ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [];
+// Band events, open checklist tasks and piece titles from the Hub: a copy in KV, read again every 12 h (every 10 min on a concert day).
+const SHOW_MS = 12 * 3600 * 1000;
+async function showNow(env, tz) {
+  if (!env.KV) return null;
+  const c = await kvGet(env, "hub:show", null), today = fmtWall(toWall(new Date(), tz), true);
+  const isToday = c && (c.events || []).some((e) => e.date === today);
+  if (c && Date.now() - c.at < (isToday ? 10 * 60000 : 2 * SHOW_MS)) return c;
+  return await refreshShow(env).catch((e) => { if (c) return c; throw e; });
+}
+async function refreshShow(env) {
+  const s = await readShow(env);
+  if (s) await env.KV.put("hub:show", JSON.stringify(s));
+  return s;
+}
+function classNow(tz, s, show) {
+  const wall = toWall(new Date(), tz), ymd = fmtWall(wall, true), dow = wall.getUTCDay(), minutes = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+  return { ymd, dow, minutes, block: blockNow({ minutes, dow, ymd, s }), concert: ((show && show.events) || []).find((e) => e.date === ymd) || null };
+}
+async function crewParts(env, tz, slow = null) {
+  if (!env.KV) return null;
+  const [notes, running, convo, s, show] = await Promise.all([listNotes(env), getRunning(env), slow ? null : kvGet(env, "convo", []), getSettings(env), slow ? slow.show : bandReady(env).then((b) => (b ? showNow(env, tz) : null)).catch(() => null)]);
+  return { notes, running, convo, show, ...classNow(tz, s, show) };
+}
+function crewText(crew, loc) {
+  const zone = String((loc && loc.zone) || "").toLowerCase(), mood = brain.moodFor({ ...crew, zone });
+  return { mood, notes: brain.notesText(crew.notes, { titles: (crew.show && crew.show.pieces) || [], today: crew.ymd }), running: brain.runningText(crew.running, { convo: crew.convo || [], light: brain.lightMood(mood) }) };
+}
+async function noteOpts(env, tz) {
+  const [s, show] = await Promise.all([getSettings(env), kvGet(env, "hub:show", null)]), c = classNow(tz, s, show);
+  return { today: c.ymd, block: c.block ? c.block.block : "", titles: (show && show.pieces) || [] };
 }
 
 function askSystem(env, slow, homeOn, device) {
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
-    phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [], device });
+    phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [],
+    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, device });
 }
 
 function askTools(tz) {
@@ -1210,6 +1268,7 @@ async function flagLast(env, note, device) {
   if (x.again) return { ok: true, again: true, say: "Already flagged that one." };
   const f = { id: Math.random().toString(36).slice(2, 8), ...x, note: note.trim().slice(0, 300), by: device.slice(0, 20), version: VERSION };
   await kvPutRetry(env, "flags", JSON.stringify(flags.concat(f).slice(-100)));
+  await bumpScore(env, "flags", { put: kvPutRetry }).catch(() => {});
   return { ok: true, id: f.id, say: note ? "Flagged, with your note. It goes on my record." : "Flagged. It goes on my record." };
 }
 
@@ -1220,7 +1279,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
   const tz = tzOf(env);
   const every = CASES.concat(await kvGet(env, "score:cases", []));
   const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
-  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, device });
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, device });
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
@@ -1228,9 +1287,9 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
     const cal = briefingCalendar(WORLD.events, today, refs, smallHours(now)), prev = last && { text: last.text, tags: last.tags || "" };
     const status = brain.statusBlock({ ...timeWords(now), persona: brain.DEFAULT_PERSONA, dateKey: dateKey(today, 8, smallHours(now)), weather: WORLD.weather,
       calendar: cal, memory: WORLD.memory, lightsText: lights.text, timers: WORLD.timers,
-      routines: "", location: WORLD.location, phones: WORLD.phones });
+      routines: "", location: WORLD.location, phones: WORLD.phones, ...worldCrew(c, now, before) });
     const t0 = Date.now();
-    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, device });
+    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, device });
     if (quick) return { ...grade(c, quick, 0, device), reply: quick, ms: Date.now() - t0 };
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     const messages = [...before.map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }];
@@ -1267,7 +1326,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       return { ...grade(c, said, u.searches, device), reply: said + (plan ? "" : looked ? "" : " (didn't look in the email)"), ms: Date.now() - t0 };
     }
     const g = brain.guardGear(brain.fixDelete(brain.fixYears(raw, today), device === "watch" && brain.deleteConfirmed(c.q, prev && prev.text)), { home: WORLD.home, refs: lights.refs, text: c.q, prevText: prev && prev.text });
-    const reply = g.reply + (g.ask ? " " + g.ask : "");
+    const reply = brain.fixMovie(g.reply, c.q, WORLD.home, lights.refs) + (g.ask ? " " + g.ask : "");
     return { ...grade(c, reply, u.searches, device), reply, ms: Date.now() - t0 };
   };
   const one = async (c) => {
@@ -1290,13 +1349,17 @@ function askPayload(env, system, tz) {
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], tools: askTools(tz) };
 }
 
-async function askTars(body, env, origin, log, emit, voice) {
+// later(ms, fn): run something after he's done talking (the request stays alive for it).
+async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => fn()) {
   const T0 = Date.now(), timing = {};
   const mark = (k) => { if (timing[k] === undefined) timing[k] = Date.now() - T0; };
   const userText = String(body.text || "").trim().slice(0, 1000);
   if (!userText) throw new Error("Nothing was said.");
   // "That was wrong" (worker 2.32): no need to ask Claude. Not added to the conversation, so it can't be flagged itself.
-  const flag = flagOf(userText);
+  // "You were wrong about the weather" goes on the running score, and he answers for it (worker 2.37).
+  const badCall = !!env.KV && brain.weatherWrong(userText);
+  if (badCall) await bumpScore(env, "weather", { put: kvPutRetry }).catch((e) => log("running", e.message));
+  const flag = badCall ? null : flagOf(userText);
   if (flag) {
     const f = await flagLast(env, flag.note, String(body.device || "watch"));
     if (voice) voice.say(f.say);
@@ -1326,7 +1389,11 @@ async function askTars(body, env, origin, log, emit, voice) {
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   const calendars = env.GOOGLE_REFRESH_TOKEN ? calendarList(env).map((c) => ({ key: c.key, label: c.label })) : [];
   const system = askSystem(env, slow, homeOn, body.device || "watch");
+  const crew = env.KV ? await crewParts(env, tz, slow).catch((e) => { log("crew", e.message); return null; }) : null;
+  const tone = crew ? crewText({ ...crew, convo }, loc) : {};
   const status = brain.statusBlock({
+    notes: tone.notes, mood: tone.mood, running: tone.running,
+    cue: crew ? brain.noteCue(userText, crew.notes, { block: crew.block ? crew.block.block : "", recent: (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 60 * 60000) }) : "",
     nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8, smallHours(fmtWall(nowWall))), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null, smallHours(fmtWall(nowWall))),
     memory, lightsText: homeOn ? lights.text : undefined,
@@ -1391,7 +1458,7 @@ async function askTars(body, env, origin, log, emit, voice) {
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   // His last answer, if it's under 5 minutes old: what "yes", "Casey too" and "close it" are about.
   const lastTurn = recent[recent.length - 1], prev = lastTurn && lastTurn.role === "assistant" && Date.now() - Date.parse(lastTurn.at) < 5 * 60000 ? lastTurn : null;
-  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], device: "watch" });
+  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, device: "watch" });
   if (quick && sentencer) sentencer.push(quick);
   let reply = quick || await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
@@ -1419,8 +1486,8 @@ async function askTars(body, env, origin, log, emit, voice) {
       reply = await run(null, { noSearch: true });
       if (brain.needsNudge(reply, userText)) { reply = before; break; }
     }
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub");
-    if (!t || (t.type === "band" && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns");
+    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
     if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
     let data;
@@ -1437,6 +1504,15 @@ async function askTars(body, env, origin, log, emit, voice) {
     if (t.type === "hub") {
       try { const r = await hubCall(env, { action: "needs" }); if (!r.ok) throw new Error(r.error || "no list"); data = "[The Raven Band Hub's Needs-you list, read just now. Answer briefly from it.]\n" + r.text; }
       catch (e) { data = "[Hub lookup failed: " + e.message + "]"; log("hub", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
+      looked = true;
+      reply = await followUp();
+      continue;
+    }
+    if (t.type === "patterns") {
+      try { data = patternsIntro + await patterns(env, { today, notes: crew ? crew.notes : [] }); }
+      catch (e) { data = "[Patterns lookup failed: " + e.message + "]"; log("patterns", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
@@ -1487,6 +1563,7 @@ async function askTars(body, env, origin, log, emit, voice) {
 
   // Carry out the tags.
   reply = brain.fixYears(brain.fixSpelled(reply, userText), today);
+  if (homeOn && !fromMail) reply = brain.fixMovie(reply, userText, home, lights.refs);
   const actionsFrom = Date.now();
   // A reminder goes on The Crawl by itself; if he also wrote a quest tag for the same thing, only that one is added.
   const questTitles = brain.parseTags(reply).filter((x) => x.type === "quest" && x.finish === undefined).map((x) => String(x.title || "").toLowerCase().trim());
@@ -1504,7 +1581,7 @@ async function askTars(body, env, origin, log, emit, voice) {
     if (plan) { reply = reply.replace(/<(event|reminder|quest)\b[^>]*>/gi, ""); const rest = brain.parseTags(reply); reply = rest.map((t) => `<${t.type}/>`).join(""); extra.push(plan.say); act("plan", !!plan.tags, plan.tags ? "waiting for a yes" : "nothing to add"); }
   }
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -1513,6 +1590,23 @@ async function askTars(body, env, origin, log, emit, voice) {
         if (!items.some((m) => m.text.toLowerCase() === text.toLowerCase())) items.push({ id: crypto.randomUUID().slice(0, 8), text, at: new Date().toISOString() });
         await kvPutRetry(env, "memory", JSON.stringify(items.slice(-150)));
         act("remember", true, text);
+      } else if (t.type === "note" && env.KV) {
+        const opt = { put: kvPutRetry, today, block: crew && crew.block ? crew.block.block : "", titles: (slow.show && slow.show.pieces) || [] };
+        if (t.done !== undefined) { const r = await doneNote(env, t.done, opt); act("note", r.done.length > 0, r.done.length ? "fixed: " + r.done.map((n) => n.text).join("; ") : "no open note " + t.done); if (!r.done.length) extra.push("Correction: I don't have that note, so nothing was cleared."); }
+        else { const r = await addNote(env, t, opt); act("note", true, (r.note.piece ? r.note.piece + ": " : "") + r.note.text); }
+      } else if (t.type === "bit" && env.KV) {
+        const r = await addBit(env, t.text, { roster: slow.roster || [], put: kvPutRetry }); if (r.ok) log("running", "kept a moment for later");
+      } else if (t.type === "movie" && homeOn) {
+        const sc = brain.showtimeScene(home);
+        if (!sc) { act("movie", false, "no Showtime scene"); extra.push("There's no Showtime scene in the house, so the lights are yours."); continue; }
+        // He introduces the film first; the room goes dark as he finishes. He's been talking since his first sentence.
+        const spoke = emit && timing.sentence !== undefined ? Date.now() - T0 - timing.sentence : 0;
+        const wait = Math.max(0, Math.min(25000, brain.speechMs(brain.spokenText(reply)) - spoke));
+        act("movie", true, (t.title || "Showtime") + ", lights down in " + Math.round(wait / 1000) + " s");
+        later(wait, async () => {
+          await setLights(env, { scene: sc.id });
+          if (media.some((m) => m.for === sc.id)) await castSound(env, castTarget(env), await castLink(env, origin, sc.id), sc.name, (media.find((m) => m.for === sc.id) || {}).type).catch(() => {});
+        });
       } else if (t.type === "forget" && env.KV) {
         const items = await kvGet(env, "memory", []);
         const left = brain.forgetNotes(items, t.text);
@@ -1675,6 +1769,8 @@ async function askTars(body, env, origin, log, emit, voice) {
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
       else if (t.type === "tell") extra.push("Correction: that message didn't go through.");
+      else if (t.type === "note") extra.push("Correction: that note didn't save.");
+      else if (t.type === "movie") extra.push("The house didn't answer, so the lights are yours.");
       else if (["etq", "passline", "passoff", "linewho", "linecall"].includes(t.type)) extra.push(hubSayLine(t.type, { error: e.message }));
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
     }
@@ -1939,6 +2035,11 @@ async function runSchedule(env) {
       if (!(await hubReady(env).catch(() => false))) return;
       const c = await kvGet(env, "hub:roster", null);
       if (!c || Date.now() - c.at > ROSTER_MS) await refreshRoster(env);
+    }),
+    step("show", async () => {      // pieces, events and checklists for his notes and concert days: every 12 h
+      if (minutes % 10 !== 6 || !(await bandReady(env).catch(() => false))) return;
+      const c = await kvGet(env, "hub:show", null);
+      if (!c || Date.now() - c.at > SHOW_MS) await refreshShow(env);
     }),
     homeReady(env) ? step("arrival", () => arrivalCheck(env, tz, s, wall, minutes)) : null,
     s.leave.enabled && minutes % 5 === 0 && env.GOOGLE_REFRESH_TOKEN ? step("leave", () => leaveCheck(env, tz, s, wall)) : null,
