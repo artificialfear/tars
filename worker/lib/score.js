@@ -52,6 +52,7 @@ const NOTES = [
   { id: "n1", day: "2026-12-11", piece: "Iron Harbor", block: "3rd", text: "Trumpets rushing at measure 24" },
   { id: "n2", day: "2026-12-14", piece: "Winter Lanterns", block: "4th", text: "Low brass late on the key change" },
 ];
+WORLD.notes = NOTES;
 const CONCERT = { name: "Winter Concert", call: "5:30pm", start: "6:00pm", place: "the gym", open: ["Stage setup: chairs & stands"] };
 export function worldCrew(c, now, before = []) {
   const minutes = Number(now.slice(11, 13)) * 60 + Number(now.slice(14, 16)), dow = new Date(now.slice(0, 10) + "T12:00:00Z").getUTCDay(), zone = c.zone || "school";

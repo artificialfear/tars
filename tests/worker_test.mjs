@@ -1575,9 +1575,16 @@ env.HA_TOKEN = "tok";
   check(JSON.parse(store.get("running")).score.weather === 1 && r.j.text === "Noted. That makes me wrong.", "2.37: a bad forecast goes on the score");
   store.delete("convo"); store.delete("hub:show"); store.delete("rehearsal");
 
+  const FN = (r, t) => B.fixNotes(r, t, notes);
+  check(FN('<note piece="Star Taker" text="Trumpets fixed measure 24"/>Clean.', "the trumpets fixed measure 24 in Star Taker") === '<note done="n1"/>Clean.' && /text=/.test(FN('<note piece="Star Taker" text="Trumpets still not fixed at 24"/>', "trumpets still haven't fixed measure 24")) && FN("<remember>Flutes breathe together before measure 12 in rehearsal.</remember>Noted.", "flutes need to breathe together before measure 12") === '<note text="Flutes breathe together before measure 12."/>Noted.' && /<remember>/.test(FN("<remember>Mat hates cilantro</remember>", "I hate cilantro")), "2.37.1: a fix closes the note, and a measure is a note, not a memory");
+  check(FN('<note piece="Star Taker" text="Trumpets: measure 24 rushing is fixed"/><note done="n1"/>', "the trumpets fixed measure 24") === '<note done="n1"/>', "2.37.1: closed once");
+  check(B.noWhatIf('Dark. <lights ref="l6" power="off"/>', "what would happen if I turned off the studio lamp") === "Dark. " && /lights/.test(B.noWhatIf('<lights ref="l6"/>', "turn off the lamp")), "2.37.1: what-if isn't an order");
+  check(B.stripMeta("It would go dark. Mood says no jokes.") === "It would go dark.", "2.37.1: the mood is never mentioned");
+
   // movie night: introduction first, then the dark
   const home = { scenes: [{ id: "scene.it_s_showtime", name: "It's Showtime" }], lights: [] }, refs = { s1: "scene.it_s_showtime" };
   check(B.fixMovie('An alien. <scene ref="s1"/>', "movie night, we're watching Alien", home, refs) === 'An alien. <movie title=""/>' && B.fixMovie('<scene ref="s1"/>', "it's showtime", home, refs) === '<scene ref="s1"/>' && B.fixMovie('X. <movie title="Alien"/><scene ref="s1"/>', "movie night", home, refs) === 'X. <movie title="Alien"/>' && B.spokenText('Alien. <movie title="Alien"/>') === "Alien.", "2.37: the scene waits for the introduction");
+  check(B.fixMovie('Good pick. <movie title="Alien"/>', "Emily and I might watch Alien on Friday", home, refs) === "Good pick. " && /<movie/.test(B.fixMovie('X. <movie title="Alien"/>', "Alien", home, refs)) && /<movie/.test(B.fixMovie('X. <movie title="Friday"/>', "movie night, we're watching Friday", home, refs)), "2.37.1: a film for another day leaves the lights alone");
   const ha = env.HA_TOKEN; env.HA_TOKEN = "tok"; store.delete("ctx:warm"); haCalls.length = 0;
   const t1 = Date.now(); globalThis.askReplies = ['Alien. <movie title="Alien"/>'];
   const req = worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "movie night, we're watching Alien", device: "watch" }) }), env, ctx);

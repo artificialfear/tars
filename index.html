@@ -760,7 +760,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.41.0";
+const VERSION = "2.41.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2548,10 +2548,12 @@ async function ask(userText, opts = {}) {
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
+    if (!fromMail && /<(note|remember)\b/i.test(pending)) pending = B.fixNotes(pending, userText, ctxCache.crew ? ctxCache.crew.list : []);
     pending = pending.replace(/<patterns\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { patterns: true }; return ""; });
     pending = pending.replace(/<note\b([^>]*)\/?>/gi, (_, attrs) => { noteTag(parseAttrs(attrs)); return ""; });
     pending = pending.replace(/<bit\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (a.text) api("/running", { method: "POST", body: JSON.stringify({ bit: a.text }) }).catch(() => {}); return ""; });
-    if (/<scene\b[^>]*>/i.test(pending)) pending = B.fixMovie(pending, userText, homeCache, homeRefs);
+    if (/<(lights|scene|undo)\b/i.test(pending)) pending = B.noWhatIf(pending, userText);
+    if (/<(scene|movie)\b[^>]*>/i.test(pending)) pending = B.fixMovie(pending, userText, homeCache, homeRefs);
     pending = pending.replace(/<movie\b[^>]*>/gi, () => { if (!movieDue) { movieDue = true; showtimeAfterSpeech(); } return ""; });
     pending = pending.replace(/<hub\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { hub: true }; return ""; });
     pending = pending.replace(/<(etq|passline|passoff|linewho|linecall)\b([^>]*)\/?>/gi, (_, kind, attrs) => { const a = parseAttrs(attrs); if (a.who) a.who = B.spelledWho(a.who, userText); hubTag(kind.toLowerCase(), a); return ""; });

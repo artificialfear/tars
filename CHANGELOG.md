@@ -1,5 +1,9 @@
 # Changelog
 
+## Notes follow-up (worker 2.37.1 / app 2.41.1, 2026-12-16)
+- From the first report card: "the trumpets fixed measure 24" closes the note (it was saved as a new one), and a remark about a measure
+  always becomes a note, not a memory (fixNotes). He never mentions his mood. Students with a mark twice are listed when nobody has three.
+
 ## Rehearsal notes, patterns, moods, running jokes, movie night (worker 2.37.0 / app 2.41.0, 2026-12-16)
 - Rehearsal notes: "trumpets are rushing at measure 24 in Star Taker" is saved (KV "rehearsal", lib/notes.js) with the piece, the class in
   session and the day. When Mat starts that piece (or that class's rehearsal), noteCue() puts the open notes in front of the model, so the

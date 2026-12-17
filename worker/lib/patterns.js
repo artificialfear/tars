@@ -3,7 +3,8 @@
 //   Rehearsal Etiquette tracker: this week's marks ('<n>th Block'!A5:G, codes in J:K). Hub "Etiquette Archive": earlier weeks by day.
 import { sheetIds, batch, nice, currentQuarter, BLOCKS, GRADE } from "./band.js";
 
-const DAY = 86400000, WEEKS = 4, REPEAT = 3, QUIET_DAYS = 14;
+const DAY = 86400000, WEEKS = 4, REPEAT = 3,   // twice is listed too when nobody has three
+  QUIET_DAYS = 14;
 const key = (n) => String(n || "").toLowerCase().replace(/\s+/g, " ").trim();
 const utc = (ymd) => Date.parse(ymd + "T12:00:00Z");
 const ymdOf = (t) => new Date(t).toISOString().slice(0, 10);
@@ -25,10 +26,10 @@ export function etqMarks(archive, tabs, today) {
   return out;
 }
 // The same thing again and again: three or more in four weeks, most first.
-export function etqRepeats(marks, names, today) {
+export function etqRepeats(marks, names, today, least = REPEAT) {
   const from = ymdOf(utc(today) - WEEKS * 7 * DAY), by = new Map();
   for (const m of marks) { if (m.day < from) continue; const k = key(m.who) + "|" + m.code; if (!by.has(k)) by.set(k, { ...m, days: new Set() }); by.get(k).days.add(m.day); }
-  return [...by.values()].filter((x) => x.days.size >= REPEAT).map((x) => ({ who: nice(x.who), block: x.block, what: (names[x.code] || x.code).toLowerCase(), n: x.days.size, last: [...x.days].sort().pop() }))
+  return [...by.values()].filter((x) => x.days.size >= least).map((x) => ({ who: nice(x.who), block: x.block, what: (names[x.code] || x.code).toLowerCase(), n: x.days.size, last: [...x.days].sort().pop() }))
     .sort((a, b) => b.n - a.n || (a.last < b.last ? 1 : -1));
 }
 export function quietBlocks(log, today) {
@@ -60,8 +61,10 @@ export async function patterns(env, { today, notes = [], now = Date.now() }) {
   if (hub || etq) {
     const tabs = {}, names = { NI: "No Instrument", MM: "Missing Materials/Music", NP: "Not Participating" };
     if (etq) { BLOCKS.forEach((b, i) => { tabs[b] = etq[i]; }); for (const r of etq[5] || []) if (/^[A-Z]{2,4}$/.test(String(r[0] || "").trim()) && r[1]) names[r[0].trim()] = r[1]; }
-    const reps = etqRepeats(etqMarks((hub && hub[0]) || [], tabs, today), names, today);
-    out.push(reps.length ? `Same etiquette mark three or more times in four weeks (${reps.length}): ` + reps.slice(0, 8).map((r) => `${r.who} (${r.block} block), ${r.what}, ${r.n} times, last ${short(r.last)}`).join("; ") + "." : "Etiquette: nobody has the same mark three times in four weeks.");
+    const marks = etqMarks((hub && hub[0]) || [], tabs, today), reps = etqRepeats(marks, names, today);
+    const twice = reps.length ? [] : etqRepeats(marks, names, today, 2);
+    const each = (xs) => xs.slice(0, 8).map((r) => `${r.who} (${r.block} block), ${r.what}, ${r.n} times, last ${short(r.last)}`).join("; ");
+    out.push(reps.length ? `Same etiquette mark three or more times in four weeks (${reps.length}): ` + each(reps) + "." : "Etiquette: nobody has the same mark three times in four weeks." + (twice.length ? ` Twice, so worth watching (${twice.length}): ${each(twice)}.` : ""));
   }
   if (adm) {
     out.push(...quietBlocks(adm[0], today));
