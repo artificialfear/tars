@@ -760,7 +760,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.42.0";
+const VERSION = "2.42.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2413,7 +2413,7 @@ async function runMail(req, depth) {
     try {
       logSys("Checking the Home Hub");
       const r = await api("/house?what=" + encodeURIComponent(req.house.what || "")); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-      data = "[The Home Hub, read just now. Answer briefly from it.]\n" + j.text;
+      data = B.houseData(j.text, mailAsk);
     } catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; reportProblem("house", e.message); }
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });

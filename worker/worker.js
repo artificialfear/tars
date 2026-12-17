@@ -69,7 +69,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.38.0";
+const VERSION = "2.38.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1525,7 +1525,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       continue;
     }
     if (t.type === "house") {
-      try { const r = await houseCall(env, { action: "house", what: t.what || "" }); if (!r.ok) throw new Error(r.error || "no answer"); data = "[The Home Hub, read just now. Answer briefly from it.]\n" + r.text; }
+      try { const r = await houseCall(env, { action: "house", what: t.what || "" }); if (!r.ok) throw new Error(r.error || "no answer"); data = brain.houseData(r.text, userText); }
       catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; log("house", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
