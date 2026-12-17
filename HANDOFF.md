@@ -2,7 +2,39 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/15/2026, evening): uplink 2.36.1 · phone 2.40.1 · watch build after 43 (eight scenes + MORE on the Scenes tile; needs an install)
+## Latest session (12/16–17/2026): uplink 2.39.2 · phone 2.43.2 · watch build 44 (installed on Mat's Watch 9)
+Newest feature details are at the BOTTOM of this file (Crew features, Home Hub link, Vinyl and cooking) and in CHANGELOG.md.
+
+**State.** Everything is pushed and live; all suites pass. No watch install was needed for 2.37–2.39.
+- 2.36 two-step email jobs. 2.37 rehearsal notes, patterns, moods, running jokes, movie night host; messages to a phone wait for a yes
+  in code (guardTell). 2.38 Home Hub (Wolfie, maintenance, shopping). 2.39 Vinyl Vault and cooking.
+- Checked on the live system: Home Hub reads, vinyl lookups, patterns, one generated recipe.
+- Simulated only: Home Hub writes, shopping adds from TARS, logging a play, vinyl lights after a pick, recipe links, Showtime timing.
+- Report card on Haiku, 155 questions: watch 146, phone 147 (at 2.39.1; after 2.39.2 only a 16-question subset was rerun, 14 passed).
+
+**Decisions (Mat).** Haiku, not Sonnet (about 10x the cost). Heads-ups off; patterns only when asked. Photo feature on hold. No wake word;
+wrist buzz on hold. Buttery voice kept. Vinyl Vault passcode is typed in by Mat (phone Settings › VINYL VAULT), never extracted.
+A kitchen speaker he and Emily could both use was discussed, not decided.
+
+**Rules.**
+- Ask Mat before pushing live unless he asked for that feature. Push only after worker_test, calendar_test, v2_test, smoke, voice_test and
+  panel_test all pass. Bump VERSION in index.html whenever brain.js changes. Update CHANGELOG.md and this file each release.
+- When Haiku misses a rule, fix it in code (reflex, fixNotes, guardTell, cookMove…), not with more rules.
+- A new tag goes in parseTags, hideTags, the Sentencer mute list (lookups only), the phone's applyTags, and the phone's email block list if
+  it's an action. Emails can't trigger actions except a plan Mat said yes to.
+- Public repo: no student names, sheet ids, private links, passcodes or access codes. Names in tests are invented. Band data is read fresh, never stored.
+- Live checks go through the TARS page's own api() in Mat's Chrome. Don't extract the access code or write made-up entries into his real data.
+- Home Hub: when Code.gs or TarsBridge.gs changes, BOTH Apps Script deployments need the new version; never swap or archive either.
+- vinyl.js reads the Records tab by column position; if the Vault's columns move, fix readVault.
+
+**Known misses.** "Metronome in three" (the watch handles it locally), "a little warmer", a rehearsal note with no piece named, some next-year
+dates, a lamp and its mixer turned off together. Home Hub questions took 6–7 s live. Not built: "am I free Thursday, if so add the sectional".
+If heads-ups return: NO_SCHOOL_RE matches "holiday" too broadly and winter break wasn't on the calendar.
+
+**Next.** 1) Ask Mat how the simulated-only features did in real use. 2) Confirm the Vinyl Vault passcode is saved. 3) Fix what he reports, then rerun
+the full report card on both devices. 4) Ideas not chosen yet: hot tub log, saving gift ideas to Instagift, kitchen speaker, sensors.
+
+## Notes from 12/15/2026 (still apply)
 - Report card: phone Settings › REPORT CARD › RUN THE TEST after any prompt or model change; compare with the last run before calling it done.
   Flags: GET /flags. Turn each real mistake into a question with POST /score/cases (made-up names), then fix it.
 - Mat chose to stay on Haiku (12/15): Sonnet scored 86–88 of 88 against 75–80, at about 10 times the cost per question. Fix misses in reflex().
@@ -22,7 +54,6 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Decided: wrist buzz parked (every app haptic was uneven on the Watch 9; no click primitives); no wake word; pinch can't be used
   by apps (Quick Launch suggested). Ask Mat before pushing live.
 - Watch install: adb from the Mac, fresh filename, `adb -s IP:PORT install -r --no-streaming`; phone Bluetooth off if the watch drops.
-- Next: check in-class voice pass-offs (12/16) against /convo; optional YouTube API setup.
 
 ## Architecture
 - `index.html`: a single file with no external dependencies.
