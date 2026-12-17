@@ -77,6 +77,21 @@ export const COOK_RULE = `- Cooking: when Mat wants to make something with you (
 export const MOVIE_RULE = `- Movie night: when Mat says it's movie night or that they're watching a film now, and names it ("movie night, we're watching Alien"), you're the host. Introduce it in two or three spoken sentences as TARS: roughly when it's from, what they're in for, and one deadpan observation of your own. No spoilers, no quotes from the film, and only facts you're sure of; if you don't know the film, say so dryly and introduce it by title alone. End with <movie title="Alien"/>: the lights go down by themselves once you finish talking, so never add a scene or lights tag, and don't search the web. If he doesn't say which film, your whole reply is a short question to him ("What's playing?"). A film for another day ("we might watch Alien on Friday") isn't starting now: just answer, no introduction and no tag. "It's showtime" on its own is just the scene.`;
 // The Home Hub's data with his question after it: asked about one thing, he'd list everything else too (12/16).
 export const houseData = (text, asked) => "[The Home Hub, read just now.]\n" + text + "\n\n[End of the Home Hub's data. Mat asked: " + JSON.stringify(String(asked || "").slice(0, 300)) + ". Answer only that. If he asked about one thing, give that one thing in one sentence and mention nothing else, overdue or not. If he asked what's due or what needs doing, give the overdue ones, then anything due this week, in at most two sentences.]";
+// Home Hub questions plain enough to skip Claude's first pass (worker 2.40). Anything with more in it goes to him.
+const HEY = "(?:(?:hey|ok|okay|so|and|tars|can you|could you|please) )*", TAIL = "(?: (?:please|tars|right now|now|today|this week|again|currently))*$";
+const SHOP_LIST = "(?:(?:the|my|our) )?(?:shopping|grocery) list";
+const SHOP_Q = new RegExp("^" + HEY + "(?:(?:what's|what is|what all is|what do (?:i|we) have|what have (?:i|we) got|anything|is there anything) on |(?:read|tell|show|give) (?:me |us )?(?:what's on )?|(?:read|go) (?:me )?(?:back|over) |check )" + SHOP_LIST + TAIL);
+const DUE_Q = new RegExp("^" + HEY + "(?:what's due|what is due|anything due|is anything due|what's overdue|is anything overdue|anything overdue|what needs doing|what needs to be done|what needs to get done) (?:around|at|in|for) (?:the|our) house" + TAIL + "|^" + HEY + "what does (?:the|our) house need" + TAIL);
+export const asksShopping = (text) => SHOP_Q.test(plain(text));
+export const asksDue = (text) => DUE_Q.test(plain(text));
+// Sounds like a question for the Home Hub: the uplink starts reading it while Claude is still deciding. Only a guess, and only a read.
+export const houseLikely = (text) => { const t = plain(text); return asksDue(text) || (/\b(what|what's|when|when's|is|does|did|has|how|anything)\b/.test(t) && /\b(wolfie|wolfie's|home hub|around the house|house needs?|maintenance|filters?)\b/.test(t)); };
+// The shopping list, said without Claude.
+export function shoppingSay(items) {
+  const xs = (items || []).map((x) => String(x).replace(/[<>\[\]{}|]/g, "").replace(/\s+/g, " ").trim()).filter(Boolean), n = xs.length;
+  if (!n) return "The shopping list is empty.";
+  return (n === 1 ? "Just one thing: " : n + " things: ") + (n < 3 ? xs.join(" and ") : xs.slice(0, -1).join(", ") + ", and " + xs[n - 1]) + ".";
+}
 // items: what the Home Hub tracks ("Wolfie: Heartworm preventive", "Replace HVAC air filter"), so he can name the right one.
 export const houseRule = (items = []) => `- The Home Hub (Mat and Emily's house: their dog Wolfie's care, house maintenance, the shopping list):
   1. Something got done ("I gave Wolfie his heartworm pill", "changed the air filter on Saturday", "ran the washer cleaning cycle yesterday"): output <chore item="Wolfie: Heartworm preventive"/>, using the name from the list below that matches; if it could be more than one, use his own words and the Hub asks. Two things are two tags. when: only if it wasn't today, in his words ("yesterday", "saturday", "2 weeks ago") or a date. "Take that back" right after one: <chore mode="undo"/>. Only for things he says are done, never for ones he plans or asks about.
@@ -499,10 +514,12 @@ export function manyStudents(text, roster) {
 
 // text: what Mat just said. prev: his last answer { text, tags } from the last few minutes. events: { e1: event }.
 // home / refs: the lights and their short ids. → what TARS "wrote" (tags and words), or null.
-export function reflex({ text, prev, events, home, refs, roster, patterns = false, cooking = false, device = "watch" }) {
+export function reflex({ text, prev, events, home, refs, roster, patterns = false, cooking = false, house = false, device = "watch" }) {
   const t = plain(text), said = (prev && prev.text) || "", tags = (prev && prev.tags) || "";
   if (!t) return null;
   if (patterns && asksPatterns(text)) return "<patterns/>";
+  if (house && asksShopping(text)) return '<house what="shopping"/>';
+  if (house && asksDue(text)) return "<house/>";
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
   if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<chore\b/.test(prev.plan) ? "Left as it was." : /^<timer\b/.test(prev.plan) ? "No timer." : /^<(?:scene|spin)\b/.test(prev.plan) ? "As you were." : "Dropped it. Nothing was added.";

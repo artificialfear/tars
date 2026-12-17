@@ -1,3 +1,5 @@
+import { batch } from "./band.js";
+
 // Raven Band Hub bridge (worker 2.28): TARS runs a few of the Hub's tools by voice.
 // The Hub is Mat's Apps Script web app, deployed "Execute as me, Only myself". Google lets a request through
 // only when it carries Mat's own sign-in, so TARS has a separate read-only Google sign-in just for this
@@ -64,6 +66,23 @@ export function hubSayLine(type, r) {
 }
 
 /* ---- the Graham Home Hub (worker 2.38): Wolfie, house maintenance, the shopping list. Its side is TarsBridge.gs in the home-hub repo. ---- */
+// The shopping list, straight from the Sheet with the read-only Google sign-in (worker 2.40): about the only Home Hub read that needs no
+// Apps Script, which takes seconds to answer. settings.house.sheet; without it, or if it fails, the script is asked. → { items, text }
+export async function shoppingList(env, log = () => {}) {
+  const s = env.KV ? await env.KV.get("settings", "json").catch(() => null) : null, id = s && s.house && s.house.sheet;
+  if (id && env.GOOGLE_REFRESH_TOKEN) {
+    try {
+      const [rows] = await batch(env, id, ["Shopping!A2:B1000"]);
+      const items = rows.filter((r) => String(r[0] || "").trim() && !/^true$/i.test(String(r[1] || ""))).map((r) => String(r[0]).trim());
+      return { items, text: "Shopping list (" + items.length + "): " + (items.join(", ") || "empty") + "." };
+    } catch (e) { log("house", "sheet read failed, asking the script: " + e.message); }
+  }
+  const r = await houseCall(env, { action: "house", what: "shopping" });
+  if (!r.ok) throw new Error(r.error || "no answer");
+  const m = /^Shopping list \((\d+)\): ([\s\S]*)\.$/.exec(String(r.text || "").trim());
+  return { items: m ? (m[1] === "0" ? [] : m[2].split(", ")) : null, text: r.text };
+}
+export const wantsShopping = (what) => /shop|grocer|list/i.test(String(what || ""));
 export function houseBody(type, a) {
   if (type === "chore") return /undo/i.test(a.mode || "") ? { action: "undo" } : { action: "done", item: a.item, when: a.when || "", note: a.note || "", again: /^(yes|true|1)$/i.test(a.again || "") };
   return a.add ? { action: "shop", add: a.add } : /^(yes|true|all|1)$/i.test(a.clear || "") ? { action: "shop", clear: true } : { action: "shop", got: a.got || "" };

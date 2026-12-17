@@ -109,7 +109,7 @@ try:
             if path == "/house":
                 if body: state["posts"].append((path, body))
                 again = body.get("again") == "yes"
-                out = {"ok": True, "text": "HOUSE DATA"} if not body else {"ok": True, "say": "Added milk."} if body["type"] == "shop" else {"ok": True, "say": "Logged again."} if again else {"ok": False, "say": "Already logged for today. Log it again?", "plan": '<chore item="Heartworm" again="yes"/>'}
+                out = {"ok": True, "text": "Shopping list (2): milk, tea.", "say": "2 things: milk and tea."} if "what=shopping" in route.request.url else {"ok": True, "text": "HOUSE DATA"} if not body else {"ok": True, "say": "Added milk."} if body["type"] == "shop" else {"ok": True, "say": "Logged again."} if again else {"ok": False, "say": "Already logged for today. Log it again?", "plan": '<chore item="Heartworm" again="yes"/>'}
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
             if path == "/notes":
                 state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "note": {"id": "n2", **body}}))
@@ -509,7 +509,9 @@ try:
         check(len(hs) == 2 and hs[1]["again"] == "yes" and len(state["chat"]) == n_chat + 1 and "Logged again." in page.text_content("#log"), "phone: and logged on a yes: %r" % hs)
         state["replies"].append(['<shop add="milk"/>']); page.evaluate("handleUtterance('add milk to the list')"); page.wait_for_timeout(1500)
         check([b for (pth, b) in state["posts"] if pth == "/house"][-1] == {"type": "shop", "add": "milk"} and "Added milk." in page.text_content("#log"), "phone: shopping list")
-        state["replies"].append(["<house/>"]); state["replies"].append(["The air filter is overdue."]); page.evaluate("handleUtterance('what is due around the house')"); page.wait_for_timeout(2500)
+        n_chat = len(state["chat"]); page.evaluate("handleUtterance(\"what's on the shopping list\")"); page.wait_for_timeout(2000)
+        check(len(state["chat"]) == n_chat and "2 things: milk and tea." in page.text_content("#log"), "phone: the shopping list is read out without Claude")
+        state["replies"].append(["<house/>"]); state["replies"].append(["The air filter is overdue."]); page.evaluate("handleUtterance('tell me what is due around the house')"); page.wait_for_timeout(2500)
         check("HOUSE DATA" in state["chat"][-1]["messages"][-1]["content"][0]["text"] and "The air filter is overdue." in page.text_content("#log"), "phone: what the house needs")
         # the Vinyl Vault and cooking (2.43)
         page.evaluate("feat.timers = true; ctxCache.vinyl = true; homeCache.scenes = [{ id: 'scene.lnv', name: 'Late Night Vinyl' }]; homeRefs.s1 = 'scene.lnv'; window.scenesRun = []; runRoutine = async (sc) => { scenesRun.push(sc.name); }; 0")
