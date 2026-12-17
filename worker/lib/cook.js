@@ -10,7 +10,7 @@ const put = (env, c) => env.KV.put("cook", JSON.stringify({ ...c, at: Date.now()
 /* ---------- where the recipe comes from ---------- */
 export const RECIPE_TOOL = { name: "recipe", description: "The recipe, ready to be read aloud one step at a time.", input_schema: { type: "object", required: ["title", "serves", "total_minutes", "ingredients", "steps"], properties: {
   title: { type: "string", description: "Short, as you'd say it: Turkey chili" }, serves: { type: "integer" }, total_minutes: { type: "integer" },
-  ingredients: { type: "array", items: { type: "object", required: ["name", "amount"], properties: { name: { type: "string", description: "what to buy, short: ground turkey" }, amount: { type: "string", description: "one pound" } } } },
+  ingredients: { type: "array", items: { type: "object", required: ["name", "amount"], properties: { name: { type: "string", description: "what to buy, one thing, no brackets: ground turkey" }, amount: { type: "string", description: "one pound" } } } },
   steps: { type: "array", description: "4 to 12", items: { type: "object", required: ["text"], properties: { text: { type: "string", description: "At most two short sentences to hear while cooking, with the amounts in them" }, minutes: { type: "integer", description: "only when he has to wait on heat, rest or an oven; the shorter end of a range" }, label: { type: "string", description: "one or two words for a timer: simmer" } } } } } } };
 export const recipeAsk = ({ dish, servings, notes = [] }) => `Write a reliable home recipe for: ${clean(dish, 200)}.${servings ? ` For ${servings} people.` : " For two people unless the dish says otherwise."}
 It will be read aloud one step at a time to someone cooking, so every step stands on its own and carries its own amounts. US units, Fahrenheit. Ordinary grocery-store ingredients. Start with preheating or anything slow, so nobody waits for nothing. Say what done looks, smells or measures like. Inside temperatures: chicken and turkey 165, ground meat 160, whole cuts and fish 145.${notes.length ? `\nWhat's known about the people eating (use it only if it's about food: allergies, dislikes, diets):\n${notes.map((n) => "- " + clean(n, 200)).join("\n")}` : ""}`;
@@ -74,7 +74,7 @@ export async function startCook(env, x, { make, notes = [] }) {
     c = tidyRecipe(await make(recipeAsk({ dish: x.dish, servings: Math.max(0, Math.min(24, parseInt(x.servings, 10) || 0)), notes }), RECIPE_TOOL));
   }
   await put(env, c);
-  const names = c.ingredients.map((i) => (x.url ? i.name.replace(/,.*$/, "").replace(/\s*\([^)]*\)/g, "") : i.name));
+  const names = c.ingredients.map((i) => i.name.replace(/\s*\([^)]*\)/g, "").replace(x.url ? /,.*$/ : /,? (?:or other|or any) .*$/, ""));
   const need = names.length <= 14 ? "You'll need " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]) + "." : `${names.length} ingredients. Say "ingredients" to hear them.`;
   return { cook: c, say: `${c.title}${c.serves ? " for " + c.serves : ""}. ${c.steps.length} steps${c.total ? ", about " + length(c.total) : ""}. ${need} Say "next" when you're ready, or tell me what's missing.` };
 }

@@ -15,13 +15,15 @@ const un = (s) => String(s || "").replace(/^'/, "").replace(/[<>\[\]{}"]/g, "").
 const artistOf = (s) => un(s).replace(/ \(\d+\)/g, "").slice(0, 80);
 export const titleOf = (s) => { const t = un(s).replace(/\s*\((?:[^()]*\b(?:soundtrack|score|original|colonna sonora|music from|vinyl edition|tv series)\b[^()]*|\d{4}-\d{4})\)/gi, "").trim(); return (t || un(s)).slice(0, 90); };
 
+// The Vault keeps times in UTC; an evening spin belongs to that evening.
+const localDay = (iso, env) => { const t = Date.parse(String(iso || "").replace(/^'/, "")); return Number.isFinite(t) ? new Date(t).toLocaleDateString("en-CA", { timeZone: env.TZ || env.TIMEZONE || "America/New_York" }) : ""; };
 let cached = null, cachedFor = "", cachedAt = 0;
 export async function readVault(env, { fresh = false } = {}) {
   const c = await conf(env); if (!c || !c.sheet) throw new Error("The Vinyl Vault isn't connected yet.");
   if (!fresh && cached && cachedFor === c.sheet && Date.now() - cachedAt < 120000) return cached;
   const [a, b, m] = await batch(env, c.sheet, ["Records!A2:I6000", "Records!R2:V6000", "Records!Y2:Y6000"]);
   const all = a.map((r, i) => ({ id: r[0], row: i + 2, owner: un(r[1]), artist: artistOf(r[2]), title: titleOf(r[3]), year: un(r[4]), format: un(r[8]).slice(0, 60),
-    value: Number((b[i] || [])[0]) || 0, shelf: un((b[i] || [])[2]), spins: Number((b[i] || [])[3]) || 0, last: String((b[i] || [])[4] || "").slice(0, 10), movie: un((m[i] || [])[0]) === "movie" })).filter((r) => r.id && r.title);
+    value: Number((b[i] || [])[0]) || 0, shelf: un((b[i] || [])[2]), spins: Number((b[i] || [])[3]) || 0, last: localDay((b[i] || [])[4], env), movie: un((m[i] || [])[0]) === "movie" })).filter((r) => r.id && r.title);
   cached = { owner: c.owner || "Mat", sheet: c.sheet, all }; cachedFor = c.sheet; cachedAt = Date.now();
   return cached;
 }
