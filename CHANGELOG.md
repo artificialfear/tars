@@ -1,5 +1,12 @@
 # Changelog
 
+## The Home Hub: Wolfie, the house, the shopping list (worker 2.38.0 / app 2.42.0, 2026-12-16)
+- "I gave Wolfie his heartworm pill", "changed the air filter on Saturday", "what's due around the house?", "add dog food to the list".
+  Tags <chore>, <house/>, <shop>; route /house. The Hub's side is TarsBridge.gs in the home-hub repo, on its own private deployment
+  (settings.house.url); it shares the band Hub's sign-in. The app Mat and Emily use is unchanged.
+- Something logged recently is asked about before it's logged again (no double doses), and a yes runs it without the model.
+- Off until the link is set. Emails can't use it.
+
 ## A message waits for a yes, in code (worker 2.37.2 / app 2.41.2, 2026-12-16)
 - "No wait, say I'll be late" could send the reworded message to a phone without asking. guardTell() now holds any <tell> that isn't an
   answer to his own question, asks it, and sends only on a yes.

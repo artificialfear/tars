@@ -53,7 +53,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
-import { hubReady, hubCall, hubSayLine, validHubUrl } from "./lib/hub.js";
+import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay } from "./lib/hub.js";
 import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
@@ -69,7 +69,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.37.2";
+const VERSION = "2.38.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -434,6 +434,8 @@ export default {
             if (body.welcome && typeof body.welcome.enabled === "boolean") s.welcome.enabled = body.welcome.enabled;
             // The Raven Band Hub's /exec link (worker 2.28; kept here, not in the public repo).
             if (body.hub) { if (body.hub.clear) delete s.hub; else if (validHubUrl(body.hub.url)) s.hub = { url: body.hub.url }; }
+            // The Graham Home Hub's own link for TARS (worker 2.38).
+            if (body.house) { if (body.house.clear) { delete s.house; await env.KV.delete("house:items"); } else if (validHubUrl(body.house.url)) s.house = { url: body.house.url }; }
             if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub", "etiquette"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
             // The Crawl: which crawler is Mat. Give the Google email he signs in with (looked up) or the uid itself.
             if (body.crawl) {
@@ -449,6 +451,7 @@ export default {
               s.anthropic = { amount: Number(body.anthropic.amount), asOf: new Date().toISOString().slice(0, 10), expires: String(body.anthropic.expires || "").slice(0, 10), baseline: totals.usd };
             }
             await env.KV.put("settings", JSON.stringify(s));
+            if (body.house && s.house) ctx.waitUntil(refreshHouse(env).catch((e) => log("house", e.message)));
           }
           return json(s);
         }
@@ -490,7 +493,7 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew, house] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
@@ -501,10 +504,19 @@ export default {
             ytReady(env).catch(() => false),
             hubReady(env).catch(() => false),
             crewParts(env, tz).catch((e) => { log("crew", e.message); return null; }),
+            houseItems(env).catch(() => null),
           ]);
           const tone = crew && crewText(crew, loc);
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
-            phones: phones.map((p) => p.name), youtube, hub });
+            phones: phones.map((p) => p.name), youtube, hub, house });
+        }
+        // The Graham Home Hub (worker 2.38): what the house needs, and the phone's <chore> and <shop> tags.
+        case "/house": {
+          try {
+            if (request.method !== "POST") { const r = await houseCall(env, { action: "house", what: url.searchParams.get("what") || "" }); if (!r.ok) throw new Error(r.error || "no answer"); return json({ ok: true, text: r.text }); }
+            const type = body.type === "shop" ? "shop" : "chore", r = await houseCall(env, houseBody(type, body));
+            return json({ ok: !!r.ok, ...houseSay(type, body, r) });
+          } catch (e) { log("house", e.message); return json({ ok: false, error: e.message, ...houseSay("chore", body, { error: e.message }) }, 502); }
         }
         case "/band": {
           try { return json({ ok: true, text: await bandLookup(env, { topic: url.searchParams.get("topic") || body.topic, block: url.searchParams.get("block") || body.block, instrument: url.searchParams.get("instrument") || body.instrument }) }); }
@@ -1164,7 +1176,7 @@ async function slowContext(env, tz, homeOn, saved) {
     const lastTurn = convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0;
     if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at && c.at > lastTurn) return { ...c.v, warm: true };
   }
-  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub] = await Promise.all([
+  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, house] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     homeOn ? listHome(env).catch(() => null) : null,
@@ -1177,10 +1189,11 @@ async function slowContext(env, tz, homeOn, saved) {
     homeOn ? listPhones(env).catch(() => []) : [],
     ytReady(env).catch(() => false),
     hubReady(env).catch(() => false),
+    houseItems(env).catch(() => null),
   ]);
   const roster = hub && env.KV ? ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [] : [];
   const show = band ? await showNow(env, tz).catch(() => null) : null;
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show };
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show, house };
 }
 
 /* ---- rehearsal notes, his mood, the running score (worker 2.37) ---- */
@@ -1222,7 +1235,7 @@ function askSystem(env, slow, homeOn, device) {
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
     phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [],
-    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, device });
+    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, device });
 }
 
 function askTools(tz) {
@@ -1279,7 +1292,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
   const tz = tzOf(env);
   const every = CASES.concat(await kvGet(env, "score:cases", []));
   const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
-  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, device });
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, house: WORLD.house, device });
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
@@ -1487,8 +1500,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       reply = await run(null, { noSearch: true });
       if (brain.needsNudge(reply, userText)) { reply = before; break; }
     }
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns");
-    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house");
+    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
     if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
     let data;
@@ -1505,6 +1518,15 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     if (t.type === "hub") {
       try { const r = await hubCall(env, { action: "needs" }); if (!r.ok) throw new Error(r.error || "no list"); data = "[The Raven Band Hub's Needs-you list, read just now. Answer briefly from it.]\n" + r.text; }
       catch (e) { data = "[Hub lookup failed: " + e.message + "]"; log("hub", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
+      looked = true;
+      reply = await followUp();
+      continue;
+    }
+    if (t.type === "house") {
+      try { const r = await houseCall(env, { action: "house", what: t.what || "" }); if (!r.ok) throw new Error(r.error || "no answer"); data = "[The Home Hub, read just now. Answer briefly from it.]\n" + r.text; }
+      catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; log("house", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
@@ -1586,7 +1608,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const held = fromMail ? { plan: "" } : brain.guardTell(reply, userText, prev && prev.text, (who) => !!phoneFor(phones, who));
   if (held.plan) { reply = held.reply; extra.push(held.ask); plan = { tags: held.plan, say: held.ask }; act("plan", true, "message waiting for a yes"); }
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns", "house"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -1595,6 +1617,11 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
         if (!items.some((m) => m.text.toLowerCase() === text.toLowerCase())) items.push({ id: crypto.randomUUID().slice(0, 8), text, at: new Date().toISOString() });
         await kvPutRetry(env, "memory", JSON.stringify(items.slice(-150)));
         act("remember", true, text);
+      } else if ((t.type === "chore" || t.type === "shop") && slow.house) {
+        const r = await houseCall(env, houseBody(t.type, t)), h = houseSay(t.type, t, r);
+        act(t.type, !!r.ok, r.ok ? r.text : r.confirm ? "asked first" : r.ask ? "asked which" : r.error);
+        extra.push(h.say);
+        if (h.plan) plan = { tags: (plan && plan.tags ? plan.tags : "") + h.plan, say: h.say };
       } else if (t.type === "note" && env.KV) {
         const opt = { put: kvPutRetry, today, block: crew && crew.block ? crew.block.block : "", titles: (slow.show && slow.show.pieces) || [] };
         if (t.done !== undefined) { const r = await doneNote(env, t.done, opt); act("note", r.done.length > 0, r.done.length ? "fixed: " + r.done.map((n) => n.text).join("; ") : "no open note " + t.done); if (!r.done.length) extra.push("Correction: I don't have that note, so nothing was cleared."); }
@@ -1774,6 +1801,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       else if (t.type === "quest") extra.push(crawlFailLine(t.title));
       else if (t.type === "place") extra.push("Correction: that place reminder didn't save.");
       else if (t.type === "tell") extra.push("Correction: that message didn't go through.");
+      else if (t.type === "chore" || t.type === "shop") extra.push(houseSay(t.type, t, { error: e.message }).say);
       else if (t.type === "note") extra.push("Correction: that note didn't save.");
       else if (t.type === "movie") extra.push("The house didn't answer, so the lights are yours.");
       else if (["etq", "passline", "passoff", "linewho", "linecall"].includes(t.type)) extra.push(hubSayLine(t.type, { error: e.message }));
@@ -2015,6 +2043,16 @@ function hubBodyOf(t) {
 
 // Every student's "First Last" from the Hub, kept 12 h in KV for the speech hints and TARS's spelling (worker 2.30).
 const ROSTER_MS = 12 * 3600 * 1000;
+// What the Home Hub tracks, by name (worker 2.38): the same 12 h copy. null = the Home Hub isn't connected.
+async function houseItems(env) {
+  if (!(await houseReady(env).catch(() => false))) return null;
+  return ((await kvGet(env, "house:items", null)) || {}).names || [];
+}
+async function refreshHouse(env) {
+  const r = await houseCall(env, { action: "items" });
+  if (!r.ok || !Array.isArray(r.items)) throw new Error(r.error || "The Home Hub didn't send its list.");
+  await env.KV.put("house:items", JSON.stringify({ at: Date.now(), names: r.items.map((n) => String(n).replace(/[<>"]/g, "").slice(0, 70)).slice(0, 80) }));
+}
 async function refreshRoster(env) {
   const r = await hubCall(env, { action: "roster" });
   if (!r.ok || !Array.isArray(r.names)) throw new Error(r.error || "The Hub didn't send the roster.");
@@ -2040,6 +2078,11 @@ async function runSchedule(env) {
       if (!(await hubReady(env).catch(() => false))) return;
       const c = await kvGet(env, "hub:roster", null);
       if (!c || Date.now() - c.at > ROSTER_MS) await refreshRoster(env);
+    }),
+    step("house", async () => {
+      if (minutes % 10 !== 2 || !(await houseReady(env).catch(() => false))) return;
+      const c = await kvGet(env, "house:items", null);
+      if (!c || Date.now() - c.at > ROSTER_MS) await refreshHouse(env);
     }),
     step("show", async () => {      // pieces, events and checklists for his notes and concert days: every 12 h
       if (minutes % 10 !== 6 || !(await bandReady(env).catch(() => false))) return;

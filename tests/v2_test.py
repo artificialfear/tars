@@ -98,6 +98,11 @@ try:
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
             if path == "/context":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True, "hub": True}))
+            if path == "/house":
+                if body: state["posts"].append((path, body))
+                again = body.get("again") == "yes"
+                out = {"ok": True, "text": "HOUSE DATA"} if not body else {"ok": True, "say": "Added milk."} if body["type"] == "shop" else {"ok": True, "say": "Logged again."} if again else {"ok": False, "say": "Already logged for today. Log it again?", "plan": '<chore item="Heartworm" again="yes"/>'}
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps(out))
             if path == "/notes":
                 state["posts"].append((path, body)); return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "note": {"id": "n2", **body}}))
             if path == "/patterns":
@@ -487,6 +492,17 @@ try:
         state["replies"].append(['Alien. Seven crew, one cat, one problem. ', '<movie title="Alien"/>']); page.evaluate("handleUtterance(\"movie night, we're watching Alien\")"); page.wait_for_timeout(700)
         early = page.evaluate("ranAt"); page.wait_for_function("ranAt > 0", timeout=15000)
         check(early == 0 and page.evaluate("ranName") == "It's Showtime" and not page.evaluate("wasPlaying"), "phone: the film is introduced, then the lights go down")
+        # the Home Hub (2.42)
+        page.evaluate("cfg.voiceOn = false; ctxCache.house = ['Wolfie: Heartworm preventive']"); n_chat = len(state["chat"])
+        state["replies"].append(['<chore item="Heartworm"/>']); page.evaluate("handleUtterance('I gave Wolfie his pill')"); page.wait_for_timeout(2000)
+        check("Tracked: Wolfie: Heartworm preventive" in state["chat"][-1]["system"][0]["text"] and "Log it again?" in page.evaluate("lastAnswer().text"), "phone: a second dose is asked about")
+        page.evaluate("handleUtterance('yes')"); page.wait_for_timeout(2000)
+        hs = [b for (pth, b) in state["posts"] if pth == "/house"]
+        check(len(hs) == 2 and hs[1]["again"] == "yes" and len(state["chat"]) == n_chat + 1 and "Logged again." in page.text_content("#log"), "phone: and logged on a yes: %r" % hs)
+        state["replies"].append(['<shop add="milk"/>']); page.evaluate("handleUtterance('add milk to the list')"); page.wait_for_timeout(1500)
+        check([b for (pth, b) in state["posts"] if pth == "/house"][-1] == {"type": "shop", "add": "milk"} and "Added milk." in page.text_content("#log"), "phone: shopping list")
+        state["replies"].append(["<house/>"]); state["replies"].append(["The air filter is overdue."]); page.evaluate("handleUtterance('what is due around the house')"); page.wait_for_timeout(2500)
+        check("HOUSE DATA" in state["chat"][-1]["messages"][-1]["content"][0]["text"] and "The air filter is overdue." in page.text_content("#log"), "phone: what the house needs")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:
