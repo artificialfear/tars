@@ -8,13 +8,19 @@
 export const HUB_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 export const validHubUrl = (u) => typeof u === "string" && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(u);
 
-async function hubUrl(env) {
+// which: "hub" (Raven Band Hub) or "house" (Graham Home Hub, worker 2.38). Both belong to Mat's account, so one sign-in opens both.
+async function hubUrl(env, which = "hub") {
   const s = env.KV ? await env.KV.get("settings", "json") : null;
-  return s && s.hub && validHubUrl(s.hub.url) ? s.hub.url : "";
+  return s && s[which] && validHubUrl(s[which].url) ? s[which].url : "";
 }
 export async function hubReady(env) {
   if (!env.KV || !env.GOOGLE_CLIENT_ID) return false;
   return !!((await env.KV.get("hub:refresh")) && (await hubUrl(env)));
+}
+
+export async function houseReady(env) {
+  if (!env.KV || !env.GOOGLE_CLIENT_ID) return false;
+  return !!((await env.KV.get("hub:refresh")) && (await hubUrl(env, "house")));
 }
 
 let hubCached = null, hubExpires = 0, hubFor = "";
@@ -34,9 +40,10 @@ async function hubToken(env) {
 
 // One action → the Hub's JSON answer ({ ok, text, … } or { ok: false, error | ask, choices }).
 // Apps Script answers a POST with a redirect to the result; fetch follows it (as a GET, which is what it wants).
-export async function hubCall(env, body) {
-  const url = await hubUrl(env);
-  if (!url) throw new Error("The Hub's link isn't set on the uplink yet.");
+export const houseCall = (env, body) => hubCall(env, body, "house");
+export async function hubCall(env, body, which = "hub") {
+  const url = await hubUrl(env, which);
+  if (!url) throw new Error("The " + (which === "house" ? "Home " : "") + "Hub's link isn't set on the uplink yet.");
   const r = await fetch(url, {
     method: "POST", redirect: "follow",
     headers: { Authorization: "Bearer " + (await hubToken(env)), "Content-Type": "application/json" },
@@ -54,4 +61,17 @@ export function hubSayLine(type, r) {
   if (r && r.ok) return r.text || "Done.";
   if (r && r.ask && Array.isArray(r.choices) && r.choices.length) return "Which one: " + r.choices.join(", or ") + "?";
   return "Correction: " + ((r && r.error) || "the Hub didn't take that.") + (type === "etq" || type === "passoff" ? " Nothing was marked." : "");
+}
+
+/* ---- the Graham Home Hub (worker 2.38): Wolfie, house maintenance, the shopping list. Its side is TarsBridge.gs in the home-hub repo. ---- */
+export function houseBody(type, a) {
+  if (type === "chore") return /undo/i.test(a.mode || "") ? { action: "undo" } : { action: "done", item: a.item, when: a.when || "", note: a.note || "", again: /^(yes|true|1)$/i.test(a.again || "") };
+  return a.add ? { action: "shop", add: a.add } : /^(yes|true|all|1)$/i.test(a.clear || "") ? { action: "shop", clear: true } : { action: "shop", got: a.got || "" };
+}
+// → { say, plan }: plan is what a yes runs, when the Hub wants to be sure ("already logged for today. Log it again?").
+export function houseSay(type, a, r) {
+  if (r && r.ok) return { say: r.text || "Done.", plan: "" };
+  if (r && r.confirm && r.text) return { say: r.text, plan: `<chore item="${String(a.item || "").replace(/["<>]/g, "")}"${a.when ? ` when="${String(a.when).replace(/["<>]/g, "")}"` : ""} again="yes"/>` };
+  if (r && r.ask && Array.isArray(r.choices) && r.choices.length) return { say: "Which one: " + r.choices.join(", or ") + "?", plan: "" };
+  return { say: "Correction: " + ((r && r.error) || "the Home Hub didn't take that.") + " Nothing was changed.", plan: "" };
 }

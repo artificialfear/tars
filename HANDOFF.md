@@ -400,3 +400,8 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Status sections: REHEARSAL NOTES, RUNNING JOKES, MOOD, and BEFORE HE STARTS (the cue). The phone gets them from /context.
 - Routes: /notes, /patterns, /running. Tags: <note>, <patterns/>, <bit>, <movie>.
 - Patterns are never spoken unprompted (Mat turned heads-ups off).
+
+## Home Hub link (worker 2.38 / app 2.42, 2026-12-16)
+- worker/lib/hub.js houseCall/houseBody/houseSay; KV settings.house.url (never in this repo) and KV house:items (names, 12 h).
+- Connect: deploy TarsBridge.gs as its own web app (Execute as Me, Only myself), then POST /settings { house: { url } }. { house: { clear: true } } turns it off.
+- Mat plans to rework the Home Hub app itself in another chat; TarsBridge.gs depends on the Code.gs functions listed at its top.

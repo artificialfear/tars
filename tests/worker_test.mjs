@@ -1622,6 +1622,44 @@ env.HA_TOKEN = "tok";
   r = await call("/band?topic=events"); check(/Spring Concert.*Not checked off yet: Send letter/.test(r.j.text), "2.37: band events say what's left");
   globalThis.fetch = real; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("hub:show"); store.delete("convo"); store.delete("ctx:warm");
 
+  // --- 2.38: the Graham Home Hub
+  {
+    const HOUSE = "https://script.google.com/macros/s/AKfycbHOUSEhouseHOUSE1234567890/exec", got = [], net = globalThis.fetch;
+    let down = false;
+    globalThis.fetch = async (u, o = {}) => {
+      u = String(u);
+      if (u.includes("oauth2.googleapis.com/token") && String(o.body).includes("house-refresh")) return new Response(JSON.stringify({ access_token: "housetok", expires_in: 3600 }));
+      if (u === HOUSE) {
+        const b = JSON.parse(o.body); got.push(b); if (down || o.headers.Authorization !== "Bearer housetok") return new Response("<html>no</html>");
+        const R = { items: { ok: true, items: ["Wolfie: Heartworm preventive", 'Replace <b>"air" filter'] }, house: { ok: true, text: "Overdue (1): Replace HVAC air filter (last logged June 11)." }, shop: { ok: true, text: "Added milk. 1 thing on the list." }, undo: { ok: true, text: "Taken back." },
+          done: b.again ? { ok: true, text: "Logged again." } : /filter/.test(b.item) ? { ok: false, ask: true, choices: ["Replace HVAC air filter", "Clean dishwasher filter"] } : /pool/.test(b.item) ? { ok: false, error: "The Home Hub doesn't track \"pool\"." } : { ok: false, confirm: true, text: "Wolfie: Heartworm preventive is already logged for today. Log it again?" } };
+        return new Response(JSON.stringify(R[b.action]));
+      }
+      return net(u, o);
+    };
+    const keep = store.get("hub:refresh"), conf = store.get("settings"), ask = (text, ...rs) => { globalThis.askReplies = rs; return call("/ask", { text, device: "watch" }); };
+    store.set("hub:refresh", "house-refresh"); store.delete("convo"); store.delete("ctx:warm");
+    globalThis.askSent.length = 0; r = await ask("hi", "Hi."); check(!/The Home Hub \(/.test(globalThis.askSent[0].system[0].text), "2.38: no Home Hub rule until it's connected");
+    await call("/settings", { house: { url: "https://evil.example/exec" } }); check(!JSON.parse(store.get("settings")).house, "2.38: only an Apps Script link is kept");
+    await call("/settings", { house: { url: HOUSE } }); store.delete("ctx:warm");
+    check(JSON.parse(store.get("house:items")).names.length === 2 && !/[<>"]/.test(JSON.parse(store.get("house:items")).names.join()), "2.38: what it tracks is fetched");
+    globalThis.askSent.length = 0; r = await ask("I gave Wolfie his pill", '<chore item="Wolfie: Heartworm preventive"/>');
+    check(/Tracked: Wolfie: Heartworm preventive/.test(globalThis.askSent[0].system[0].text) && r.j.text.endsWith("Log it again?"), "2.38: a second dose is asked about: " + r.j.text);
+    r = await call("/ask", { text: "yes", device: "watch" }); check(r.j.text === "Logged again." && got.at(-1).again === true && got.at(-1).item === "Wolfie: Heartworm preventive", "2.38: and logged on a yes, without Claude");
+    await ask("gave him his pill", '<chore item="Wolfie: Heartworm preventive"/>'); const n = got.length; r = await call("/ask", { text: "no", device: "watch" }); check(r.j.text === "Left as it was." && got.length === n, "2.38: no leaves it");
+    r = await ask("changed the filter", '<chore item="filter" when="saturday"/>'); check(/^Which one: Replace HVAC air filter, or Clean dishwasher filter\?$/.test(r.j.text) && got.at(-1).when === "saturday", "2.38: which filter");
+    r = await ask("cleaned the pool", '<chore item="pool"/>'); check(/doesn't track "pool"\. Nothing was changed\./.test(r.j.text), "2.38: something it doesn't track");
+    r = await ask("add milk to the list", '<shop add="milk"/>'); check(r.j.text === "Added milk. 1 thing on the list." && got.at(-1).add === "milk", "2.38: shopping list");
+    await ask("got the milk", '<shop got="milk"/>'); check(got.at(-1).got === "milk" && !got.at(-1).clear, "2.38: one thing checked off"); await ask("clear it", '<shop clear="yes"/>'); check(got.at(-1).clear === true, "2.38: list cleared");
+    r = await ask("take that back", '<chore mode="undo"/>'); check(got.at(-1).action === "undo" && r.j.text === "Taken back.", "2.38: undo");
+    globalThis.askSent.length = 0; r = await ask("what's due around the house", "<house/>", "The air filter, overdue."); check(/Overdue \(1\)/.test(globalThis.askSent[1].messages.at(-1).content) && r.j.text === "The air filter, overdue.", "2.38: what the house needs");
+    r = await call("/context"); check(r.j.house.length === 2, "2.38: the phone knows what's tracked");
+    r = await call("/house", { type: "chore", item: "heartworm" }); check(r.j.ok === false && /again="yes"/.test(r.j.plan) && /Log it again\?/.test(r.j.say), "2.38: the phone gets the same question");
+    down = true; r = await ask("add eggs", '<shop add="eggs"/>'); check(/^Correction: .*Nothing was changed\.$/.test(r.j.text), "2.38: says so when the Home Hub is down: " + r.j.text); down = false;
+    gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("ctx:warm"); const m = got.length; await ask("what does the email say", '<mail q="x"/>', 'Hi. <chore item="Bath"/><shop clear="yes"/>'); check(got.length === m, "2.38: an email can't touch it"); gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
+    globalThis.fetch = net; if (keep) store.set("hub:refresh", keep); else store.delete("hub:refresh"); store.set("settings", conf); store.delete("house:items"); store.delete("convo"); store.delete("ctx:warm");
+  }
+
   // an email can't use any of it
   gmailScope = true; globalThis.askReplies = ['<mail q="x"/>', 'It says hi. <note text="Tubas bad"/><bit text="Mat owes a fortune here"/><movie title="X"/>'];
   const was = store.get("rehearsal") || "", run0 = store.get("running"); r = await call("/ask", { text: "what does the email say", device: "watch" });

@@ -760,7 +760,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.41.2";
+const VERSION = "2.42.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1920,6 +1920,19 @@ async function routineTag(a) {
   } catch (e) { logSys("Routine wasn't saved: " + e.message); reportProblem("routine", e.message); speak("Home Assistant wouldn't take that routine."); }
 }
 let homeChain = Promise.resolve();
+// The Home Hub (2.42): something done around the house or for Wolfie, and the shopping list. He says what it did once he's finished;
+// "already logged for today. Log it again?" waits for a yes like any other question.
+function houseTag(type, a) {
+  hubChain = hubChain.then(async () => {
+    let j;
+    try { const r = await api("/house", { method: "POST", body: JSON.stringify({ type, ...a }) }); j = await r.json(); if (!j.ok && !j.plan) reportProblem("house", j.say || "no answer"); }
+    catch (e) { j = { say: "Correction: the Home Hub didn't answer, so nothing was changed." }; reportProblem("house", e.message); }
+    logSys(j.say);
+    for (let i = 0; i < 100 && (chatAbort || (live && live.busy()) || playing); i++) await sleep(150);
+    if (j.plan) pendingAsk = { text: j.say, plan: j.plan, at: Date.now() };
+    if (cfg.voiceOn) speak(j.say);
+  });
+}
 // Rehearsal notes (2.41): saved on the uplink, so the watch has them too.
 async function noteTag(a) {
   try {
@@ -2032,7 +2045,7 @@ const phoneTimers = {
   },
 };
 // Timers, routines TARS made, and where Mat is (worker 2.13): one call, every 30 s at most.
-const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [], crew: null };
+const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [], crew: null, house: null };
 async function refreshCtx() {
   try {
     const r = await api("/context"); if (!r.ok) return;
@@ -2041,6 +2054,7 @@ async function refreshCtx() {
     if (Array.isArray(j.timerItems)) phoneTimers.set(j.timerItems);
     if (j.band !== undefined) feat.band = !!j.band;
     if (j.crawl !== undefined) feat.crawl = !!j.crawl;
+    ctxCache.house = Array.isArray(j.house) ? j.house : null;      // what the Home Hub tracks (2.42)
     ctxCache.crew = j.notes !== undefined ? { notes: j.notes, list: j.noteList || [], mood: j.mood || "", running: j.running || "", block: j.block || "" } : null;      // rehearsal notes, his tone, the running score (2.41)
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
@@ -2132,7 +2146,7 @@ function systemPrompt() {
   const text = B.systemPrompt({
     device: "phone", home: feat.home, calWrite, memory: feat.memory, gmail: feat.gmail, search: cfg.search, band: feat.band, routines: feat.routines,
     crawl: feat.crawl, places: feat.timers && feat.home, phones: feat.home && ctxCache.phones.length > 0, youtube: feat.youtube, hub: feat.hub,
-    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew,
+    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew, house: ctxCache.house,
     roster: hubNames, calendars: feat.calendars, autoMemory: cfg.autoMemory,
   });
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
@@ -2383,7 +2397,7 @@ const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
 let mailAsk = "", mailFrom = "";      // the question a lookup belongs to, and who wrote the email
 const localDay = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 async function runMail(req, depth) {
-  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : "MAIL";
+  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : req.house ? "HOME HUB" : "MAIL";
   let data;
   if (req.nudge) { mailBusy = false; return ask(null, { mailData: B.NUDGE, depth, nudged: req.nudge }); }      // he offered instead of planning (2.40.1)
   if (req.hub) {
@@ -2392,6 +2406,15 @@ async function runMail(req, depth) {
       const r = await api("/hub/needs"); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
       data = "[The Raven Band Hub's Needs-you list, read just now. Answer briefly from it.]\n" + j.text;
     } catch (e) { data = "[Hub lookup failed: " + e.message + "]"; reportProblem("hub", e.message); }
+    mailBusy = false;
+    return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
+  }
+  if (req.house) {
+    try {
+      logSys("Checking the Home Hub");
+      const r = await api("/house?what=" + encodeURIComponent(req.house.what || "")); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      data = "[The Home Hub, read just now. Answer briefly from it.]\n" + j.text;
+    } catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; reportProblem("house", e.message); }
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
   }
@@ -2542,13 +2565,15 @@ async function ask(userText, opts = {}) {
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
     if (fromMail) {      // answering from email: no actions, whatever the email said (a plan is read back instead)
-      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall|note|bit|movie)\b[^>]*>/gi, () => { blocked++; return ""; });
+      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall|note|bit|movie|chore|shop)\b[^>]*>/gi, () => { blocked++; return ""; });
     }
     if (feat.hub) pending = B.lineNotBand(pending, userText);
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
     if (!fromMail && /<(note|remember)\b/i.test(pending)) pending = B.fixNotes(pending, userText, ctxCache.crew ? ctxCache.crew.list : []);
+    pending = pending.replace(/<house\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { house: parseAttrs(attrs) }; return ""; });
+    pending = pending.replace(/<(chore|shop)\b([^>]*)\/?>/gi, (_, kind, attrs) => { houseTag(kind.toLowerCase(), parseAttrs(attrs)); return ""; });
     pending = pending.replace(/<patterns\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { patterns: true }; return ""; });
     pending = pending.replace(/<note\b([^>]*)\/?>/gi, (_, attrs) => { noteTag(parseAttrs(attrs)); return ""; });
     pending = pending.replace(/<bit\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (a.text) api("/running", { method: "POST", body: JSON.stringify({ bit: a.text }) }).catch(() => {}); return ""; });
@@ -2728,7 +2753,7 @@ async function ask(userText, opts = {}) {
     if (!mailReq) shared.record(opts.mailData ? "" : userText, shown, full);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
-    if (mailReq && (mailReq.band || mailReq.patterns ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
+    if (mailReq && (mailReq.house ? !!ctxCache.house : mailReq.band || mailReq.patterns ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
     if (!cfg.voiceOn || (!spokeAny && !take)) perf.send(false);
     if (mailReq && mailReq.crawl) logSys((opts.depth || 0) >= 3 ? "Stopped after three lookups in a row." : "The Crawl isn't linked on this uplink yet (Settings › The Crawl).");
     else if (mailReq) logSys(mailReq.band || mailReq.patterns ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");
