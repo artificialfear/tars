@@ -359,7 +359,7 @@ m = await worker.fetch(new Request("https://w" + link.pathname + link.search), e
 check(m.status === 200 && (await m.arrayBuffer()).byteLength === 4, "streamer can fetch the signed link without a code");
 m = await worker.fetch(new Request("https://w" + link.pathname + link.search, { headers: { Range: "bytes=1-2" } }), env, ctx);
 check(m.status === 206 && m.headers.get("Content-Range") === "bytes 1-2/4" && (await m.arrayBuffer()).byteLength === 2, "range requests work");
-m = await worker.fetch(new Request("https://w" + link.pathname + link.search.replace(/sig=../, "sig=00")), env, ctx); check(m.status === 403, "tampered link refused");
+m = await worker.fetch(new Request("https://w" + link.pathname + link.search.replace(/sig=(..)/, (_, x) => "sig=" + (x === "00" ? "11" : "00"))), env, ctx); check(m.status === 403, "tampered link refused");
 m = await worker.fetch(new Request("https://w/media/cast?for=script.rip_and_tear&exp=1&sig=" + link.searchParams.get("sig")), env, ctx); check(m.status === 403, "expired link refused");
 r = await call("/home", { castSound: "script.nothing_here" }); check(r.j.cast.ok === false, "no song for that routine: no cast");
 streamerState = "playing"; streamerMedia = pm.body.media_content_id;
@@ -1677,6 +1677,19 @@ env.HA_TOKEN = "tok";
     { let k = got.length; globalThis.askSent.length = 0; r = await ask("what's due around the house", "The air filter."); check(globalThis.askSent.length === 1 && got.length === k + 1 && r.j.text === "The air filter.", "2.40: what's due: one read, one Claude pass");
       k = got.length; r = await ask("when did Wolfie last get his pill", "<house/>", "October."); check(got.length === k + 1 && r.j.text === "October.", "2.40: the early read is the one that's used");
       k = got.length; await ask("is Wolfie a good dog", "Adequate."); check(got.slice(k).every((b) => b.action === "house"), "2.40: a wrong guess only ever reads"); }
+    // 2.41: what's due comes straight from the Sheet too; anything odd in it and the script is asked
+    { const H = await import("../worker/lib/hub.js"), inner = globalThis.fetch, RH = ["Frequency (days)", "Last Done", "Next Due", "Active"];
+      const tabs = (o = {}) => [[["ID", "Pet", "Item", ...RH], ["P1", "Rex", "Pills", "31", "Dec 1, 2026", o.next === undefined ? "Jan 1, 2027" : o.next, "TRUE"], ["P2", "Rex", "Old food", "60", "", "", "FALSE"]], [["ID", "Task", ...RH], ["M1", "Change the filter", "60", o.last || "Jun 11, 2026", "Aug 10, 2026", "TRUE"], ["M2", "Shock <the> tub", "7", "", "", "TRUE"], ["", "", "", "", "", "FALSE"]], [["Setting", "Value"], ["Due Soon Window (days)", "7"]], [["Timestamp"], ["12/16/2026 21:33:07"]], [["Item", "Got It"], ["milk", "FALSE"], ["tea", "TRUE"]]];
+      const text = H.houseText(tabs(), "2026-12-17");
+      check(text === "Overdue (1): Change the filter (last logged June 11, due August 10).\nDue in the next 7 days (0): none.\nNot due yet (1): Rex: Pills (last logged December 1, due January 1, 2027).\nNever logged: Shock the tub.\nShopping list (1): milk.", "2.41: the Sheet read, in the script's words: " + text);
+      check(/Nothing has been logged in the Home Hub since December 16/.test(H.houseText(tabs(), "2027-01-06")), "2.41: says when nothing's been logged for three weeks");
+      const throws = (f) => { try { f(); return false; } catch { return true; } };
+      check(throws(() => H.houseText(tabs({ next: "#REF!" }), "2026-12-17")) && throws(() => H.houseText(tabs({ next: "" }), "2026-12-17")) && throws(() => H.houseText(tabs({ last: "Feb 30, 2026" }), "2026-12-17")) && throws(() => H.houseText([[["ID"]], [["ID"]], [], [], []], "2026-12-17")), "2.41: never guesses at a date or a missing column");
+      let rows = tabs(); globalThis.fetch = async (u, o) => (String(u).includes("/spreadsheets/") && String(u).includes("Pets") ? new Response(JSON.stringify({ valueRanges: rows.map((values) => ({ values })) })) : inner(u, o));
+      let k = got.length; r = await ask("when did Rex last get his pills", "<house/>", "December first."); check(got.length === k && /Rex: Pills \(last logged December 1/.test(JSON.stringify(globalThis.askSent.at(-1).messages)) && r.j.text === "December first.", "2.41: answered without the script");
+      r = await call("/house?what="); check(r.j.from === "sheet" && got.length === k, "2.41: the phone too"); r = await call("/house?what=&from=script"); check(r.j.from === "script" && got.length === k + 1, "2.41: the script can still be asked, to compare");
+      rows = tabs({ next: "#REF!" }); r = await call("/house?what="); check(r.j.from === "script" && /^Overdue \(1\): Replace HVAC/.test(r.j.text), "2.41: a broken date goes to the script");
+      rows = []; r = await call("/house?what="); check(r.j.from === "script", "2.41: so does a short answer"); globalThis.fetch = inner; }
     for (const q of ["what's on the list for Costco", "add milk to the shopping list", "what's on the shopping list and turn off the lights", "put the shopping list on my calendar"]) check(!S_brain.asksShopping(q), "2.40: goes to Claude: " + q);
     check(S_brain.shoppingSay([]) === "The shopping list is empty." && S_brain.shoppingSay(["milk"]) === "Just one thing: milk." && S_brain.shoppingSay(["milk", "breakfast bars"]) === "2 things: milk and breakfast bars.", "2.40: how the list is said");
     down = true; r = await ask("add eggs", '<shop add="eggs"/>'); check(/^Correction: .*Nothing was changed\.$/.test(r.j.text), "2.38: says so when the Home Hub is down: " + r.j.text); down = false;

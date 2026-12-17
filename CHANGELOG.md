@@ -1,5 +1,11 @@
 # Changelog
 
+## What's due, straight from the Sheet (worker 2.41.0, 2026-12-17)
+- Home Hub questions ("what's due?", "when did Wolfie last get his pill?") are read live from the Sheet (hub.js houseStatus / houseText) instead
+  of through Apps Script, which took 3-5 s. The dates are the Sheet's own Next Due formulas: no copy is kept, so nothing can be out of date.
+- A missing column, an unreadable date or a logged item with no due date: the script is asked, as before. GET /house?what=&from=script compares.
+- home-hub-code/tests/tars_sheet_test.mjs checks that it says exactly what TarsBridge.gs says.
+
 ## Faster Home Hub answers (worker 2.40.0 / app 2.44.0, 2026-12-17)
 - "What's on the shopping list?" is recognized in code, read straight from the Sheet (settings.house.sheet) and read out as it is: no Apps
   Script and neither Claude pass. If the Sheet can't be read, or its id isn't set, the script is asked as before. Anything with more in the

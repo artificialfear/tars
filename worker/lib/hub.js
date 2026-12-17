@@ -82,6 +82,60 @@ export async function shoppingList(env, log = () => {}) {
   const m = /^Shopping list \((\d+)\): ([\s\S]*)\.$/.exec(String(r.text || "").trim());
   return { items: m ? (m[1] === "0" ? [] : m[2].split(", ")) : null, text: r.text };
 }
+// Everything the Home Hub tracks, read live from the Sheet (worker 2.41): the same words tarsHouse_ in TarsBridge.gs writes. The dates are the
+// Sheet's own Next Due formulas, so no rule is copied here. Anything that doesn't look right (a missing column, a date it can't read,
+// a logged item with no due date) throws, and the script is asked instead.
+const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function sheetDay(v) {      // "Dec 1, 2026", "12/17/2026 15:31:27", "2026-12-17" → whole-day number; "" → null
+  const s = String(v || "").trim(); if (!s) return null;
+  let m, y, mo, d;
+  if ((m = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}), (\d{4})\b/.exec(s))) { mo = MON.indexOf(m[1].toLowerCase()) + 1; d = +m[2]; y = +m[3]; }
+  else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(s))) { mo = +m[1]; d = +m[2]; y = +m[3]; }
+  else if ((m = /^(\d{4})-(\d{2})-(\d{2})\b/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  const t = Date.UTC(y, mo - 1, d);
+  if (!mo || mo > 12 || !Number.isFinite(t) || new Date(t).getUTCDate() !== d) throw new Error("can't read the date \"" + s.slice(0, 30) + "\"");
+  return Math.round(t / 86400000);
+}
+export function houseText([pets, maint, settings, log, shop], today) {
+  const t = sheetDay(today), cell = (v) => String(v === undefined || v === null ? "" : v).replace(/[<>]/g, "").trim(), all = [];
+  const read = (rows, name, label, withPet) => {
+    const head = (rows[0] || []).map(cell), col = (h) => { const i = head.indexOf(h); if (i < 0) throw new Error(name + " has no \"" + h + "\" column"); return i; };
+    const id = col("ID"), item = col(label), last = col("Last Done"), next = col("Next Due"), freq = col("Frequency (days)"), on = col("Active"), pet = withPet ? col("Pet") : -1;
+    for (const r of rows.slice(1)) {
+      if (!cell(r[id]) || !cell(r[item]) || cell(r[on]).toUpperCase() === "FALSE") continue;
+      const l = sheetDay(r[last]), f = Number(cell(r[freq])) || 0, n = l !== null && f ? sheetDay(r[next]) : null;
+      if (l !== null && f && n === null) throw new Error(cell(r[item]) + " has no Next Due");
+      all.push({ name: (withPet && cell(r[pet]) ? cell(r[pet]) + ": " : "") + cell(r[item]), last: l, next: n, days: n === null ? null : n - t });
+    }
+  };
+  read(pets, "Pets", "Item", true); read(maint, "Maintenance", "Task", false);
+  if (!all.length) throw new Error("nothing is tracked");
+  const set = (settings.find((r) => cell(r[0]) === "Due Soon Window (days)") || [])[1], soon = cell(set) !== "" && Number.isFinite(Number(set)) ? Number(set) : 7;
+  const day = (i) => { const x = i - t, d = new Date(i * 86400000); return x === 0 ? "today" : x === -1 ? "yesterday" : x === 1 ? "tomorrow" : MONTH[d.getUTCMonth()] + " " + d.getUTCDate() + (d.getUTCFullYear() !== new Date(t * 86400000).getUTCFullYear() ? ", " + d.getUTCFullYear() : ""); };
+  const say = (x) => x.name + " (last logged " + day(x.last) + ", due " + day(x.next) + ")";
+  const part = (title, ok) => { const xs = all.filter((x) => x.days !== null && ok(x.days)).sort((a, b) => a.days - b.days); return title + " (" + xs.length + "): " + (xs.map(say).join("; ") || "none") + "."; };
+  const out = [part("Overdue", (d) => d < 0), part("Due in the next " + soon + " days", (d) => d >= 0 && d <= soon), part("Not due yet", (d) => d > soon)];
+  const never = all.filter((x) => x.days === null); if (never.length) out.push("Never logged: " + never.map((x) => x.name).join("; ") + ".");
+  const stamp = log.length > 1 ? sheetDay((log[log.length - 1] || [])[0]) : null;
+  if (stamp !== null && t - stamp >= 21) out.push("Nothing has been logged in the Home Hub since " + day(stamp) + ", so some of these may be done already.");
+  const buy = shop.slice(1).filter((r) => cell(r[0]) && !/^true$/i.test(cell(r[1]))).map((r) => cell(r[0]));
+  out.push("Shopping list (" + buy.length + "): " + (buy.join(", ") || "empty") + ".");
+  return out.join("\n");
+}
+// → { text, from: "sheet" | "script" }
+export async function houseStatus(env, log = () => {}, { script = false } = {}) {
+  const s = env.KV ? await env.KV.get("settings", "json").catch(() => null) : null, id = s && s.house && s.house.sheet;
+  if (id && env.GOOGLE_REFRESH_TOKEN && !script) {
+    try {
+      const rows = await batch(env, id, ["Pets!A1:Z300", "Maintenance!A1:Z300", "Settings!A1:B60", "Log!A1:A", "Shopping!A1:B1000"]);
+      if (rows.length !== 5) throw new Error("only " + rows.length + " of 5 tabs came back");
+      return { text: houseText(rows, new Date().toLocaleDateString("en-CA", { timeZone: env.TZ || env.TIMEZONE || "America/New_York" })), from: "sheet" };
+    } catch (e) { log("house", "sheet read failed, asking the script: " + e.message); }
+  }
+  const r = await houseCall(env, { action: "house", what: "" });
+  if (!r.ok) throw new Error(r.error || "no answer");
+  return { text: r.text, from: "script" };
+}
 export const wantsShopping = (what) => /shop|grocer|list/i.test(String(what || ""));
 export function houseBody(type, a) {
   if (type === "chore") return /undo/i.test(a.mode || "") ? { action: "undo" } : { action: "done", item: a.item, when: a.when || "", note: a.note || "", again: /^(yes|true|1)$/i.test(a.again || "") };
