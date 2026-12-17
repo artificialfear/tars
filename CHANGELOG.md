@@ -1,5 +1,14 @@
 # Changelog
 
+## Faster Home Hub answers (worker 2.40.0 / app 2.44.0, 2026-12-17)
+- "What's on the shopping list?" is recognized in code, read straight from the Sheet (settings.house.sheet) and read out as it is: no Apps
+  Script and neither Claude pass. If the Sheet can't be read, or its id isn't set, the script is asked as before. Anything with more in the
+  question ("is milk on the list?") still goes to Claude.
+- "What's due around the house?" skips Claude's first pass. For other likely Home Hub questions (houseLikely) the read starts while Claude is
+  still deciding. A wrong guess is only an unused read.
+- Adding several things at once: TarsBridge.gs (home-hub repo) writes them together. One at a time took about a second each. Needs a new
+  version on BOTH deployments.
+
 ## The Vinyl Vault and cooking (worker 2.39.0 / app 2.43.0, 2026-12-16)
 - Vinyl (lib/vinyl.js, tags <vinyl>, <spin>): "do I own Rumours?", "does Chris have Alien?", "which record has Blue in Green on it?", "pick me
   something spooky", "what's my collection worth?". Read straight from the Vault's sheet (settings.vinyl.sheet). After a pick he offers Late

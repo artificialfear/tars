@@ -53,7 +53,7 @@ import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
 import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
-import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay } from "./lib/hub.js";
+import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay, shoppingList, wantsShopping } from "./lib/hub.js";
 import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
@@ -71,7 +71,7 @@ import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.39.2";
+const VERSION = "2.40.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -448,7 +448,10 @@ export default {
               }
             }
             // The Graham Home Hub's own link for TARS (worker 2.38).
-            if (body.house) { if (body.house.clear) { delete s.house; await env.KV.delete("house:items"); } else if (validHubUrl(body.house.url)) s.house = { url: body.house.url }; }
+            if (body.house) { if (body.house.clear) { delete s.house; await env.KV.delete("house:items"); } else {
+              if (validHubUrl(body.house.url)) s.house = { ...(s.house || {}), url: body.house.url };
+              if (s.house && validSheetId(body.house.sheet)) s.house.sheet = body.house.sheet;      // the shopping list is read from it directly (2.40)
+            } }
             if (body.band) { s.band = s.band || {}; for (const k of ["progress", "admin", "hub", "etiquette"]) if (validSheetId(body.band[k])) s.band[k] = body.band[k]; }
             // The Crawl: which crawler is Mat. Give the Google email he signs in with (looked up) or the uid itself.
             if (body.crawl) {
@@ -554,6 +557,7 @@ export default {
         // The Graham Home Hub (worker 2.38): what the house needs, and the phone's <chore> and <shop> tags.
         case "/house": {
           try {
+            if (request.method !== "POST" && wantsShopping(url.searchParams.get("what"))) { const r = await shoppingList(env, log); return json({ ok: true, text: r.text, ...(r.items ? { say: brain.shoppingSay(r.items) } : {}) }); }
             if (request.method !== "POST") { const r = await houseCall(env, { action: "house", what: url.searchParams.get("what") || "" }); if (!r.ok) throw new Error(r.error || "no answer"); return json({ ok: true, text: r.text }); }
             const type = body.type === "shop" ? "shop" : "chore", r = await houseCall(env, houseBody(type, body));
             return json({ ok: !!r.ok, ...houseSay(type, body, r) });
@@ -1344,7 +1348,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       calendar: cal, memory: WORLD.memory, lightsText: lights.text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones, ...worldCrew(c, now, before) });
     const t0 = Date.now();
-    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, cooking: !!c.cooking, device });
+    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, cooking: !!c.cooking, house: true, device });
     if (quick) return { ...grade(c, quick, 0, device), reply: quick, ms: Date.now() - t0 };
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     const messages = [...before.map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }];
@@ -1421,6 +1425,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     if (voice) voice.say(f.say);
     return { text: f.say, joke: false, actions: [{ type: "flag", ok: f.ok, detail: f.ok ? "for Claude" : "nothing recent" }], ...(emit ? { tail: f.say } : {}), timing: { total: Date.now() - T0 }, kind: "plain" };
   }
+  // Likely a Home Hub question: start the slow read now, next to everything else (worker 2.40). Used only if he does ask for it.
+  const early = brain.houseLikely(userText) ? houseCall(env, { action: "house", what: "" }).catch((e) => ({ ok: false, error: e.message })) : null;
   const tz = tzOf(env);
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
@@ -1515,7 +1521,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   // His last answer, if it's under 5 minutes old: what "yes", "Casey too" and "close it" are about.
   const lastTurn = recent[recent.length - 1], prev = lastTurn && lastTurn.role === "assistant" && Date.now() - Date.parse(lastTurn.at) < 5 * 60000 ? lastTurn : null;
-  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, cooking: !!cook, device: "watch" });
+  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, cooking: !!cook, house: !!slow.house, device: "watch" });
   if (quick && sentencer) sentencer.push(quick);
   let reply = quick || await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
@@ -1546,7 +1552,9 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house" || x.type === "vinyl");
     if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "vinyl" && !slow.vinyl) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
-    if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type });
+    // The shopping list is usually back before "Checking." would finish, so that one waits a moment first (2.40).
+    const cue = () => { if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type }); };
+    const list = t.type === "house" && wantsShopping(t.what), cueTimer = list ? setTimeout(cue, 900) : (cue(), null);
     let data;
     const d0 = Date.now();
     if (t.type === "quests") {
@@ -1577,11 +1585,21 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       continue;
     }
     if (t.type === "house") {
-      try { const r = await houseCall(env, { action: "house", what: t.what || "" }); if (!r.ok) throw new Error(r.error || "no answer"); data = brain.houseData(r.text, userText); }
+      let said = "";
+      try {
+        if (list) { const r = await shoppingList(env, log); data = brain.houseData(r.text, userText); if (r.items && brain.asksShopping(userText)) said = brain.shoppingSay(r.items); }
+        else { const r = await (early || houseCall(env, { action: "house", what: t.what || "" })); if (!r.ok) throw new Error(r.error || "no answer"); data = brain.houseData(r.text, userText); }
+      }
       catch (e) { data = "[Home Hub lookup failed: " + e.message + "]"; log("house", e.message); }
+      clearTimeout(cueTimer);
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
-      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
+      if (said) {      // he only asked what's on it: read out as it is, no second pass
+        reply = said;
+        if (emit) { follow = new brain.Sentencer(out, { early: false }); follow.push(said); follow.flush(true); }
+        break;
+      }
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       reply = await followUp();
       continue;
     }

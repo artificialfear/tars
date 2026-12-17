@@ -441,3 +441,8 @@ the full report card on both devices. 4) Ideas not chosen yet: hot tub log, savi
 - vinyl.js reads Records by column position (A..I, R..V, Y, and M for track lists): if the Vault's columns ever move, fix readVault. Spins go to the
   Vault's /exec with the passcode; Vault code unchanged. Routes: /vinyl, /vinyl/code, /cook.
 - cook.js: KV "cook" lasts 3 h after the last step. The recipe comes from Claude as tool data (RECIPE_TOOL) or a page's JSON-LD Recipe.
+
+## Faster Home Hub answers (worker 2.40 / app 2.44, 2026-12-17)
+- hub.js shoppingList() reads Shopping!A:B with the read-only Google sign-in when settings.house.sheet is set (POST /settings { house: { sheet } };
+  never in this repo), else asks the script. If the Shopping tab's name or first two columns change, fix it there.
+- brain.js asksShopping / asksDue are the reflexes, shoppingSay the wording, houseLikely the early read in askTars.

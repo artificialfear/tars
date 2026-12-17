@@ -1624,6 +1624,7 @@ env.HA_TOKEN = "tok";
 
   // --- 2.38: the Graham Home Hub
   {
+    const S_brain = await import("../worker/lib/brain.js");
     const HOUSE = "https://script.google.com/macros/s/AKfycbHOUSEhouseHOUSE1234567890/exec", got = [], net = globalThis.fetch;
     let down = false;
     globalThis.fetch = async (u, o = {}) => {
@@ -1633,6 +1634,7 @@ env.HA_TOKEN = "tok";
         const b = JSON.parse(o.body); got.push(b); if (down || o.headers.Authorization !== "Bearer housetok") return new Response("<html>no</html>");
         const R = { items: { ok: true, items: ["Wolfie: Heartworm preventive", 'Replace <b>"air" filter'] }, house: { ok: true, text: "Overdue (1): Replace HVAC air filter (last logged June 11)." }, shop: { ok: true, text: "Added milk. 1 thing on the list." }, undo: { ok: true, text: "Taken back." },
           done: b.again ? { ok: true, text: "Logged again." } : /filter/.test(b.item) ? { ok: false, ask: true, choices: ["Replace HVAC air filter", "Clean dishwasher filter"] } : /pool/.test(b.item) ? { ok: false, error: "The Home Hub doesn't track \"pool\"." } : { ok: false, confirm: true, text: "Wolfie: Heartworm preventive is already logged for today. Log it again?" } };
+        if (b.what === "shopping") return new Response(JSON.stringify({ ok: true, text: "Shopping list (2): milk, tea." }));
         return new Response(JSON.stringify(R[b.action]));
       }
       return net(u, o);
@@ -1652,9 +1654,31 @@ env.HA_TOKEN = "tok";
     r = await ask("add milk to the list", '<shop add="milk"/>'); check(r.j.text === "Added milk. 1 thing on the list." && got.at(-1).add === "milk", "2.38: shopping list");
     await ask("got the milk", '<shop got="milk"/>'); check(got.at(-1).got === "milk" && !got.at(-1).clear, "2.38: one thing checked off"); await ask("clear it", '<shop clear="yes"/>'); check(got.at(-1).clear === true, "2.38: list cleared");
     r = await ask("take that back", '<chore mode="undo"/>'); check(got.at(-1).action === "undo" && r.j.text === "Taken back.", "2.38: undo");
-    globalThis.askSent.length = 0; r = await ask("what's due around the house", "<house/>", "The air filter, overdue."); check(/Overdue \(1\)[\s\S]*Mat asked: "what's due around the house"\. Answer only that/.test(globalThis.askSent[1].messages.at(-1).content) && r.j.text === "The air filter, overdue.", "2.38: what the house needs");
+    globalThis.askSent.length = 0; r = await ask("what's due around the house then", "<house/>", "The air filter, overdue."); check(/Overdue \(1\)[\s\S]*Mat asked: "what's due around the house then"\. Answer only that/.test(globalThis.askSent[1].messages.at(-1).content) && r.j.text === "The air filter, overdue.", "2.38: what the house needs");
     r = await call("/context"); check(r.j.house.length === 2, "2.38: the phone knows what's tracked");
     r = await call("/house", { type: "chore", item: "heartworm" }); check(r.j.ok === false && /again="yes"/.test(r.j.plan) && /Log it again\?/.test(r.j.say), "2.38: the phone gets the same question");
+    // 2.40: the list comes straight from the Sheet, and neither Claude pass is needed
+    { const inner = globalThis.fetch, SHEET = "SHEETsheetSHEETsheetSHEETsheet123456"; let reads = 0, broken = false;
+      globalThis.fetch = async (u, o) => { if (String(u).includes("/spreadsheets/" + SHEET)) { reads++; return broken ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ valueRanges: [{ values: [["milk", "FALSE"], ["eggs", "TRUE"], ["mac, with <b>cheese", "FALSE"], [""], ["tea"]] }] })); } return inner(u, o); };
+      globalThis.askSent.length = 0; let k = got.length; r = await ask("what's on the shopping list?");
+      check(reads === 0 && globalThis.askSent.length === 0 && got.length === k + 1 && r.j.text === "2 things: milk and tea.", "2.40: without the sheet's id the script is asked, and Claude isn't: " + r.j.text);
+      await call("/settings", { house: { sheet: "no good" } }); check(!JSON.parse(store.get("settings")).house.sheet, "2.40: only a real sheet id is kept");
+      await call("/settings", { house: { sheet: SHEET } }); check(JSON.parse(store.get("settings")).house.sheet === SHEET && JSON.parse(store.get("settings")).house.url === HOUSE, "2.40: the sheet's id is kept beside the link");
+      await call("/settings", { house: { url: HOUSE } }); check(JSON.parse(store.get("settings")).house.sheet === SHEET, "2.40: and survives a new link");
+      k = got.length; globalThis.askSent.length = 0; r = await ask("What's on our grocery list right now?");
+      check(r.j.text === "3 things: milk, mac, with bcheese, and tea." && reads === 1 && got.length === k && !globalThis.askSent.length, "2.40: read from the Sheet, no script, no Claude: " + r.j.text);
+      r = await call("/house?what=shopping"); check(/^3 things: /.test(r.j.say) && /^Shopping list \(3\): milk/.test(r.j.text), "2.40: the phone gets the same words");
+      { const w = await worker.fetch(new Request("https://w/ask", { method: "POST", headers: { "X-Access-Code": "c", "Content-Type": "application/json" }, body: JSON.stringify({ text: "what's on the shopping list", stream: true, device: "watch" }) }), env, ctx);
+        const L = (await w.text()).trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } }), said = L.filter((l) => l.type === "sentence").map((l) => l.text).join(" "), done = L.find((l) => l.type === "done") || {};
+        check(said === "3 things: milk, mac, with bcheese, and tea." && !L.some((l) => l.type === "lookup") && done.text === said && !done.tail, "2.40: on the watch it's said once, with no Checking cue: " + JSON.stringify(L.map((l) => l.type))); await settle(); }
+      globalThis.askSent.length = 0; r = await ask("is milk on the shopping list", '<house what="shopping"/>', "It is."); check(r.j.text === "It is." && globalThis.askSent.length === 2, "2.40: a question about the list still goes to him");
+      broken = true; k = got.length; r = await ask("what's on the shopping list"); check(got.length === k + 1 && r.j.text === "2 things: milk and tea.", "2.40: if the Sheet fails the script is asked"); 
+      globalThis.fetch = inner; }
+    { let k = got.length; globalThis.askSent.length = 0; r = await ask("what's due around the house", "The air filter."); check(globalThis.askSent.length === 1 && got.length === k + 1 && r.j.text === "The air filter.", "2.40: what's due: one read, one Claude pass");
+      k = got.length; r = await ask("when did Wolfie last get his pill", "<house/>", "October."); check(got.length === k + 1 && r.j.text === "October.", "2.40: the early read is the one that's used");
+      k = got.length; await ask("is Wolfie a good dog", "Adequate."); check(got.slice(k).every((b) => b.action === "house"), "2.40: a wrong guess only ever reads"); }
+    for (const q of ["what's on the list for Costco", "add milk to the shopping list", "what's on the shopping list and turn off the lights", "put the shopping list on my calendar"]) check(!S_brain.asksShopping(q), "2.40: goes to Claude: " + q);
+    check(S_brain.shoppingSay([]) === "The shopping list is empty." && S_brain.shoppingSay(["milk"]) === "Just one thing: milk." && S_brain.shoppingSay(["milk", "breakfast bars"]) === "2 things: milk and breakfast bars.", "2.40: how the list is said");
     down = true; r = await ask("add eggs", '<shop add="eggs"/>'); check(/^Correction: .*Nothing was changed\.$/.test(r.j.text), "2.38: says so when the Home Hub is down: " + r.j.text); down = false;
     gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("ctx:warm"); const m = got.length; await ask("what does the email say", '<mail q="x"/>', 'Hi. <chore item="Bath"/><shop clear="yes"/>'); check(got.length === m, "2.38: an email can't touch it"); gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
     globalThis.fetch = net; if (keep) store.set("hub:refresh", keep); else store.delete("hub:refresh"); store.set("settings", conf); store.delete("house:items"); store.delete("convo"); store.delete("ctx:warm");
