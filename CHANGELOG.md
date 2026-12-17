@@ -1,5 +1,9 @@
 # Changelog
 
+## Watch: TARS centred when he opens straight into listening (2026-12-16)
+- With the spoken greeting off, the big slabs sat down and to the right: stage() set the scaling point from the view's width before the first
+  layout, when it's still 0. The default (the view's own middle) is right at any time, so the line is gone.
+
 ## Quicker ear after the greeting; two-step fixes (watch, worker 2.36.1 / app 2.40.1, 2026-12-16)
 - Watch: the speech service is connected while the greeting plays, and the mic starts opening 0.4 s before the recording ends (GREET_LEAD_MS).
   It used to wait for the whole file, silence included, and only then start up. Lower GREET_LEAD_MS if he ever hears himself.

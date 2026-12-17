@@ -719,7 +719,8 @@ class MainActivity : ComponentActivity() {
         centred = big
         val dp = resources.displayMetrics.density
         val ms = if (animate) 250L else 0L
-        slabs.pivotX = slabs.width / 2f; slabs.pivotY = slabs.height / 2f
+        // No pivot set here: a view scales around its own middle by default, even when this runs before the first layout
+        // (width still 0), which put him down and to the right when he opened straight into listening (Mat, 12/16).
         slabs.animate().scaleX(if (big) 1.9f else 1f).scaleY(if (big) 1.9f else 1f)
             .translationY(if (big) 48 * dp else 0f).setDuration(ms).start()
         status.animate().translationY(if (big) 72 * dp else 0f).setDuration(ms).start()
