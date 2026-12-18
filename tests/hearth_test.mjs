@@ -47,11 +47,12 @@ check(e && e.id === "jon" && H.board(h, "x").people.find((p) => p.id === "jon").
 // calendar
 const h2 = H.cleanSetup(SETUP);
 const ev = (title, end, more = {}) => ({ id: title, title, start: end.slice(0, 11) + "18:00", end, allDay: false, endUtc: new Date(now - 3600000).toISOString(), ...more });
-const done = H.fromCalendar(h2, [ev("Movie with Chris White", "2026-12-18T21:00"), ev("Lunch with Mom", "2026-12-18T13:00"), ev("Call Jon", "2026-12-18T12:00"), ev("Dinner w/ Kevin", "2026-12-18T23:30"), ev("Date night", "2026-12-18T20:00"), ev("Kevin's birthday", "2026-12-18T10:00"), ev("Update date", "2026-12-18T09:00")], "2026-12-18T22:00");
+const done = H.fromCalendar(h2, [ev("Movie with Chris White", "2026-12-18T21:00"), ev("Lunch with Mom", "2026-12-18T13:00"), ev("Call Jon", "2026-12-18T12:00"), ev("Dinner w/ Kevin", "2026-12-18T23:30"), ev("Date night", "2026-12-18T20:00"), ev("Kevin's birthday", "2026-12-18T10:00"), ev("Update date", "2026-12-18T09:00"), ev("Mark the jon tests", "2026-12-18T08:00"), ev("Mark tests", "2026-12-18T08:30")], "2026-12-18T22:00");
 const b2 = H.board(h2, "2026-12-18");
 check(done.length === 3 && b2.people.find((p) => p.id === "cw").days === 0 && b2.people.find((p) => p.id === "chris").days === 10 && b2.people.find((p) => p.id === "mom").days === 0, "calendar: finished events with a name count (Chris White isn't Chris): " + done.join(" | "));
 check(b2.people.find((p) => p.id === "jon").days === 22 && b2.people.find((p) => p.id === "kev").days === 40 && b2.spouse.date.days === 0, "calendar: not calls, birthdays or events still going; date night counts");
 check(H.fromCalendar(h2, [ev("Movie with Chris White", "2026-12-18T21:00")], "2026-12-18T22:00").length === 0, "calendar: each event once");
+check(H.fromCalendar(h2, [ev("Dinner at Jon's", "2026-12-18T21:30")], "2026-12-18T22:00").length === 1 && H.fromCalendar(h2, [ev("Pick up Kevin's amp", "2026-12-18T21:30")], "2026-12-18T22:00").length === 1, "calendar: someone's place counts");
 
 // text for TARS
 const t = H.hearthText(H.board(H.cleanSetup(SETUP), "2026-12-18"));
