@@ -1,5 +1,17 @@
 # Changelog
 
+## Hearthside (worker 2.42.0 / app 2.45.0, 2026-12-18)
+- New page, /hearthside/ (its own home-screen app): a pixel cottage with a portrait and a lantern for each of Mat's people, and five
+  hearts each that drain as time passes since he last called, texted or saw them (full right after, empty at twice the person's "fade"
+  days, "due" once the fade days pass). Emily has her own card above the mantel: date night, little surprises, birthday and anniversary.
+  Portraits are drawn in code (hearthside/portraits.js) from Mat's photos; no photos or surnames are in the repo.
+- Uplink (lib/hearth.js, KV "hearth"): GET/POST /hearth (board, log, undo, add/edit/remove someone, the first setup from a #setup= link),
+  POST /hearth/tasker (calls over a minute and texts he receives, from Tasker on his phone). His calendars: a finished event with someone's
+  name in it logs a visit once ("Movie with Chris White"); "Date night" counts for Emily. Calls, texts, birthdays and reminders don't.
+- TARS (phone and watch): "I called Mom and Jon" logs it (<saw who how/>); "who should I call?" looks it up (<hearth/>). Emily's card only
+  when he asks about her (<hearth who="Emily"/>); never spoken otherwise. The evening wrap-up ends by asking who he saw today and names
+  the dimmest lantern. Emily nudges are a quiet phone notification, at most every 3 days, around noon.
+
 ## What's due, straight from the Sheet (worker 2.41.0, 2026-12-17)
 - Home Hub questions ("what's due?", "when did Wolfie last get his pill?") are read live from the Sheet (hub.js houseStatus / houseText) instead
   of through Apps Script, which took 3-5 s. The dates are the Sheet's own Next Due formulas: no copy is kept, so nothing can be out of date.
