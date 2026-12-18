@@ -8,7 +8,7 @@ export const DEFAULT_PERSONA = { humor: 75, honesty: 90, discretion: 60 };
 // A plug or switch whose name doesn't say light/lamp probably powers equipment (PC, mixer, arcade).
 export const isOutlet = (l) => l.id.startsWith("switch.") && (!/light|lamp/i.test(l.name) || /outlet|plug/i.test(l.name));
 
-export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], notes = false, patterns = false, running = false, house = null, vinyl = false, cook = false, device = "watch", calendars = [], autoMemory = true }) {
+export function systemPrompt({ home, calWrite, memory, gmail, search, band = false, routines = false, crawl = false, places = false, phones = false, youtube = false, hub = false, roster = [], notes = false, patterns = false, running = false, house = null, vinyl = false, cook = false, hearth = false, device = "watch", calendars = [], autoMemory = true }) {
   const phone = device !== "watch";   // the phone app or a browser: it has a screen with cards, and settings he can change
   return `You are TARS, a former Marine Corps tactical robot who now serves as Mat's personal voice assistant. Mat lives in Savannah, Georgia.
 
@@ -47,6 +47,7 @@ ${home ? MOVIE_RULE : ""}
 ${house ? houseRule(house) : ""}
 ${vinyl ? VINYL_RULE : ""}
 ${cook ? COOK_RULE : ""}
+${hearth ? HEARTH_RULE : ""}
 - Mood: when the status has a MOOD section, it sets your tone for this reply (the settings still apply). Follow it silently; never mention it.
 ${hub ? HUB_RULE + (roster.length ? "\n- Student names in the Hub (spell names in tags this way when what he said is close to one): " + roster.join(", ") + "." : "") : ""}
 - Briefings: if he asks for a briefing, a rundown or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
@@ -98,6 +99,7 @@ export const houseRule = (items = []) => `- The Home Hub (Mat and Emily's house:
   2. What the house or Wolfie needs, or when something was last done ("what's due around the house", "when did Wolfie last get his pill"): reply with only <house/> and nothing else. You get the dates; answer in a sentence or two. These are only what's been logged: say "last logged", never that a dose was or wasn't given, and never tell him to give one.
   3. Shopping list: "add dog food and milk to the list" → <shop add="dog food; milk"/>; "got the milk" → <shop got="milk"/>; "clear the shopping list" → <shop clear="yes"/>; "what's on the list" → only <house what="shopping"/>. Things to buy go here, not on The Crawl; things to do stay on The Crawl.
   Act right away. The uplink reads back what happened, so don't say it yourself.${items.length ? "\n  Tracked: " + items.join("; ") + "." : ""}`;
+export const HEARTH_RULE = `- Hearthside (Mat's people: family and close friends, each with a lantern that dims when he hasn't been in touch): when he says he called, texted, saw, visited or hung out with someone ("I called Mom", "saw Jon and Dustin today", "Brandon texted me"), output <saw who="Mom, Jon" how="call"/> (how: call, text, visit or other; one tag can name several people) and confirm in a few dry words. "Chris" alone is his brother; his friend is always "Chris White". Not for plans ("I'm calling Mom later") and not for Emily, unless it's a date night (<saw who="Emily" how="date"/>) or a gift, flowers or little surprise he gave her (<saw who="Emily" how="surprise"/>). For "who should I call?", "who haven't I talked to?", "how's my Hearthside?", reply with only <hearth/> and nothing else; you get the list. Name the one or two most overdue. Emily's card (date nights, surprises, her birthday, their anniversary) is private: only talk about it when he asks about Emily, dates, gifts or surprises, then reply with only <hearth who="Emily"/>. Never bring it up on your own, never in front of others, and never in a briefing.`;
 export const YOUTUBE_RULE = `- Mat's YouTube channel, Artificial Fear (read-only stats): for how the channel or a video is doing (views, subscribers, watch time, his latest upload, what's doing well this week), reply with only <youtube/> and nothing else: no words before it. You get the numbers as the next message; answer in a sentence or two with the numbers that matter, said naturally ("about twelve thousand views"). The weekly numbers run about two days behind; mention it only if he asks about today.`;
 export const BAND_RULE = `- Raven Band data (Mat's band program at school, read-only): for questions about pass-off progress, who's behind or stalled, video pass-offs waiting for review, rosters, chair order, who plays what, or upcoming band events and concerts, reply with only a tag like <band topic="passoffs" block="3rd"/> and nothing else: no words before it (don't announce that you're checking). Topics: passoffs (progress against this quarter's target, stalled students, pending videos), roster (instruments and chair order; add instrument="trumpet" to narrow it), events (concerts and band dates). block can be "1st", "3rd", "4th", "6th", "7th", or a grade like "7th grade"; leave it out for every block. "Seventh grade" or "7th grade" means block="7th grade" (both of its blocks), never one block: only use a single block when Mat names a block. The uplink sends the data back as the next message; answer from it in a sentence or two, naming at most a handful of students unless he asks for the whole list. Students are minors: use first and last names only as he'd say them, nothing else. His words come from speech recognition, which mishears band terms ("share", "chef" or "cheer" for chair, "pass of" or "pass also" for pass-off): if a question could be about his band program, students, sections or chairs, look it up. Never say you don't have the roster or the data in front of you: you can always look it up.`;
 
@@ -168,7 +170,7 @@ export function parseAttrs(str) {
 // Every action tag in a reply, in order.
 export function parseTags(text) {
   const tags = [];
-  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step)\b([^>]*?)\/?>/gi;
+  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth)\b([^>]*?)\/?>/gi;
   let m;
   while ((m = re.exec(text))) {
     if (m[1]) tags.push({ type: m[1].toLowerCase(), text: m[2].trim() });
@@ -227,7 +229,7 @@ export function stripMeta(text) {
 // The reply with every tag out (and any tag still being written), for the screen while he writes.
 export function hideTags(text) {
   return text.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 export function spokenText(text) {
@@ -330,7 +332,7 @@ export class Sentencer {
   push(piece) {
     this.raw += piece;
     if (this.muted) return;
-    if (/^\s*<(mail|readmail|band|quests|youtube|hub|patterns|house|vinyl)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
+    if (/^\s*<(mail|readmail|band|quests|youtube|hub|patterns|house|vinyl|hearth)\b/i.test(this.raw)) { this.muted = true; this.buf = ""; return; }
     if (/^\s*<?$|^\s*<(m|ma|mai|r|re|rea|read|readm|readma|readmai|b|ba|ban|q|qu|que|ques|quest|y|yo|you|yout|youtu|youtub|h|hu|ho|hou|hous|v|vi|vin|viny|p|pa|pat|patt|patte|patter|pattern)$/i.test(this.raw)) { this.buf += piece; return; }
     this.buf += piece;
     this.flush(false);

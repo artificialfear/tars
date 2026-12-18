@@ -30,6 +30,7 @@
 //                             (nothing is carried out), /score/save keeps a run, /score/cases adds or deletes Mat's own
 //   GET  /context             timers, routines and where Mat is, as status text for the page
 //   GET  /band?topic=&block=&instrument=   Raven Band data from Mat's Google Sheets (read-only)
+//   GET/POST /hearth          Hearthside: Mat's people and their lanterns; POST /hearth/tasker  a call or text from Tasker on his phone
 // Scheduled (cron, every minute): timers and reminders, leave-by alerts, important email, welcome home,
 // morning briefing / evening wrap-up pushes, daily credit check.
 //
@@ -69,9 +70,10 @@ import { LiveVoice } from "./lib/livevoice.js";
 import { CASES, WORLD, worldLights, worldCrew, grade, cleanCase, lastExchange } from "./lib/score.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
+import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.41.0";
+const VERSION = "2.42.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -163,7 +165,7 @@ export default {
             memory: !!env.KV, logs: !!env.KV, live: true,
             home: homeReady(env),
             gmail: await gmailReady(env),
-            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env), crawl: await crawlReady(env), youtube: await ytReady(env).catch(() => false), hub: await hubReady(env).catch(() => false),
+            band: await bandReady(env), timers: !!env.KV, routines: homeReady(env), crawl: await crawlReady(env), youtube: await ytReady(env).catch(() => false), hub: await hubReady(env).catch(() => false), hearth: !!(await getHearth(env).catch(() => null)),
             push: !!env.KV, vapidPublicKey: env.KV ? (await vapidKeys(env)).publicKey : "",
           });
 
@@ -526,7 +528,60 @@ export default {
           ]);
           const tone = crew && crewText(crew, loc);
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
-            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, cooking: cookText(cook) });
+            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, cooking: cookText(cook), hearth: !!(await getHearth(env).catch(() => null)) });
+        }
+        // Hearthside (worker 2.42): Mat's people. GET = the board; POST {setup} | {log:{who,how,at}} | {undo:id|true} | {person} | {remove:id} | {spouse}.
+        case "/hearth": {
+          if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
+          const today = fmtWall(toWall(new Date(), tz), true);
+          let h = await getHearth(env);
+          if (request.method !== "POST") return json({ ok: true, ...hearthBoard(h, today), text: url.searchParams.get("text") ? hearthText(hearthBoard(h, today), { withSpouse: url.searchParams.get("who") === "spouse" }) : undefined });
+          if (body.setup) {
+            if (h && !body.replace) return json({ ok: true, already: true, ...hearthBoard(h, today) });
+            h = cleanSetup(body.setup);
+            for (const p of h.people) p.seed = p.last;
+            if (h.spouse) { h.spouse.date.seed = h.spouse.date.last; h.spouse.surprise.seed = h.spouse.surprise.last; }
+            await putHearth(env, h, kvPutRetry);
+            return json({ ok: true, ...hearthBoard(h, today) });
+          }
+          if (!h) return json({ error: "Hearthside isn't set up yet." }, 400);
+          if (body.saw) { const r = await sawTag(env, body.saw, "tars"); return json({ ok: r.ok, detail: r.detail, say: r.say }); }      // the phone's <saw/> tag
+          let r = { ok: true };
+          if (body.log) r = logContact(h, { ...body.log, via: "app" });
+          else if (body.undo) { const e = undoLast(h, body.undo === true ? null : String(body.undo)); r = e ? { ok: true, undone: e } : { ok: false, say: "Nothing to undo." }; }
+          else if (body.person) {
+            const q = body.person, p = h.people.find((x) => x.id === q.id);
+            const clean = cleanSetup({ people: [{ ...(p || {}), ...q }] }).people[0];
+            if (!clean) return json({ error: "A person needs a name." }, 400);
+            if (p) Object.assign(p, { name: clean.name, fade: clean.fade, rel: clean.rel, group: clean.group, aliases: clean.aliases, pid: clean.pid || p.pid });
+            else { while (h.people.some((x) => x.id === clean.id)) clean.id += "x"; clean.seed = clean.last; h.people.push(clean); }
+          } else if (body.remove) h.people = h.people.filter((x) => x.id !== String(body.remove));
+          else if (body.spouse && h.spouse) {
+            const q = body.spouse;
+            for (const k of ["date", "surprise"]) if (q[k] && Number(q[k].every) >= 1) h.spouse[k].every = Math.round(Number(q[k].every));
+            for (const k of ["birthday", "anniversary"]) if (/^\d{2}-\d{2}$/.test(String(q[k] || ""))) h.spouse[k] = q[k];
+          }
+          if (r.ok || r.undone) await putHearth(env, h, kvPutRetry);
+          return json({ ...r, ...hearthBoard(h, today) }, r.ok || r.skip ? 200 : 400);
+        }
+        // Tasker on Mat's phone (worker 2.42): after a call ends or a text comes in. {who: contact name, kind: call|text, secs}.
+        case "/hearth/tasker": {
+          const h = await getHearth(env);
+          if (!h) return json({ ok: false, say: "Hearthside isn't set up yet." });
+          const kind = /^(sms|text|mms)/i.test(String(body.kind || "")) ? "text" : "call";
+          // Tasker fills in variables it has; one it doesn't is sent as its own name ("%CNAME"), so those count as empty.
+          const tv = (v) => { const t = String(v === undefined || v === null ? "" : v).trim(); return /^%\w+$/.test(t) || t === "?" ? "" : t; };
+          let who = tv(body.who), secs = Number(tv(body.secs)) || 0;
+          if (kind === "call" && !who) {      // the Phone Idle profile: {dir, in, out, start, end} (dir is "in" only when the phone rang)
+            who = tv(body.dir) === "in" ? tv(body.in) : tv(body.out);
+            const st = Number(tv(body.start)), en = Number(tv(body.end));
+            secs = st > 0 && en >= st ? en - st : 0;
+          }
+          if (/^[+\d\s()-]+$/.test(who)) who = "";      // a number, not a contact
+          if (!who) return json({ ok: false, skip: true, say: "No contact name (an unknown number?)." });
+          const r = logContact(h, { who, how: kind, secs: kind === "call" ? secs : undefined, via: "tasker" });
+          if (r.ok) await putHearth(env, h, kvPutRetry);
+          return json({ ok: !!r.ok, skip: !!r.skip || !r.ok, who: r.who || null, say: r.ok ? "Logged " + kind + " with " + r.who + "." : r.say || "Not counted." });
         }
         // The Vinyl Vault (worker 2.39): the phone's lookups and spins, and the family passcode (checked with the Vault before it's kept).
         case "/vinyl": {
@@ -1221,7 +1276,7 @@ async function slowContext(env, tz, homeOn, saved) {
     const lastTurn = convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0;
     if (c && c.v && c.homeOn === homeOn && Date.now() - c.at < WARM_MS && Date.now() >= c.at && c.at > lastTurn) return { ...c.v, warm: true };
   }
-  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, house, vinyl] = await Promise.all([
+  const [weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, house, vinyl, hearth] = await Promise.all([
     weatherFor(env, 2).catch(() => ""),
     readAllCalendars(env, tz, 14).catch(() => ({ events: [], configured: false })),
     homeOn ? listHome(env).catch(() => null) : null,
@@ -1236,10 +1291,11 @@ async function slowContext(env, tz, homeOn, saved) {
     hubReady(env).catch(() => false),
     houseItems(env).catch(() => null),
     vinylReady(env).catch(() => false),
+    getHearth(env).then((h) => !!h).catch(() => false),
   ]);
   const roster = hub && env.KV ? ((await kvGet(env, "hub:roster", null).catch(() => null)) || {}).names || [] : [];
   const show = band ? await showNow(env, tz).catch(() => null) : null;
-  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show, house, vinyl };
+  return { weather, cal, home, media, gmail, routines, loc, band, crawl, phones, youtube, hub, roster, show, house, vinyl, hearth };
 }
 
 /* ---- rehearsal notes, his mood, the running score (worker 2.37) ---- */
@@ -1281,7 +1337,7 @@ function askSystem(env, slow, homeOn, device) {
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
     phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [],
-    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, vinyl: !!slow.vinyl, cook: !!env.KV, device });
+    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, vinyl: !!slow.vinyl, cook: !!env.KV, hearth: !!slow.hearth, device });
 }
 
 function askTools(tz) {
@@ -1549,8 +1605,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       reply = await run(null, { noSearch: true });
       if (brain.needsNudge(reply, userText)) { reply = before; break; }
     }
-    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house" || x.type === "vinyl");
-    if (!t || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "vinyl" && !slow.vinyl) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
+    const t = brain.parseTags(reply).find((x) => x.type === "mail" || x.type === "readmail" || x.type === "band" || x.type === "quests" || x.type === "youtube" || x.type === "hub" || x.type === "patterns" || x.type === "house" || x.type === "vinyl" || x.type === "hearth");
+    if (!t || (t.type === "hearth" && !slow.hearth) || ((t.type === "band" || t.type === "patterns") && !band) || (t.type === "quests" && !crawl) || (t.type === "youtube" && !youtube) || (t.type === "house" && !slow.house) || (t.type === "vinyl" && !slow.vinyl) || (t.type === "hub" && !hub) || ((t.type === "mail" || t.type === "readmail") && !gmail)) break;
     // The watch plays a short "Checking." right away if he hasn't said anything yet (worker 2.25).
     // The shopping list is usually back before "Checking." would finish, so that one waits a moment first (2.40).
     const cue = () => { if (emit && depth === 0 && !(sentencer && sentencer.spoken.length)) emit({ type: "lookup", what: t.type }); };
@@ -1606,6 +1662,15 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     if (t.type === "patterns") {
       try { data = patternsIntro + await patterns(env, { today, notes: crew ? crew.notes : [] }); }
       catch (e) { data = "[Patterns lookup failed: " + e.message + "]"; log("patterns", e.message); }
+      timing.fetch = (timing.fetch || 0) + Date.now() - d0;
+      messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
+      looked = true;
+      reply = await followUp();
+      continue;
+    }
+    if (t.type === "hearth") {
+      try { data = "[Hearthside, read just now: how long since Mat was in touch with each of his people.]\n" + hearthText(hearthBoard(await getHearth(env), today), { withSpouse: /emily|wife|spouse/i.test(String(t.who || "")) }); }
+      catch (e) { data = "[Hearthside lookup failed: " + e.message + "]"; log("hearth", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
@@ -1681,7 +1746,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const tonight = crate && !plan ? brain.vinylPlan(reply, crate, homeOn ? home : null, lights.refs, await canSpin(env).catch(() => false)) : null;
   if (tonight) { plan = tonight; extra.push(tonight.say); act("plan", true, "lights and the spin, waiting for a yes"); }
   for (const t of brain.parseTags(reply)) {
-    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns", "house", "vinyl"].includes(t.type)) continue;
+    if (["mail", "readmail", "set", "band", "quests", "youtube", "hub", "patterns", "house", "vinyl", "hearth"].includes(t.type)) continue;
     if (fromMail) { act(t.type, false, "ignored while answering from email"); continue; }
     try {
       if (t.type === "remember" && env.KV && t.text) {
@@ -1690,6 +1755,9 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
         if (!items.some((m) => m.text.toLowerCase() === text.toLowerCase())) items.push({ id: crypto.randomUUID().slice(0, 8), text, at: new Date().toISOString() });
         await kvPutRetry(env, "memory", JSON.stringify(items.slice(-150)));
         act("remember", true, text);
+      } else if (t.type === "saw" && slow.hearth) {
+        const r = await sawTag(env, t, "tars");
+        act("saw", r.ok, r.detail); if (r.say) extra.push(r.say);
       } else if (t.type === "spin" && slow.vinyl) {
         const r = await spin(env, t); act("spin", r.ok, r.say); extra.push(r.say);
       } else if (t.type === "cook" && env.KV) {
@@ -1910,29 +1978,73 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}), timing, kind };
 }
 
+// <saw who="Mom, Jon" how="call"/> from TARS (worker 2.42): logs each person; a name that isn't on Hearthside is
+// corrected after he speaks. Returns {ok, detail, say}.
+async function sawTag(env, t, via) {
+  const h = await getHearth(env);
+  if (!h) return { ok: false, detail: "not set up", say: "" };
+  const names = String(t.who || "").split(/\s*(?:,|&|\band\b)\s*/i).map((x) => x.trim()).filter(Boolean).slice(0, 8);
+  const how = String(t.how || "").toLowerCase();
+  const done = [], missed = [];
+  for (const n of names) {
+    const r = logContact(h, { who: n, how, at: t.at, via });
+    if (r.ok) done.push(r.who + (r.spouse ? " (" + r.how + ")" : "")); else if (!r.skip) missed.push(n);
+  }
+  if (done.length) await putHearth(env, h, kvPutRetry);
+  return { ok: done.length > 0 && !missed.length, detail: (done.join(", ") || "nobody") + (missed.length ? "; not on Hearthside: " + missed.join(", ") : ""),
+    say: missed.length ? "Correction: " + missed.join(" and ") + (missed.length > 1 ? " aren't" : " isn't") + " on Hearthside, so I didn't log " + (missed.length > 1 ? "them" : "that") + "." : "" };
+}
+
+// Hearthside's schedule (worker 2.42): calendar events with someone's name count once they're over (every 30 min
+// and just before midnight), and a quiet notification about Emily's card at most every 3 days, around noon.
+async function hearthSchedule(env, tz, wall, today, minutes) {
+  const h = await getHearth(env);
+  if (!h) return;
+  if ((minutes % 30 === 20 || minutes === 23 * 60 + 55) && env.GOOGLE_REFRESH_TOKEN) {
+    const cal = await readAllCalendars(env, tz, 1);
+    const nowWall = fmtWall(wall);
+    const events = (cal.events || []).map((e) => ({ ...e, endUtc: e.allDay ? "" : new Date(wallToUtc(e.end, tz)).toISOString() }));
+    const done = fromCalendar(h, events, nowWall);
+    if (done.length) { await putHearth(env, h, kvPutRetry); await writeLog(env, "hearth", "from the calendar: " + done.join("; ")); }
+  }
+  if (minutes >= 12 * 60 && minutes < 12 * 60 + 30 && (await env.KV.get("sent:hearth")) !== today) {
+    await env.KV.put("sent:hearth", today, { expirationTtl: 3 * 86400 });
+    const last = Number(await env.KV.get("hearth:nudged")) || 0;
+    const text = spouseNudge(hearthBoard(h, today), last);
+    if (text) {
+      await env.KV.put("hearth:nudged", String(Date.now()));
+      await pushAll(env, { title: "Hearthside", body: text, tag: "hearth", url: "./hearthside/" });
+    }
+  }
+}
+
 async function makeBriefing(env, kind, persona) {
   const tz = tzOf(env);
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
   const dayName = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [weather, cal, memory, alarms, board] = await Promise.all([
+  const [weather, cal, memory, alarms, board, hearth] = await Promise.all([
     weatherFor(env, 3).catch(() => "Weather unavailable."),
     readAllCalendars(env, tz, 7).catch(() => ({ events: [] })),
     kvGet(env, "memory", []),
     listAlarms(env).catch(() => []),
     // The quest board in The Crawl (2.23), when it's connected.
     crawlReady(env).then((on) => on ? getSettings(env).then((s) => crawlBoard(env, s.crawl.uid, today)) : "").catch(() => ""),
+    kind === "evening" ? getHearth(env).catch(() => null) : null,
   ]);
+  // Hearthside (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
+  const dim = hearth ? dimmest(hearthBoard(hearth, today)) : null;
+  const hearthNote = hearth ? " End with one short question asking whether he saw or talked to anyone today (so you can log it)" + (dim ? `, and mention that it's been ${dim.days === null ? "a while" : dim.days + " days"} since he talked to ${dim.name}` : "") + ". Never mention his wife Emily, date nights or gifts." : "";
   const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
     ? "Write Mat's evening wrap-up: tomorrow's first event and when he needs to be up and out, tomorrow's weather (what to wear or bring), any reminders set for tomorrow, and anything to prepare tonight."
-      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "")
+      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "") + hearthNote
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming."
       + (board ? " From his quest board: in one short sentence, what's overdue or due today (a count, and name one or two)." : "");
   const questNote = board ? " Quests: skip habits and everyday routines (brushing teeth, coffee, lunches, pushups, water); only mention real tasks. If none are overdue or due, say nothing about quests." : "";
-  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most ${board ? "six" : "five"} short sentences and under ${board ? 85 : 70} words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.${questNote}`;
+  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most ${board || hearth ? "six" : "five"} short sentences and under ${(board ? 85 : 70) + (hearth ? 15 : 0)} words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.${questNote}`;
   const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nTIMERS AND REMINDERS:\n${alarmsText(alarms, tz)}\n\nSAVED NOTES:\n${mem}${board ? "\n\nQUEST BOARD (The Crawl):\n" + board : ""}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
@@ -2186,6 +2298,7 @@ async function runSchedule(env) {
     // 6 AM–10 PM, every 4 minutes: touch the band sheets so a band question never waits on a cold spreadsheet.
     minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
     minutes % 15 === 8 ? step("health", () => healthCheck(env, minutes)) : null,
+    step("hearth", () => hearthSchedule(env, tz, wall, today, minutes)),
     HEADS_UPS_ON && s.headsUp.enabled ? step("headsup", () => headsUpCheck(env, tz, s, wall, today, dow, minutes)) : null,
   ]);
   const due = (sched) => {

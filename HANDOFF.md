@@ -2,7 +2,26 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Latest session (12/16–17/2026): uplink 2.39.2 · phone 2.43.2 · watch build 44 (installed on Mat's Watch 9)
+## Hearthside (12/18/2026): uplink 2.42.0 · phone 2.45.0 · page hearthside/
+- What: Mat's relationship tracker (Stardew-style). Page `hearthside/index.html` + `portraits.js` (hand-built 36x40 sprites, ids mom, chris,
+  jon, dustin, emily, kevin, brandon, mark, chrisw; unknown ids get a silhouette). Uses TARS's `tars.cfg` (same origin) or its own `hearth.cfg`.
+- Data: KV "hearth" {people:[{id,name,rel,group,fade,aliases,last,how,pid,seed}], spouse:{name,pid,date:{last,every},surprise:{last,every},
+  birthday "MM-DD", anniversary}, log (last 200), seen (calendar events, 3 days)}. Names live only in KV; the first setup came from a
+  `#setup=<base64 JSON>` link Claude gave Mat in chat (never in this repo, never sent to a server).
+- Names: whoIs() — a two-word name must match in full ("Chris White"); a one-word name matches the first word of a contact ("Chris Graham"
+  → Chris, his brother). Mat: "Chris" always means his brother. Contact names are in his phone, not here.
+- Tasker (Mat bought it 12/18): three profiles (Phone Ringing sets %HSDir=in; Phone Offhook sets %HSStart=%TIMES; Phone Idle POSTs
+  {kind, dir, in:%CNAME, out:%CONAME, start, end} to /hearth/tasker, then clears both) + Received Text {kind:"text", who:%SMSRN}. Steps are
+  in the page (PHONE SETUP). A variable Tasker doesn't have arrives as its own name ("%CNAME") and counts as empty. Not yet verified live.
+- Decisions (Mat): hearts + lanterns; fades Mom 7 days, brothers 14, friends 30; Emily date night every 14 days, surprise every 30; calls
+  with Emily never count; Emily never spoken about unless he asks, nudges by notification only; tonight-with-friends isn't a date night.
+- Schedule: hearthSchedule() every cron minute: calendar scan at minutes%30==20 and 23:55; Emily nudge 12:00–12:30 (sent:hearth,
+  hearth:nudged). Evening wrap-up asks "see anyone today?" (makeBriefing hearthNote).
+- NOT done yet: the report card wasn't rerun after HEARTH_RULE (no access code here): run it from phone Settings › REPORT CARD and add
+  cases for "I called Mom" / "who should I call" / "when was our last date night". Watch has no Hearthside screen (TARS covers it by voice).
+- Tests: `node tests/hearth_test.mjs`, `python3 tests/hearth_page_test.py` (real worker on localhost:8787 + the page on :8000).
+
+## Earlier session (12/16–17/2026): uplink 2.39.2 · phone 2.43.2 · watch build 44 (installed on Mat's Watch 9)
 Newest feature details are at the BOTTOM of this file (Crew features, Home Hub link, Vinyl and cooking) and in CHANGELOG.md.
 
 **State.** Everything is pushed and live; all suites pass. No watch install was needed for 2.37–2.39.
@@ -17,7 +36,7 @@ wrist buzz on hold. Buttery voice kept. Vinyl Vault passcode is typed in by Mat 
 A kitchen speaker he and Emily could both use was discussed, not decided.
 
 **Rules.**
-- Ask Mat before pushing live unless he asked for that feature. Push only after worker_test, calendar_test, v2_test, smoke, voice_test and
+- Ask Mat before pushing live unless he asked for that feature. Push only after worker_test, calendar_test, hearth_test, hearth_page_test, v2_test, smoke, voice_test and
   panel_test all pass. Bump VERSION in index.html whenever brain.js changes. Update CHANGELOG.md and this file each release.
 - When Haiku misses a rule, fix it in code (reflex, fixNotes, guardTell, cookMove…), not with more rules.
 - A new tag goes in parseTags, hideTags, the Sentencer mute list (lookups only), the phone's applyTags, and the phone's email block list if
@@ -230,7 +249,7 @@ the full report card on both devices. 4) Ideas not chosen yet: hot tub log, savi
 - `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
 
 ## Testing
-`node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), `python3 tests/voice_test.py` (conversation mode and wake word), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
+`node tests/hearth_test.mjs` and `python3 tests/hearth_page_test.py` (Hearthside), `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), `python3 tests/voice_test.py` (conversation mode and wake word), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
 ## Decisions (Mat)
 - Option B (custom web app) over ElevenLabs Agents. Version 1 = conversation + settings dials, push-to-talk.

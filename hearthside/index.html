@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b1424">
+<meta name="robots" content="noindex">
+<title>Hearthside</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  @font-face { font-family: "VT323"; src: url("../fonts/vt323.woff2") format("woff2"); font-display: swap; }
+  :root { --bg:#1b1424; --card:#2a1f33; --card2:#33263f; --line:#3d2a1c; --ink:#f3e3c3; --dim:#a99278; --gold:#e0a84a; --heart:#e0475a; --empty:#4a3a52; --wood:#c08a44; --ok:#7bc47f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: "VT323", ui-monospace, monospace; font-size: 20px; line-height: 1.15; }
+  body { padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); max-width: 1180px; margin: 0 auto; -webkit-tap-highlight-color: transparent; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 10px; }
+  h1 { margin: 0; color: var(--gold); font-size: 34px; letter-spacing: 3px; font-weight: normal; }
+  .sub { color: var(--dim); font-size: 17px; }
+  button { font: inherit; color: var(--ink); background: var(--card2); border: 2px solid var(--wood); border-radius: 3px; padding: 6px 12px; cursor: pointer; }
+  button:active { transform: translateY(1px); }
+  button.ghost { border-color: #4b3a55; background: transparent; }
+  button.big { font-size: 22px; padding: 10px 14px; }
+  button:disabled { opacity: .5; }
+  .scene { position: relative; border: 4px solid var(--line); border-radius: 6px; overflow: hidden; background: #000; touch-action: manipulation; }
+  canvas#room { display: block; width: 100%; image-rendering: pixelated; image-rendering: crisp-edges; cursor: pointer; }
+  .hint { color: var(--dim); font-size: 16px; text-align: center; margin: 6px 0 0; }
+  .grid { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .card { background: var(--card); border: 3px solid var(--line); border-radius: 4px; padding: 10px 12px; cursor: pointer; text-align: left; width: 100%; }
+  .card.over { border-color: #6a3a2a; }
+  .card.spouse { border-color: var(--heart); grid-column: 1 / -1; }
+  .who { display: flex; gap: 10px; align-items: center; }
+  .ava { width: 54px; height: 60px; image-rendering: pixelated; border: 2px solid var(--wood); background: #2e2440; flex: none; }
+  .spouse .ava { border-color: var(--heart); }
+  .name { font-size: 24px; }
+  .rel { color: var(--dim); font-size: 16px; }
+  .hearts { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .hearts svg { width: 22px; height: 19px; }
+  .last { color: var(--dim); font-size: 17px; margin-top: 4px; }
+  .tag { color: #ff9a7a; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 5px 0; flex-wrap: wrap; }
+  .label { min-width: 130px; }
+  .log { margin-top: 18px; color: var(--dim); font-size: 17px; }
+  .log h2, .panel h2 { font-weight: normal; color: var(--gold); font-size: 24px; margin: 0 0 6px; }
+  .log li { margin: 2px 0; }
+  .log ul { padding-left: 18px; margin: 0; }
+  .foot { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  /* sheets */
+  .veil { position: fixed; inset: 0; background: rgba(8,4,14,.7); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+  .veil.open { display: flex; }
+  .sheet { background: var(--card); border: 3px solid var(--wood); border-bottom: none; border-radius: 8px 8px 0 0; width: 100%; max-width: 560px; max-height: 88dvh; overflow: auto; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); }
+  .sheet.spouse { border-color: var(--heart); }
+  .sheet .who .ava { width: 72px; height: 80px; }
+  .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 6px; }
+  .acts.two { grid-template-columns: repeat(2, 1fr); }
+  .acts button { padding: 12px 6px; font-size: 22px; }
+  .acts button.done { border-color: var(--ok); color: var(--ok); }
+  .field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+  .field input, .field select { font: inherit; color: var(--ink); background: #1f1628; border: 2px solid #4b3a55; border-radius: 3px; padding: 6px 8px; }
+  .msg { color: var(--dim); min-height: 22px; margin-top: 6px; }
+  .msg.err { color: #ff8a7a; }
+  .steps { padding-left: 22px; margin: 6px 0; }
+  .steps li { margin: 6px 0; }
+  code, .mono { background: #1f1628; border: 1px solid #4b3a55; padding: 0 4px; border-radius: 2px; word-break: break-all; }
+  .closex { float: right; }
+  .hide { display: none !important; }
+  @media (max-width: 560px) { body { font-size: 19px; } h1 { font-size: 28px; } .grid { grid-template-columns: 1fr 1fr; } .card { padding: 8px; } .ava { width: 42px; height: 47px; } .name { font-size: 20px; } .hearts svg { width: 16px; height: 14px; } .card.spouse .label { min-width: 110px; } }
+  @media (max-width: 380px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>HEARTHSIDE</h1><div class="sub" id="sub">Your people, by the fire.</div></div>
+  <button class="ghost" id="menuBtn" aria-label="Menu">☰</button>
+</header>
+
+<div id="connect" class="panel hide">
+  <h2>Connect</h2>
+  <p class="sub">Hearthside uses TARS's uplink. Open TARS on this device once (it shares the settings), or enter them here.</p>
+  <div class="field"><label for="cWorker">Uplink address</label><input id="cWorker" placeholder="https://tars-uplink…workers.dev" autocomplete="off"></div>
+  <div class="field"><label for="cCode">Access code</label><input id="cCode" type="password" autocomplete="off"></div>
+  <button id="cSave" class="big">CONNECT</button>
+  <div class="msg" id="cMsg"></div>
+</div>
+
+<main id="main" class="hide">
+  <div class="scene"><canvas id="room" width="384" height="216" aria-label="The cottage: a portrait and a lantern for each person. Tap one."></canvas></div>
+  <p class="hint">Tap a portrait. Lanterns dim as time passes.</p>
+  <div class="grid" id="cards"></div>
+  <div class="log" id="logBox"><h2>Lately</h2><ul id="logList"></ul></div>
+  <div class="foot"><button id="addBtn">+ ADD SOMEONE</button><button id="phoneBtn" class="ghost">PHONE SETUP (TASKER)</button><button id="refreshBtn" class="ghost">REFRESH</button></div>
+</main>
+
+<div class="veil" id="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="portraits.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+// Same address as TARS, so TARS's saved uplink and code work here too (this device only).
+function cfg() { const t = store.get("tars.cfg", {}), h = store.get("hearth.cfg", {}); return { worker: (t.worker || h.worker || "").replace(/\/+$/, ""), code: t.code || h.code || "" }; }
+async function api(path, body) {
+  const c = cfg();
+  const r = await fetch(c.worker + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Access-Code": c.code }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("The access code was rejected.");
+  if (!r.ok && !j.people) throw new Error(j.error || j.say || "HTTP " + r.status);
+  return j;
+}
+let B = null, sel = null;
+const HOW = { call: "called", text: "texted", visit: "saw them", other: "in touch", date: "date night", surprise: "surprise" };
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const agoText = (d) => d === null || d === undefined ? "nothing logged yet" : d === 0 ? "today" : d === 1 ? "yesterday" : d + " days ago";
+
+// ---------- hearts ----------
+const HEART = [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."];
+function heartSVG(on) { let r = ""; HEART.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "X") r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; })); return `<svg viewBox="0 0 7 6" shape-rendering="crispEdges" fill="${on ? "var(--heart)" : "var(--empty)"}" aria-hidden="true">${r}</svg>`; }
+const heartRow = (n) => `<span class="hearts" aria-label="${n} of 5 hearts">${[0, 1, 2, 3, 4].map((i) => heartSVG(i < n)).join("")}</span>`;
+
+// ---------- portraits ----------
+const PCACHE = {};
+function portraitCanvas(pid) {
+  if (PCACHE[pid]) return PCACHE[pid];
+  const cv = document.createElement("canvas"); cv.width = 36; cv.height = 40;
+  const g = cv.getContext("2d");
+  if (!HearthPortraits.draw(g, pid, 0, 0, 1)) {      // no portrait yet: a silhouette
+    g.fillStyle = "#4a3d5c"; g.beginPath(); g.arc(18, 15, 7, 0, 7); g.fill(); g.fillRect(7, 26, 22, 14); g.fillRect(9, 24, 18, 3);
+    g.fillStyle = "#6a5a80"; g.fillRect(17, 12, 2, 4); g.fillRect(17, 17, 2, 1);
+  }
+  return (PCACHE[pid] = cv);
+}
+function fillAvatars(root) { root.querySelectorAll("canvas.ava").forEach((cv) => { const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; g.fillStyle = "#2e2440"; g.fillRect(0, 0, 36, 40); g.drawImage(portraitCanvas(cv.dataset.pid || ""), 0, 0); }); }
+
+// ---------- the room ----------
+const room = $("room"), x = room.getContext("2d"); x.imageSmoothingEnabled = false;
+const R = (px, py, w, h, c) => { x.fillStyle = c; x.fillRect(px | 0, py | 0, w | 0, h | 0); };
+const FLOOR = 160;
+let spots = [];      // where each portrait hangs, for taps
+function layout() {
+  spots = [];
+  if (!B) return;
+  const ppl = B.people.slice(0, 8);
+  const left = ppl.slice(0, Math.ceil(ppl.length / 2)), right = ppl.slice(Math.ceil(ppl.length / 2));
+  const put = (list, baseX) => list.forEach((p, i) => spots.push({ p, fx: baseX + (i % 2) * 62, fy: 18 + Math.floor(i / 2) * 70 }));
+  put(left, 22); put(right, 254);
+  if (B.spouse) spots.push({ p: B.spouse, spouse: true, fx: 174, fy: 8 });
+}
+function drawStatic() {
+  R(0, 0, 384, FLOOR, "#5e3f27");
+  for (let i = 0; i < 384; i += 12) { R(i, 0, 1, FLOOR, "#4a3020"); if ((i / 12) % 3 === 0) R(i + 5, 0, 1, FLOOR, "#694830"); }
+  R(0, 0, 384, 4, "#3a2516"); R(0, FLOOR - 6, 384, 6, "#3a2516");
+  R(0, FLOOR, 384, 56, "#7a4e2c");
+  for (let y = FLOOR + 8; y < 216; y += 9) R(0, y, 384, 1, "#5e3b20");
+  for (let y = FLOOR; y < 216; y += 9) for (let i = (y % 18 ? 30 : 70); i < 384; i += 96) R(i, y, 1, 9, "#5e3b20");
+  R(140, 178, 104, 30, "#7d2c35"); R(144, 182, 96, 22, "#9a3a44"); R(150, 188, 84, 10, "#7d2c35");
+  for (let i = 146; i < 238; i += 6) R(i, 192, 2, 2, "#e0a84a");
+}
+function drawFireplace() {
+  R(152, 64, 80, 4, "#3a2516"); R(148, 60, 88, 6, "#6b4a2f"); R(148, 60, 88, 1, "#8a6440");
+  for (let y = 66; y < FLOOR; y += 8) for (let i = 156; i < 228; i += 12) { const sx = i + ((y / 8) % 2) * 6; if (sx + 11 > 228) continue; R(sx, y, 11, 7, (sx + y) % 3 ? "#7b7480" : "#6a6470"); R(sx, y, 11, 1, "#918a96"); }
+  R(172, 98, 40, 62, "#1a1210"); R(170, 96, 44, 3, "#4c4650");
+  R(176, 150, 32, 5, "#4a2d18"); R(180, 146, 24, 5, "#5b3820");
+}
+function drawFire(t) {
+  R(174, 100, 36, 46, "#1a1210");
+  for (let i = 0; i < 14; i++) {
+    const fx = 177 + i * 2.2, h = 14 + Math.sin(t / 120 + i * 1.7) * 5 + Math.random() * 6;
+    R(fx, 146 - h, 3, h, "#d9481e"); R(fx + .5, 146 - h * .7, 2, h * .7, "#f08a24"); R(fx + 1, 146 - h * .38, 1, h * .38, "#ffd65a");
+  }
+}
+function drawFrame(px, py, pid, special, picked) {
+  R(px - 3, py - 3, 42, 46, picked ? "#f4dc9e" : special ? "#c9506a" : "#8a5a2a"); R(px - 2, py - 2, 40, 44, special ? "#e07a90" : "#c08a44");
+  R(px, py, 36, 40, "#2e2440"); x.drawImage(portraitCanvas(pid || ""), px, py);
+}
+function drawLantern(lx, ly, level, heart, t) {
+  const glow = level / 5, flick = .85 + Math.sin(t / 180 + lx) * .08 + Math.random() * .04;
+  if (glow > 0) { const r = 8 + glow * 22, g = x.createRadialGradient(lx + 3, ly + 6, 1, lx + 3, ly + 6, r); g.addColorStop(0, `rgba(255,190,90,${.55 * glow * flick})`); g.addColorStop(1, "rgba(255,190,90,0)"); x.fillStyle = g; x.fillRect(lx + 3 - r, ly + 6 - r, r * 2, r * 2); }
+  R(lx + 2, ly - 4, 2, 4, "#2b2b2b");
+  if (heart) { const lit = glow > 0 ? `rgb(255,${120 + glow * 90 | 0},${110 + glow * 40 | 0})` : "#4a3a52"; HEART.forEach((row, y) => [...row].forEach((ch, xx) => { if (ch === "X") R(lx - 1 + xx * 1.2, ly + 2 + y * 1.4, 1.4, 1.5, lit); })); return; }
+  R(lx, ly, 6, 1, "#3a3a3a"); R(lx, ly + 11, 6, 2, "#3a3a3a"); R(lx, ly + 1, 1, 10, "#3a3a3a"); R(lx + 5, ly + 1, 1, 10, "#3a3a3a");
+  R(lx + 1, ly + 1, 4, 10, glow > 0 ? `rgba(255,220,150,${.25 + glow * .5})` : "#2a2430");
+  R(lx + 2, ly + 5, 2, 4, glow > 0 ? `rgb(255,${150 + glow * 80 | 0},${60 + glow * 60 | 0})` : "#3b3240");
+}
+const spouseLevel = (s) => Math.max(s.date.hearts, s.surprise.hearts);
+let lastFrame = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (document.hidden || t - lastFrame < 110) return;
+  lastFrame = t;
+  drawStatic();
+  const g = x.createRadialGradient(192, 130, 4, 192, 130, 150); g.addColorStop(0, `rgba(255,140,60,${.22 + Math.random() * .03})`); g.addColorStop(1, "rgba(255,140,60,0)"); x.fillStyle = g; x.fillRect(0, 0, 384, 216);
+  drawFireplace(); drawFire(t);
+  for (const s of spots) {
+    drawFrame(s.fx, s.fy, s.p.pid || (s.spouse ? "emily" : s.p.id), !!s.spouse, sel && sel.id === s.p.id);
+    if (s.spouse) drawLantern(222, 40, spouseLevel(s.p) + .5, true, t); else drawLantern(s.fx + 15, s.fy + 48, s.p.hearts, false, t);
+  }
+  const v = x.createRadialGradient(192, 120, 80, 192, 120, 260); v.addColorStop(0, "rgba(10,6,20,0)"); v.addColorStop(1, "rgba(10,6,20,.55)"); x.fillStyle = v; x.fillRect(0, 0, 384, 216);
+}
+room.addEventListener("click", (e) => {
+  const r = room.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * 384, py = (e.clientY - r.top) / r.height * 216;
+  const s = spots.find((s) => px >= s.fx - 4 && px <= s.fx + 40 && py >= s.fy - 4 && py <= s.fy + 62);
+  if (s) openSheet(s.spouse ? "spouse" : s.p.id);
+});
+
+// ---------- cards ----------
+function render() {
+  layout();
+  const n = B.people.filter((p) => p.overdue).length;
+  $("sub").textContent = n ? `${n} lantern${n > 1 ? "s" : ""} burning low.` : "Every lantern's lit.";
+  const s = B.spouse;
+  const sorted = [...B.people].sort((a, c) => a.hearts - c.hearts || (c.days ?? 999) - (a.days ?? 999));
+  $("cards").innerHTML = (s ? `<button class="card spouse" data-id="spouse">
+    <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(s.pid || "emily")}"></canvas><div><div class="name">${esc(s.name)}</div><div class="rel">Just for you</div></div></div>
+    <div class="row"><span class="label">Date night</span>${heartRow(s.date.hearts)}<span class="last">${agoText(s.date.days)}${s.date.overdue ? ' · <span class="tag">due</span>' : ""}</span></div>
+    <div class="row"><span class="label">Little surprise</span>${heartRow(s.surprise.hearts)}<span class="last">${agoText(s.surprise.days)}${s.surprise.overdue ? ' · <span class="tag">due</span>' : ""}</span></div>
+    <div class="row last">${s.birthdayIn !== null ? `Birthday in ${s.birthdayIn} days` : ""}${s.birthdayIn !== null && s.anniversaryIn !== null ? " · " : ""}${s.anniversaryIn !== null ? `Anniversary in ${s.anniversaryIn} days` : ""}</div>
+  </button>` : "") + sorted.map((p) => `<button class="card${p.overdue ? " over" : ""}" data-id="${esc(p.id)}">
+    <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(p.pid || p.id)}"></canvas><div><div class="name">${esc(p.name)}</div><div class="rel">${esc(p.rel || (p.group === "family" ? "Family" : "Friend"))}</div></div></div>
+    <div class="row">${heartRow(p.hearts)}</div>
+    <div class="last">${p.how ? esc(HOW[p.how] || p.how) + " · " : ""}${agoText(p.days)}${p.overdue ? ' · <span class="tag">due</span>' : ""}</div>
+  </button>`).join("");
+  fillAvatars($("cards"));
+  $("cards").querySelectorAll(".card").forEach((c) => (c.onclick = () => openSheet(c.dataset.id)));
+  const log = (B.log || []).slice(0, 12);
+  $("logBox").classList.toggle("hide", !log.length);
+  $("logList").innerHTML = log.map((e) => `<li>${esc(new Date(e.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }))}: ${esc(e.name)}, ${esc(HOW[e.how] || e.how)}${e.via && e.via !== "app" ? ` <span class="rel">(${esc(e.via === "tars" ? "TARS" : e.via === "tasker" ? "phone" : e.via)})</span>` : ""}</li>`).join("");
+}
+
+// ---------- the sheet ----------
+const veil = $("veil"), sheet = $("sheet");
+function closeSheet() { veil.classList.remove("open"); sel = null; }
+veil.addEventListener("click", (e) => { if (e.target === veil) closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+function openSheet(id) {
+  if (id === "spouse") return spouseSheet();
+  const p = B.people.find((q) => q.id === id); if (!p) return;
+  sel = p;
+  sheet.className = "sheet";
+  sheet.innerHTML = `<button class="ghost closex" data-x>✕</button>
+    <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(p.pid || p.id)}"></canvas><div><div class="name">${esc(p.name)}</div><div class="rel">${esc(p.rel || (p.group === "family" ? "Family" : "Friend"))} · fades after ${p.fade} days</div><div class="row">${heartRow(p.hearts)}</div></div></div>
+    <div class="last">Last: ${p.how ? esc(HOW[p.how]) + ", " : ""}${agoText(p.days)}</div>
+    <div class="acts"><button data-how="call">📞 CALLED</button><button data-how="text">💬 TEXTED</button><button data-how="visit">🏡 SAW THEM</button></div>
+    <div class="row"><button class="ghost" data-undo>↶ UNDO LAST</button><button class="ghost" data-edit>EDIT</button></div>
+    <div class="msg" id="sMsg"></div>`;
+  wireSheet(p.id);
+  sheet.querySelector("[data-edit]").onclick = () => editSheet(p);
+  veil.classList.add("open"); fillAvatars(sheet);
+}
+function spouseSheet() {
+  const s = B.spouse; if (!s) return;
+  sel = { id: s.id };
+  sheet.className = "sheet spouse";
+  sheet.innerHTML = `<button class="ghost closex" data-x>✕</button>
+    <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(s.pid || "emily")}"></canvas><div><div class="name">${esc(s.name)}</div><div class="rel">Just for you. TARS keeps this quiet.</div></div></div>
+    <div class="row"><span class="label">Date night</span>${heartRow(s.date.hearts)}<span class="last">${agoText(s.date.days)} · every ${s.date.every} days</span></div>
+    <div class="row"><span class="label">Little surprise</span>${heartRow(s.surprise.hearts)}<span class="last">${agoText(s.surprise.days)} · every ${s.surprise.every} days</span></div>
+    <div class="acts two"><button data-how="date">🕯️ DATE NIGHT</button><button data-how="surprise">🎁 SURPRISE / GIFT</button></div>
+    <div class="row"><button class="ghost" data-undo>↶ UNDO LAST</button></div>
+    <p class="sub">Ideas for a little surprise: her favorite coffee or snack, a note in her car, flowers, or taking a chore off her plate.</p>
+    <div class="msg" id="sMsg"></div>`;
+  wireSheet("spouse");
+  veil.classList.add("open"); fillAvatars(sheet);
+}
+function wireSheet(id) {
+  sheet.querySelector("[data-x]").onclick = closeSheet;
+  const msg = (t, err) => { const m = $("sMsg"); if (m) { m.textContent = t; m.classList.toggle("err", !!err); } };
+  sheet.querySelectorAll("[data-how]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { B = await api("/hearth", { log: { who: id === "spouse" ? B.spouse.name : B.people.find((p) => p.id === id).name, how: b.dataset.how } }); render(); b.classList.add("done"); msg("Logged. The lantern's bright again."); setTimeout(closeSheet, 900); }
+    catch (e) { msg(e.message, true); } finally { b.disabled = false; }
+  }));
+  sheet.querySelector("[data-undo]").onclick = async () => {
+    try { const j = await api("/hearth", { undo: id }); if (j.undone) { B = j; render(); msg("Took back: " + (HOW[j.undone.how] || j.undone.how) + ", " + new Date(j.undone.at).toLocaleDateString()); } else msg("Nothing to undo."); }
+    catch (e) { msg(e.message, true); }
+  };
+}
+const FADES = [3, 7, 10, 14, 21, 30, 45, 60, 90];
+function editSheet(p) {
+  const isNew = !p;
+  p = p || { name: "", group: "friend", fade: 30, rel: "" };
+  sheet.className = "sheet";
+  sheet.innerHTML = `<button class="ghost closex" data-x>✕</button><h2 style="font-weight:normal;color:var(--gold);margin:0 0 6px">${isNew ? "Add someone" : "Edit " + esc(p.name)}</h2>
+    <div class="field"><label for="eName">Name (as you'd say it to TARS)</label><input id="eName" value="${esc(p.name)}" maxlength="40"></div>
+    <div class="field"><label for="eRel">Who they are (optional)</label><input id="eRel" value="${esc(p.rel)}" maxlength="40" placeholder="brother, college friend…"></div>
+    <div class="field"><label for="eGroup">Group</label><select id="eGroup"><option value="family"${p.group === "family" ? " selected" : ""}>Family</option><option value="friend"${p.group !== "family" ? " selected" : ""}>Friend</option></select></div>
+    <div class="field"><label for="eFade">Lantern starts fading after</label><select id="eFade">${FADES.map((d) => `<option value="${d}"${d === p.fade ? " selected" : ""}>${d} days</option>`).join("")}</select></div>
+    ${isNew ? '<p class="sub">New people get a silhouette until Claude draws their portrait. The phone matches calls by the first word of their contact name, or by the full name if it has two words.</p>' : ""}
+    <div class="row"><button class="big" id="eSave">SAVE</button>${isNew ? "" : '<button class="ghost" id="eDel">REMOVE</button>'}</div><div class="msg" id="sMsg"></div>`;
+  sheet.querySelector("[data-x]").onclick = closeSheet;
+  $("eSave").onclick = async () => {
+    const name = $("eName").value.trim(); if (!name) { $("sMsg").textContent = "A name, please."; return; }
+    try { B = await api("/hearth", { person: { ...(isNew ? {} : { id: p.id }), name, rel: $("eRel").value.trim(), group: $("eGroup").value, fade: Number($("eFade").value) } }); render(); closeSheet(); }
+    catch (e) { $("sMsg").textContent = e.message; }
+  };
+  if (!isNew) $("eDel").onclick = async (ev) => {
+    if (ev.target.dataset.sure !== "1") { ev.target.dataset.sure = "1"; ev.target.textContent = "TAP AGAIN TO REMOVE"; return; }
+    try { B = await api("/hearth", { remove: p.id }); render(); closeSheet(); } catch (e) { $("sMsg").textContent = e.message; }
+  };
+  veil.classList.add("open");
+}
+function phoneSheet() {
+  const c = cfg();
+  sheet.className = "sheet";
+  sheet.innerHTML = `<button class="ghost closex" data-x>✕</button><h2 style="font-weight:normal;color:var(--gold);margin:0 0 6px">Phone setup (Tasker)</h2>
+    <p class="sub">Calls over a minute and texts you get from your people log themselves. Calls with ${esc(B.spouse ? B.spouse.name : "your spouse")} don't count.</p>
+    <p class="sub">Three small profiles in Tasker (PROFILES tab › +). Each asks for a new task: give it the name shown.</p>
+    <ol class="steps">
+      <li><b>Event › Phone › Phone Ringing</b>. Task "HS Ring": + › Variables › Variable Set, Name <code>%HSDir</code>, To <code>in</code>.</li>
+      <li><b>Event › Phone › Phone Offhook</b>. Task "HS Start": + › Variables › Variable Set, Name <code>%HSStart</code>, To <code>%TIMES</code>.</li>
+      <li><b>Event › Phone › Phone Idle</b>. Task "HS Call":
+        <ol class="steps">
+          <li>+ › Net › <b>HTTP Request</b>. Method <b>POST</b>. URL <code class="mono">${esc(c.worker || "(your uplink)")}/hearth/tasker</code></li>
+          <li>Headers (two lines): <code>X-Access-Code:</code> then your TARS access code, and <code>Content-Type:application/json</code></li>
+          <li>Body: <code class="mono">{"kind":"call","dir":"%HSDir","in":"%CNAME","out":"%CONAME","start":"%HSStart","end":"%TIMES"}</code></li>
+          <li>+ › Variables › <b>Variable Clear</b> <code>%HSDir</code>, and another for <code>%HSStart</code>.</li>
+        </ol></li>
+      <li>Texts: <b>Event › Phone › Received Text</b>. Task "HS Text": the same HTTP Request with body <code class="mono">{"kind":"text","who":"%SMSRN"}</code>.</li>
+    </ol>
+    <p class="sub">When Tasker asks for phone, contacts or call log permission, allow it. Tasker also needs to be left out of battery saving (Settings › Apps › Tasker › Battery › Unrestricted) or it may miss calls.</p>
+    <p class="sub">Test it: call someone on the list for over a minute, then pull Hearthside down to refresh. Unknown numbers and short calls are ignored.</p>`;
+  sheet.querySelector("[data-x]").onclick = closeSheet;
+  veil.classList.add("open");
+}
+
+// ---------- start ----------
+async function load() {
+  $("connect").classList.add("hide");
+  try {
+    B = await api("/hearth");
+    const seed = setupFromLink();
+    if (!B.ready && seed) B = await api("/hearth", { setup: seed });
+    if (!B.ready) { $("main").classList.remove("hide"); $("cards").innerHTML = '<p class="sub">Hearthside isn\'t set up on the uplink yet. Open the setup link Claude gave you on this device.</p>'; return; }
+    $("main").classList.remove("hide"); render();
+  } catch (e) {
+    $("connect").classList.remove("hide"); $("main").classList.add("hide"); $("cMsg").textContent = e.message; $("cMsg").classList.add("err");
+  }
+}
+// The first setup comes in the link's #part (never sent to any server, never in this repo).
+function setupFromLink() {
+  const m = location.hash.match(/setup=([^&]+)/); if (!m) return null;
+  try { const s = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))); history.replaceState(null, "", location.pathname); return s; } catch { return null; }
+}
+$("cSave").onclick = () => { const h = { worker: $("cWorker").value.trim(), code: $("cCode").value.trim() }; if (!h.worker || !h.code) return; store.set("hearth.cfg", h); load(); };
+$("addBtn").onclick = () => editSheet(null);
+$("phoneBtn").onclick = phoneSheet;
+$("refreshBtn").onclick = load;
+$("menuBtn").onclick = () => { const c = cfg(); $("cWorker").value = c.worker; $("cCode").value = c.code; $("connect").classList.toggle("hide"); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && B && B.ready) api("/hearth").then((j) => { B = j; render(); }).catch(() => {}); });
+if (cfg().worker && cfg().code) load(); else { $("connect").classList.remove("hide"); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

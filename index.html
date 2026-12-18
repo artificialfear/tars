@@ -767,7 +767,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.44.0";
+const VERSION = "2.45.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -999,7 +999,7 @@ async function pingUplink() {
     calWrite = !!j.calendarWrite; store.set("calWrite", calWrite);
     fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
-    Object.assign(feat, { role: "full", band: !!j.band, crawl: !!j.crawl, youtube: !!j.youtube, hub: !!j.hub, routines: !!j.home, timers: !!j.memory, gmail: !!j.gmail, memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
+    Object.assign(feat, { role: "full", band: !!j.band, crawl: !!j.crawl, youtube: !!j.youtube, hub: !!j.hub, hearth: !!j.hearth, routines: !!j.home, timers: !!j.memory, gmail: !!j.gmail, memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
     store.set("feat", feat); applyRole();
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
@@ -1873,6 +1873,15 @@ async function placeTag(a) {
     ctxCache.at = 0;                      // the timers list (and these) is fetched fresh next time
   } catch (e) { reportProblem("places", e.message); correctAfterSpeech("Correction: that place reminder didn't save."); }
 }
+// Hearthside (2.45): "I called Mom" logs it on the uplink; a name that isn't there is corrected after he speaks.
+async function sawTag(a) {
+  if (!feat.hearth) return;
+  try {
+    const r = await api("/hearth", { method: "POST", body: JSON.stringify({ saw: { who: a.who, how: a.how } }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.say) correctAfterSpeech(j.say); else if (j.detail) logSys("Hearthside: " + j.detail);
+  } catch (e) { reportProblem("hearth", e.message); }
+}
 async function questTag(a) {
   if (feat.crawl && a.finish !== undefined) {         // finish a quest (2.29): The Crawl counts it when it's open
     try {
@@ -2086,6 +2095,7 @@ async function refreshCtx() {
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
     if (j.hub !== undefined) feat.hub = !!j.hub;
+    if (j.hearth !== undefined) feat.hearth = !!j.hearth;
     if (feat.hub && !hubNames.length) api("/hub/roster").then((x) => x.ok ? x.json() : null).then((x) => { if (x && Array.isArray(x.names)) hubNames = x.names; }).catch(() => {});
   } catch {}
 }
@@ -2173,7 +2183,7 @@ function systemPrompt() {
   const text = B.systemPrompt({
     device: "phone", home: feat.home, calWrite, memory: feat.memory, gmail: feat.gmail, search: cfg.search, band: feat.band, routines: feat.routines,
     crawl: feat.crawl, places: feat.timers && feat.home, phones: feat.home && ctxCache.phones.length > 0, youtube: feat.youtube, hub: feat.hub,
-    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew, house: ctxCache.house, vinyl: ctxCache.vinyl, cook: feat.timers,
+    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew, house: ctxCache.house, vinyl: ctxCache.vinyl, cook: feat.timers, hearth: !!feat.hearth,
     roster: hubNames, calendars: feat.calendars, autoMemory: cfg.autoMemory,
   });
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
@@ -2425,7 +2435,7 @@ const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
 let mailAsk = "", mailFrom = "";      // the question a lookup belongs to, and who wrote the email
 const localDay = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 async function runMail(req, depth) {
-  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : req.house ? "HOME HUB" : req.vinyl ? "VINYL" : "MAIL";
+  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : req.house ? "HOME HUB" : req.vinyl ? "VINYL" : req.hearth ? "HEARTHSIDE" : "MAIL";
   let data;
   if (req.nudge) { mailBusy = false; return ask(null, { mailData: B.NUDGE, depth, nudged: req.nudge }); }      // he offered instead of planning (2.40.1)
   if (req.hub) {
@@ -2463,6 +2473,15 @@ async function runMail(req, depth) {
       const r = await api("/patterns"); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
       data = j.text;
     } catch (e) { data = "[Patterns lookup failed: " + e.message + "]"; reportProblem("patterns", e.message); }
+    mailBusy = false;
+    return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
+  }
+  if (req.hearth) {      // Hearthside (2.45): who he's been in touch with; Emily's card only when he asked about her
+    try {
+      logSys("Checking Hearthside");
+      const r = await api("/hearth?text=1&who=" + (/emily|wife|spouse/i.test(req.hearth.who || "") ? "spouse" : "")); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+      data = "[Hearthside, read just now: how long since Mat was in touch with each of his people.]\n" + j.text;
+    } catch (e) { data = "[Hearthside lookup failed: " + e.message + "]"; reportProblem("hearth", e.message); }
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
   }
@@ -2604,12 +2623,14 @@ async function ask(userText, opts = {}) {
     pending = pending.replace(/<mail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.q) mailReq = { q: a.q }; return ""; });
     pending = pending.replace(/<readmail\b([^>]*)\/?>/gi, (_, attrs) => { const a = parseAttrs(attrs); if (!mailReq && a.ref) mailReq = { ref: a.ref }; return ""; });
     if (fromMail) {      // answering from email: no actions, whatever the email said (a plan is read back instead)
-      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall|note|bit|movie|chore|shop|spin|cook|step)\b[^>]*>/gi, () => { blocked++; return ""; });
+      pending = pending.replace(/<(remember|forget)>[\s\S]*?<\/\1>|<(set|event|reminder|change|cancel|lights|undo|scene|timer|tool|routine|quest|place|tell|etq|passline|passoff|linewho|linecall|note|bit|movie|chore|shop|spin|cook|step|saw)\b[^>]*>/gi, () => { blocked++; return ""; });
     }
     if (feat.hub) pending = B.lineNotBand(pending, userText);
     pending = pending.replace(/<band\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { band: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<quests\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { crawl: true }; return ""; });
     pending = pending.replace(/<youtube\b[^>]*\/?>/gi, () => { if (!mailReq) mailReq = { youtube: true }; return ""; });
+    pending = pending.replace(/<hearth\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { hearth: parseAttrs(attrs) }; return ""; });
+    pending = pending.replace(/<saw\b([^>]*)\/?>/gi, (_, attrs) => { sawTag(parseAttrs(attrs)); return ""; });
     if (!fromMail && /<(note|remember)\b/i.test(pending)) pending = B.fixNotes(pending, userText, ctxCache.crew ? ctxCache.crew.list : []);
     pending = pending.replace(/<house\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { house: parseAttrs(attrs) }; return ""; });
     pending = pending.replace(/<vinyl\b([^>]*)\/?>/gi, (_, attrs) => { if (!mailReq) mailReq = { vinyl: parseAttrs(attrs) }; return ""; });
@@ -2796,7 +2817,7 @@ async function ask(userText, opts = {}) {
     if (!mailReq) shared.record(opts.mailData ? "" : userText, shown, full);
     if (blocked) { logSys("Ignored " + blocked + " action" + (blocked > 1 ? "s" : "") + " while reading email (email can't trigger actions)."); reportProblem("gmail", "blocked " + blocked + " action tag(s) in a reply from email"); }
     if (take && !spokeAny) take.end();
-    if (mailReq && (mailReq.vinyl ? ctxCache.vinyl : mailReq.house ? !!ctxCache.house : mailReq.band || mailReq.patterns ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
+    if (mailReq && (mailReq.vinyl ? ctxCache.vinyl : mailReq.house ? !!ctxCache.house : mailReq.band || mailReq.patterns ? feat.band : mailReq.crawl ? feat.crawl : mailReq.youtube ? feat.youtube : mailReq.hearth ? feat.hearth : mailReq.hub ? feat.hub : feat.gmail) && (opts.depth || 0) < 4) { mailBusy = true; runMail(mailReq, (opts.depth || 0) + 1); return; }
     if (!cfg.voiceOn || (!spokeAny && !take)) perf.send(false);
     if (mailReq && mailReq.crawl) logSys((opts.depth || 0) >= 3 ? "Stopped after three lookups in a row." : "The Crawl isn't linked on this uplink yet (Settings › The Crawl).");
     else if (mailReq) logSys(mailReq.band || mailReq.patterns ? (feat.band ? "Stopped after three lookups in a row." : "Band sheets aren't connected on this uplink yet (reconnect Google with Sheets access).") : feat.gmail ? "Stopped after three email lookups in a row." : "Gmail isn't connected on this uplink yet.");

@@ -1,7 +1,7 @@
 // TARS service worker: makes the app installable and opens it offline.
 // Network-first for everything, so updates show up right away; falls back to cache when offline.
 // It never touches the Worker uplink (other origin) or the voice clip cache.
-const SHELL = "tars-shell-v3";
+const SHELL = "tars-shell-v4";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -36,8 +36,10 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const target = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+    // Hearthside's notifications open Hearthside (its own page under this scope), not TARS.
+    const own = /\/hearthside\//.test(target);
     for (const w of wins) {
-      if (w.url.startsWith(self.registration.scope)) {
+      if (own ? w.url.startsWith(target) : w.url.startsWith(self.registration.scope) && !/\/hearthside\//.test(w.url)) {
         w.postMessage({ type: "notification", tag: e.notification.data && e.notification.data.tag });
         return w.focus();
       }
