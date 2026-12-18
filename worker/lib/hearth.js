@@ -132,6 +132,7 @@ export function undoLast(h, id) {
 }
 
 // Calendar events that are over and name someone: logged once each (key = event id + start).
+const SOCIAL = /\b(with|w\/|and|&|visit|visiting|see|seeing|meet|meeting|lunch|dinner|breakfast|brunch|coffee|drinks?|movie|movies|hang|hangout|party|game night|over)\b/i;
 const SKIP_EVENT = /\b(call|text|email|e-mail|remind|reminder|birthday|bday|anniversary)\b/i;
 export function fromCalendar(h, events, nowWall, now = Date.now()) {
   const done = [];
@@ -143,9 +144,14 @@ export function fromCalendar(h, events, nowWall, now = Date.now()) {
     const t = plainName(e.title);
     const hits = [];
     if (h.spouse && /\bdate( night)?\b/.test(t) && !/\bup ?date|due date|save the date\b/.test(t)) hits.push({ who: { ...h.spouse, spouse: true }, how: "date" });
+    // The name as written (capitalized), in a social event ("Lunch with Mom", "Dinner at Mom's", "Movie w/ Chris White"):
+    // a teacher's "Mark tests" or "Grade with Jon's sheet" shouldn't count.
+    const social = SOCIAL.test(e.title || "");
     for (const p of h.people) {
-      const names = [p.name, ...(p.aliases || [])].map(plainName).filter(Boolean);
-      if (names.some((n) => new RegExp("\\b" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "('s)?\\b").test(t))) hits.push({ who: p, how: "visit" });
+      const names = [p.name, ...(p.aliases || [])].map((n) => String(n).trim()).filter(Boolean);
+      const at = (n) => new RegExp("(^|[^A-Za-z])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "('s|’s)?(?![A-Za-z])").exec(e.title || "");
+      const m = names.map(at).find(Boolean);
+      if (m && (social || m[2])) hits.push({ who: p, how: "visit" });
     }
     // "Chris White" shouldn't also count for "Chris"
     const kept = hits.filter((x) => !hits.some((y) => y !== x && !x.who.spouse && !y.who.spouse && plainName(y.who.name).length > plainName(x.who.name).length && plainName(y.who.name).startsWith(plainName(x.who.name) + " ")));
