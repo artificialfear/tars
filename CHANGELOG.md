@@ -1,5 +1,9 @@
 # Changelog
 
+## Ember counts calendar days (worker 2.42.3, 2026-12-19)
+- "Days since" is now counted in calendar days in Mat's time zone. Before, it counted 24-hour blocks, so last night's movie with Chris White
+  read as "today" the next afternoon. Hearts still drain by the hour.
+
 ## Hearthside is now Ember (app 2.46.1 / worker 2.42.2, 2026-12-18)
 - Mat renamed it. Everything he sees or hears says Ember; the address stays /hearthside/ so the home-screen icon and links keep working,
   and the code keeps its "hearth" names (KV "hearth", /hearth routes, <saw>/<hearth> tags).

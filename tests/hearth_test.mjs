@@ -44,6 +44,10 @@ check(!H.logContact(h, { who: "Mom", how: "call", at: new Date(now + DAY).toISOS
 const e = H.undoLast(h, "jon");
 check(e && e.id === "jon" && H.board(h, "x").people.find((p) => p.id === "jon").days === 22 || h.people.find((p) => p.id === "jon").last === null, "undo puts the last contact back");
 
+// calendar days, not 24-hour blocks: 10pm last night is "yesterday" at 1:30pm today
+check(H.daysSince("2026-12-19T03:00:00.000Z", Date.parse("2026-12-19T18:30:00Z"), "America/New_York") === 1 && H.daysSince("2026-12-19T15:00:00.000Z", Date.parse("2026-12-19T18:30:00Z"), "America/New_York") === 0, "days since: last night is yesterday, this morning is today");
+check(H.daysSince("2026-11-26T17:00:00.000Z", Date.parse("2026-12-19T18:30:00Z")) === 23, "days since: Thanksgiving was 23 days ago");
+
 // birthdays
 const hb = H.cleanSetup({ people: [{ id: "a", name: "Ann", birthday: "12-25" }, { id: "b", name: "Bo", birthday: "12-19" }, { id: "c", name: "Cy", birthday: "13-01" }, { id: "d", name: "Di", birthday: "12-18" }] });
 const bb = H.board(hb, "2026-12-18");
