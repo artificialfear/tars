@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.42.3";
+const VERSION = "2.42.4";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -535,7 +535,7 @@ export default {
           if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
           const today = fmtWall(toWall(new Date(), tz), true);
           let h = await getHearth(env);
-          if (request.method !== "POST") return json({ ok: true, ...hearthBoard(h, today, Date.now(), tzOf(env)), text: url.searchParams.get("text") ? hearthText(hearthBoard(h, today, Date.now(), tzOf(env)), { withSpouse: url.searchParams.get("who") === "spouse" }) : undefined });
+          if (request.method !== "POST") return json({ ok: true, ...hearthBoard(h, today, Date.now(), tzOf(env)), phone: url.searchParams.get("phone") ? (await env.KV.get("hearth:phone", "json")) || [] : undefined, text: url.searchParams.get("text") ? hearthText(hearthBoard(h, today, Date.now(), tzOf(env)), { withSpouse: url.searchParams.get("who") === "spouse" }) : undefined });
           if (body.setup) {
             if (h && !body.replace) return json({ ok: true, already: true, ...hearthBoard(h, today, Date.now(), tzOf(env)) });
             h = cleanSetup(body.setup);
@@ -567,21 +567,34 @@ export default {
         // Tasker on Mat's phone (worker 2.42): after a call ends or a text comes in. {who: contact name, kind: call|text, secs}.
         case "/hearth/tasker": {
           const h = await getHearth(env);
-          if (!h) return json({ ok: false, say: "Ember isn't set up yet." });
           const kind = /^(sms|text|mms)/i.test(String(body.kind || "")) ? "text" : "call";
           // Tasker fills in variables it has; one it doesn't is sent as its own name ("%CNAME"), so those count as empty.
           const tv = (v) => { const t = String(v === undefined || v === null ? "" : v).trim(); return /^%\w+$/.test(t) || t === "?" ? "" : t; };
-          let who = tv(body.who), secs = Number(tv(body.secs)) || 0;
+          let who = tv(body.who), secs = Number(tv(body.secs)) || 0, noStart = false;
+          const incoming = tv(body.dir) === "in";
           if (kind === "call" && !who) {      // the Phone Idle profile: {dir, in, out, start, end} (dir is "in" only when the phone rang)
-            who = tv(body.dir) === "in" ? tv(body.in) : tv(body.out);
+            who = incoming ? tv(body.in) : tv(body.out);
             const st = Number(tv(body.start)), en = Number(tv(body.end));
-            secs = st > 0 && en >= st ? en - st : 0;
+            if (st > 0 && en >= st) secs = en - st;
+            else { noStart = true; secs = incoming ? 0 : 999; }      // no Offhook time: an outgoing call still counts; an incoming one was probably missed
           }
           if (/^[+\d\s()-]+$/.test(who)) who = "";      // a number, not a contact
-          if (!who) return json({ ok: false, skip: true, say: "No contact name (an unknown number?)." });
-          const r = logContact(h, { who, how: kind, secs: kind === "call" ? secs : undefined, via: "tasker" });
-          if (r.ok) await putHearth(env, h, kvPutRetry);
-          return json({ ok: !!r.ok, skip: !!r.skip || !r.ok, who: r.who || null, say: r.ok ? "Logged " + kind + " with " + r.who + "." : r.say || "Not counted." });
+          let out;
+          if (!h) out = { ok: false, say: "Ember isn't set up yet." };
+          else if (!who) out = { ok: false, skip: true, say: "No contact name" + (kind === "call" ? (incoming ? " (%CNAME was empty)" : " (%CONAME was empty)") : " (%SMSRN was empty)") + "." };
+          else {
+            const r = logContact(h, { who, how: kind, secs: kind === "call" ? secs : undefined, via: "tasker" });
+            if (r.ok) await putHearth(env, h, kvPutRetry);
+            out = { ok: !!r.ok, skip: !!r.skip || !r.ok, who: r.who || null,
+              say: r.ok ? "Logged " + kind + " with " + r.who + "." : r.skip && kind === "call" && r.who && secs < 60 ? `Not counted: the call with ${r.who} looked ${noStart ? "missed (no Offhook start time)" : secs + " seconds long"}.` : r.say || "Not counted." };
+          }
+          // Ember's phone check (2.42.4): the last few reports, so the page can show whether Tasker is getting through and why one didn't count.
+          try {
+            const seen = (await env.KV.get("hearth:phone", "json")) || [];
+            seen.unshift({ at: new Date().toISOString(), kind, incoming, who: who || null, secs: kind === "call" ? secs : null, noStart, ok: out.ok, say: out.say });
+            await env.KV.put("hearth:phone", JSON.stringify(seen.slice(0, 8)), { expirationTtl: 30 * 86400 });
+          } catch {}
+          return json(out);
         }
         // The Vinyl Vault (worker 2.39): the phone's lookups and spins, and the family passcode (checked with the Vault before it's kept).
         case "/vinyl": {

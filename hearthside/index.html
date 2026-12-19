@@ -308,11 +308,15 @@ function editSheet(p) {
   };
   veil.classList.add("open");
 }
-function phoneSheet() {
+async function phoneSheet() {
   const c = cfg();
+  let reports = null;
+  try { reports = (await api("/hearth?phone=1")).phone || []; } catch {}
   sheet.className = "sheet";
   sheet.innerHTML = `<button class="ghost closex" data-x>✕</button><h2 style="font-weight:normal;color:var(--gold);margin:0 0 6px">Phone setup (Tasker)</h2>
     <p class="sub">Calls over a minute and texts you get from your people log themselves. Calls with ${esc(B.spouse ? B.spouse.name : "your spouse")} don't count.</p>
+    <h3 style="font-weight:normal;color:var(--gold);margin:10px 0 4px">What your phone has sent</h3>
+    ${reports === null ? '<p class="sub">Couldn\'t check.</p>' : !reports.length ? '<p class="msg err">Nothing has reached Ember from your phone yet. Tasker isn\'t getting through: check the URL, the X-Access-Code header, and that the profiles are switched on in Tasker.</p>' : '<ul class="steps">' + reports.map((r) => `<li>${esc(new Date(r.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}: ${r.ok ? "✅" : "⚠️"} ${esc(r.say)}</li>`).join("") + "</ul>"}
     <p class="sub">Three small profiles in Tasker (PROFILES tab › +). Each asks for a new task: give it the name shown.</p>
     <ol class="steps">
       <li><b>Event › Phone › Phone Ringing</b>. Task "HS Ring": + › Variables › Variable Set, Name <code>%HSDir</code>, To <code>in</code>.</li>
@@ -323,6 +327,7 @@ function phoneSheet() {
           <li>Headers (two lines): <code>X-Access-Code:</code> then your TARS access code, and <code>Content-Type:application/json</code></li>
           <li>Body: <code class="mono">{"kind":"call","dir":"%HSDir","in":"%CNAME","out":"%CONAME","start":"%HSStart","end":"%TIMES"}</code></li>
           <li>+ › Variables › <b>Variable Clear</b> <code>%HSDir</code>, and another for <code>%HSStart</code>.</li>
+          <li>Optional, for checking: + › Alert › <b>Flash</b>, Text <code>%http_data</code>. After each call it pops up what Ember said.</li>
         </ol></li>
       <li>Texts: <b>Event › Phone › Received Text</b>. Task "HS Text": the same HTTP Request with body <code class="mono">{"kind":"text","who":"%SMSRN"}</code>.</li>
     </ol>
