@@ -1,4 +1,4 @@
-// Run: node tests/hearth_test.mjs   (Hearthside: hearts, names, logging, Tasker, calendar, TARS tags; made-up people)
+// Run: node tests/hearth_test.mjs   (Ember: hearts, names, logging, Tasker, calendar, TARS tags; made-up people)
 import worker from "../worker/worker.js";
 import * as H from "../worker/lib/hearth.js";
 import * as B from "../worker/lib/brain.js";
@@ -71,7 +71,7 @@ check(/Date night was 21 days ago\. Last little surprise was 60 days ago\./.test
 
 // brain
 check(B.parseTags('Logged. <saw who="Mom, Jon" how="call"/>')[0].type === "saw" && B.parseTags("<hearth/>")[0].type === "hearth" && B.hideTags('Noted. <saw who="Mom" how="call"/>').trim() === "Noted.", "brain reads and hides the tags");
-check(/Hearthside/.test(B.systemPrompt({ hearth: true, home: false })) && !/Hearthside/.test(B.systemPrompt({ hearth: false, home: false })), "the rule only when Hearthside is set up");
+check(/Ember/.test(B.systemPrompt({ hearth: true, home: false })) && !/Ember/.test(B.systemPrompt({ hearth: false, home: false })), "the rule only when Ember is set up");
 
 // ---- routes
 const store = new Map();
@@ -121,7 +121,7 @@ check(!q.j.ok && q.j.skip, "Tasker: a bare number is ignored");
 q = await call("/hearth/tasker", { who: "Mom", kind: "call", secs: "8" });
 check(!q.j.ok && q.j.skip, "Tasker: too short");
 check((await call("/hearth", null, "wrong")).status === 401, "needs the access code");
-q = await call("/ping"); check(q.j.hearth === true, "/ping says Hearthside is on");
+q = await call("/ping"); check(q.j.hearth === true, "/ping says Ember is on");
 
 // TARS: <saw/> logs, <hearth/> looks up, Emily only when asked
 claude = ['Noted. <saw who="Kevin and Mom" how="visit"/>'];
@@ -130,7 +130,7 @@ const board1 = (await call("/hearth")).j;
 check(q.j.actions.some((a) => a.type === "saw" && a.ok) && board1.people.find((p) => p.id === "kev").days === 0 && board1.people.find((p) => p.id === "mom").days === 0, "TARS logs two people: " + q.j.text);
 claude = ['Done. <saw who="Mabel" how="call"/>'];
 q = await call("/ask", { text: "I called Mabel", device: "watch" });
-check(/Correction: Mabel isn.t on Hearthside/.test(q.j.text), "TARS: someone who isn.t there is corrected: " + JSON.stringify(q.j).slice(0, 300));
+check(/Correction: Mabel isn't in Ember/.test(q.j.text), "TARS: someone who isn.t there is corrected: " + JSON.stringify(q.j).slice(0, 300));
 claude = ["<hearth/>", "Call Sam."];
 let sent = []; const f0 = globalThis.fetch;
 globalThis.fetch = async (url, o) => { if (String(url).includes("anthropic")) sent.push(JSON.parse(o.body)); return f0(url, o); };

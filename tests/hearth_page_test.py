@@ -1,4 +1,4 @@
-# Run: python3 tests/hearth_page_test.py   (Hearthside page against the real worker on a local server; made-up people)
+# Run: python3 tests/hearth_page_test.py   (Ember page against the real worker on a local server; made-up people)
 import base64, json, subprocess, sys, time, os, http.server, threading, functools
 from playwright.sync_api import sync_playwright
 

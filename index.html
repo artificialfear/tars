@@ -562,7 +562,7 @@
     </div>
     <div class="spacer"></div>
     <span class="pill" id="uplink">UPLINK: —</span>
-    <a class="icon-btn" id="hearthBtn" href="./hearthside/" title="Hearthside" aria-label="Open Hearthside" hidden>🏮</a>
+    <a class="icon-btn" id="hearthBtn" href="./hearthside/" title="Ember" aria-label="Open Ember" hidden>🏮</a>
     <button class="icon-btn" id="panelBtn" title="Light panel" aria-label="Open the light panel">💡</button>
     <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
   </header>
@@ -738,10 +738,10 @@
     <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
     <h4 class="sgroup" id="sg-apps">CONNECTED APPS</h4>
     <div class="field">
-      <label>HEARTHSIDE</label>
-      <div class="note">Your people and their lanterns. Also the 🏮 button at the top. Calls and texts log themselves through Tasker on your phone (steps inside Hearthside).</div>
+      <label>EMBER</label>
+      <div class="note">Your people and their lanterns. Also the 🏮 button at the top. Calls and texts log themselves through Tasker on your phone (steps inside Ember).</div>
     </div>
-    <div class="row"><a class="btn" href="./hearthside/" style="text-decoration:none">OPEN HEARTHSIDE</a></div>
+    <div class="row"><a class="btn" href="./hearthside/" style="text-decoration:none">OPEN EMBER</a></div>
     <div class="field">
       <label>RAVEN BAND HUB · YOUTUBE</label>
       <div class="note">One-time Google sign-ins with your personal Gmail. The Hub lets TARS check what needs you, mark etiquette and open or close the pass-off line; YouTube reads your channel's stats (pick the Artificial Fear channel).</div>
@@ -788,7 +788,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.46.0";
+const VERSION = "2.46.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1894,13 +1894,13 @@ async function placeTag(a) {
     ctxCache.at = 0;                      // the timers list (and these) is fetched fresh next time
   } catch (e) { reportProblem("places", e.message); correctAfterSpeech("Correction: that place reminder didn't save."); }
 }
-// Hearthside (2.45): "I called Mom" logs it on the uplink; a name that isn't there is corrected after he speaks.
+// Ember (2.45): "I called Mom" logs it on the uplink; a name that isn't there is corrected after he speaks.
 async function sawTag(a) {
   if (!feat.hearth) return;
   try {
     const r = await api("/hearth", { method: "POST", body: JSON.stringify({ saw: { who: a.who, how: a.how } }) });
     const j = await r.json().catch(() => ({}));
-    if (j.say) correctAfterSpeech(j.say); else if (j.detail) logSys("Hearthside: " + j.detail);
+    if (j.say) correctAfterSpeech(j.say); else if (j.detail) logSys("Ember: " + j.detail);
   } catch (e) { reportProblem("hearth", e.message); }
 }
 async function questTag(a) {
@@ -2456,7 +2456,7 @@ const ABBREV = /\b(Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e|Jr|Sr|No)\.$/i;
 let mailAsk = "", mailFrom = "";      // the question a lookup belongs to, and who wrote the email
 const localDay = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()); };
 async function runMail(req, depth) {
-  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : req.house ? "HOME HUB" : req.vinyl ? "VINYL" : req.hearth ? "HEARTHSIDE" : "MAIL";
+  setMode("thinking", ""); $("status").textContent = req.band ? "BAND" : req.crawl ? "QUESTS" : req.youtube ? "YOUTUBE" : req.hub ? "HUB" : req.patterns ? "RECORDS" : req.house ? "HOME HUB" : req.vinyl ? "VINYL" : req.hearth ? "EMBER" : "MAIL";
   let data;
   if (req.nudge) { mailBusy = false; return ask(null, { mailData: B.NUDGE, depth, nudged: req.nudge }); }      // he offered instead of planning (2.40.1)
   if (req.hub) {
@@ -2497,12 +2497,12 @@ async function runMail(req, depth) {
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
   }
-  if (req.hearth) {      // Hearthside (2.45): who he's been in touch with; Emily's card only when he asked about her
+  if (req.hearth) {      // Ember (2.45): who he's been in touch with; Emily's card only when he asked about her
     try {
-      logSys("Checking Hearthside");
+      logSys("Checking Ember");
       const r = await api("/hearth?text=1&who=" + (/emily|wife|spouse/i.test(req.hearth.who || "") ? "spouse" : "")); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-      data = "[Hearthside, read just now: how long since Mat was in touch with each of his people.]\n" + j.text;
-    } catch (e) { data = "[Hearthside lookup failed: " + e.message + "]"; reportProblem("hearth", e.message); }
+      data = "[Ember, read just now: how long since Mat was in touch with each of his people.]\n" + j.text;
+    } catch (e) { data = "[Ember lookup failed: " + e.message + "]"; reportProblem("hearth", e.message); }
     mailBusy = false;
     return ask(null, { mailData: data + B.askedFor(mailAsk), depth, band: true });
   }
