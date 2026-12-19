@@ -95,7 +95,7 @@ try:
                 lights = [{"id": "light.back_deck_light", "name": "Back Deck Light", "area": "Back Deck", "on": False, "offline": False, "brightness": None, "dims": True, "color": False, "temp": False},
                           {"id": "light.lower_movie_screen_lights", "name": "Lower Movie Screen Lights", "area": "Movie Room", "on": True, "offline": False, "brightness": 50, "dims": True, "color": True, "temp": True},
                           {"id": "switch.daw_outlet", "name": "DAW Outlet", "area": "Studio", "on": True, "offline": False, "brightness": None, "dims": False, "color": False, "temp": False}]
-                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}]}))
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": lights, "scenes": [{"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "media": [{"for": "script.rip_and_tear", "size": 4}], "doors": [{"id": "cover.garage_door", "name": "Garage Door", "area": "Garage", "state": "closed", "since": None}]}))
             if path == "/context":
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "timers": "", "timerItems": [], "routines": None, "routineList": [], "location": None, "band": True, "crawl": False, "phones": ["Emily's iPhone"], "youtube": True, "hub": True}))
             if path == "/vinyl":
@@ -272,6 +272,12 @@ try:
         page.fill("#typeInput", "it's showtime"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check(hm[-1] == {"scene": "scene.its_showtime"} and "Scene: It's Showtime" in page.text_content("#log"), "scene tag runs the scene")
+        # Garage door (2.47): listed with a d-ref, opened by tag with no confirmation.
+        check("[d1] Garage Door (Garage): closed" in sys0 and '<door ref="d1" action="open"/>' in sp, "garage door in the status and the prompt")
+        state["replies"].append(['<door ref="d1" action="open"/>', "Garage is opening."])
+        page.fill("#typeInput", "open the garage"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(hm[-1] == {"door": "cover.garage_door", "action": "open"} and "Opening: Garage Door" in page.text_content("#log") and "<door" not in page.text_content("#log"), "door tag opens the garage: %s" % (hm[-1] if hm else None))
         # A routine with a song: one word, whatever the model wrote, and no more listening over the music.
         n_ws = len(state["ws_texts"])
         page.evaluate("convo.active = true")

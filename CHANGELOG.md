@@ -1,5 +1,12 @@
 # Changelog
 
+## Garage door (app 2.47.0 / worker 2.43.0, 2026-12-19)
+- TARS can open and close the garage door by voice on the phone and the watch ("open the garage", "close the garage"), with no
+  confirmation (Mat's choice), and answers "is the garage open?" from the status, including how long it has been open.
+- The door is the Genie SilentMax 1000 on the MyQ hub, through the community MyQ integration (Home Assistant Marketplace).
+- House Lights codes (Emily's phone, the movie room tablet) see the door's state but can't move it.
+- Left-open alerts and night auto-close live in Home Assistant, not in TARS (see HANDOFF).
+
 ## Ember's phone check (worker 2.42.4, 2026-12-19)
 - PHONE SETUP in Ember now lists the last few reports Tasker sent and what Ember made of them ("Logged call with Mom", "looked missed",
   "No contact name"), or says nothing has arrived. An outgoing call with no Offhook start time now counts; an incoming one is treated

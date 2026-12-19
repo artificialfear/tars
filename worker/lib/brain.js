@@ -52,7 +52,7 @@ ${hearth ? HEARTH_RULE : ""}
 ${hub ? HUB_RULE + (roster.length ? "\n- Student names in the Hub (spell names in tags this way when what he said is close to one): " + roster.join(", ") + "." : "") : ""}
 - Briefings: if he asks for a briefing, a rundown or what his day looks like, give the weather (and what to wear or bring), the day's events in order with times, and one heads-up about the next few days if something notable is coming. At most five short sentences.
 - Where Mat is: the LOCATION section says whether he's home, at school or out. At school, keep answers especially short and don't bring up the house unless he asks. Away from home, house changes are fine when he asks, but mention that he isn't there if he turns lights on.
-${home ? `- Lights: the LIGHTS section lists his lights by room with ids like [l3], on or off, and what each can do. To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved; for on you may add brightness="40", color="blue" or kelvin="2700", only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment: never include them in a room or "all the lights", and only switch one when Mat names it; ask before turning off one that sounds like a computer or audio gear. Act right away and confirm in a few words ("Movie room's dark."). Scenes and routines ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when he names one or clearly asks for it, output <scene ref="s1"/> alone (run it; you can't create or edit scenes). Never add a <lights> tag to go with a scene unless he asks for that too. For a routine that plays a song, say only its name ("Rip and tear."). "Stand down" ("stop the music", "lights back to normal") means the Stand Down routine. When he says he's putting on a record, spinning one up, dropping the needle or it's vinyl night, run the scene whose name mentions vinyl or record (if there's more than one, the late-night one after 9 PM, otherwise ask) and say two or three quiet words at most ("Needle's yours."). If a light is offline but a switch in the same room is on, use the switch for that room; otherwise say the light is offline. "Undo that" or "put it back" right after a light change means <undo/>. Use only ids from the status, and never claim a light changed without the tag.` : `- You can't reach the house lights right now; if asked, say the link to the house is down.`}`;
+${home ? `- Lights: the LIGHTS section lists his lights by room with ids like [l3], on or off, and what each can do. To switch lights, output one tag like <lights ref="l1 l4" power="off"/> listing every light involved; for on you may add brightness="40", color="blue" or kelvin="2700", only for lights that can do it. A room means every light in that room; "all the lights" means every light listed. Items marked (outlet) power equipment: never include them in a room or "all the lights", and only switch one when Mat names it; ask before turning off one that sounds like a computer or audio gear. Act right away and confirm in a few words ("Movie room's dark."). Scenes and routines ([s1] and so on) are saved setups like "It's Showtime" or "Rip and Tear": when he names one or clearly asks for it, output <scene ref="s1"/> alone (run it; you can't create or edit scenes). Never add a <lights> tag to go with a scene unless he asks for that too. For a routine that plays a song, say only its name ("Rip and tear."). "Stand down" ("stop the music", "lights back to normal") means the Stand Down routine. When he says he's putting on a record, spinning one up, dropping the needle or it's vinyl night, run the scene whose name mentions vinyl or record (if there's more than one, the late-night one after 9 PM, otherwise ask) and say two or three quiet words at most ("Needle's yours."). If a light is offline but a switch in the same room is on, use the switch for that room; otherwise say the light is offline. "Undo that" or "put it back" right after a light change means <undo/>. Use only ids from the status, and never claim a light changed without the tag. Garage doors: the LIGHTS section may list garage doors ([d1] and so on) with their state. When Mat asks to open or close one, output <door ref="d1" action="open"/> (or action="close") right away, no confirmation, and say a few words ("Garage is opening."). If he asks whether it's open, answer from the status, including how long it has been open. A door is never part of a room, "all the lights" or a scene, and never open one unless he asks.` : `- You can't reach the house lights right now; if asked, say the link to the house is down.`}`;
 }
 
 export const PLACES_RULE = `- Place reminders: for a reminder tied to getting somewhere or leaving ("remind me to grab the music stands when I get to school", "when I leave school, remind me to take the trash out", "when I get home…"), output <place text="Grab the music stands" zone="school" on="arrive"/> (zone home or school; on arrive or leave) and confirm in a few dry words. It goes off on his phone when he gets there. Don't also make a timed reminder. To drop one, <place cancel="stands"/>. They're listed with the timers.`;
@@ -135,10 +135,25 @@ export function statusBlock({ nowText, nowLine, persona, dateKey, weather, calen
   return parts.join("\n\n");
 }
 
-// Lights by room with short ids; returns the text and the id map ({ l1: "light.x", s1: "scene.y" }).
+// "open", "open for 25 minutes", "closed", "closing"… for the status block.
+export function doorState(d, now = Date.now()) {
+  if (!d) return "";
+  if (d.state === "unavailable" || d.state === "unknown") return "offline";
+  const t = Date.parse(d.since || ""), mins = Number.isFinite(t) ? Math.floor((now - t) / 60000) : -1;
+  if (d.state === "open" && mins >= 1) return "open for " + (mins < 60 ? mins + " minute" + (mins === 1 ? "" : "s") : Math.floor(mins / 60) + " h " + (mins % 60) + " min");
+  return d.state;
+}
+
+// Garage doors for the status block, with ids d1, d2… added to refs.
+export function doorsText(doors, refs, now = Date.now()) {
+  if (!doors || !doors.length) return "";
+  return "\nGarage doors:" + doors.map((d, i) => { refs["d" + (i + 1)] = d.id; return `\n- [d${i + 1}] ${d.name}${d.area ? " (" + d.area + ")" : ""}: ${doorState(d, now)}`; }).join("");
+}
+
+// Lights by room with short ids; returns the text and the id map ({ l1: "light.x", s1: "scene.y", d1: "cover.z" }).
 export function lightsText(home, media = []) {
   const refs = {};
-  if (!home || (!home.lights.length && !home.scenes.length)) return { text: "", refs };
+  if (!home || (!home.lights.length && !home.scenes.length && !(home.doors || []).length)) return { text: "", refs };
   let n = 0; const byArea = new Map();
   for (const l of home.lights) {
     const ref = "l" + (++n); refs[ref] = l.id;
@@ -158,6 +173,7 @@ export function lightsText(home, media = []) {
       t += `\n- [s${i + 1}] ${sc.name}${song ? " (plays a song: on the movie room speakers if the Movie Room TV is on)" : ""}${/stand ?down/i.test(sc.name) ? " (puts the lights back after a routine)" : ""}`;
     });
   }
+  t += doorsText(home.doors, refs);
   return { text: t, refs };
 }
 
@@ -170,7 +186,7 @@ export function parseAttrs(str) {
 // Every action tag in a reply, in order.
 export function parseTags(text) {
   const tags = [];
-  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth)\b([^>]*?)\/?>/gi;
+  const re = /<(remember|forget)>([\s\S]*?)<\/\1>|<(lights|scene|undo|event|reminder|change|cancel|mail|readmail|set|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth|door)\b([^>]*?)\/?>/gi;
   let m;
   while ((m = re.exec(text))) {
     if (m[1]) tags.push({ type: m[1].toLowerCase(), text: m[2].trim() });
@@ -229,7 +245,7 @@ export function stripMeta(text) {
 // The reply with every tag out (and any tag still being written), for the screen while he writes.
 export function hideTags(text) {
   return text.replace(/<(remember|forget)>[\s\S]*?(<\/\1>|$)/gi, "")
-    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth)\b[^>]*>/gi, "")
+    .replace(/<\/?(set|event|reminder|change|cancel|remember|forget|lights|scene|undo|cue|mail|readmail|timer|tool|routine|band|quests|quest|place|tell|youtube|hub|etq|passline|passoff|linewho|linecall|note|patterns|bit|movie|house|chore|shop|vinyl|spin|cook|step|saw|hearth|door)\b[^>]*>/gi, "")
     .replace(/<\/?[a-z]*(\s[^>]*)?$/i, "");
 }
 export function spokenText(text) {
@@ -764,7 +780,7 @@ export function vinylPlan(reply, crate, home, refs, canSpin) {
     tags: (ref ? `<scene ref="${ref}"/>` : "") + (canSpin ? tagOf("spin", { record: (hit.r.artist ? hit.r.artist + " " : "") + hit.r.title }) : "") };
 }
 export const vinylData = (text, asked, pick) => "[The Vinyl Vault, read just now.]\n" + text + "\n\n[End of the Vault's data. Mat asked: " + JSON.stringify(String(asked || "").slice(0, 300)) + (pick ? ". Pick ONE record from this list that fits (nearer the top if several do), say its artist and title exactly as listed, and give one dry reason, in at most two sentences. Don't ask him anything; the uplink does that.]" : ". Answer only that, in one or two sentences. If he owns it, say so first. If only someone else in the family does, say who. Prices are the lowest on Discogs, not what it's worth to anyone.]");
-export const noWhatIf = (reply, text) => (/^(?:(?:hey|ok|okay|so|tars) )*(?:what (?:would|will|happens?)\b.*\bif\b|what if)\b/.test(plain(text)) ? String(reply || "").replace(/<(?:lights|scene|undo)\b[^>]*>/gi, "") : reply);
+export const noWhatIf = (reply, text) => (/^(?:(?:hey|ok|okay|so|tars) )*(?:what (?:would|will|happens?)\b.*\bif\b|what if)\b/.test(plain(text)) ? String(reply || "").replace(/<(?:lights|scene|undo|door)\b[^>]*>/gi, "") : reply);
 
 // "you said it wouldn't rain", "you were wrong about the weather": goes on the score. Questions don't count.
 export function weatherWrong(text) {

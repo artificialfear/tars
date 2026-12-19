@@ -52,7 +52,7 @@ import { googleSignIn } from "./lib/google.js";
 import { readCalendars, addEvent, updateEvent, deleteEvent, calendarList } from "./lib/calendar.js";
 import { encode as mpEncode, decode as mpDecode } from "./lib/msgpack.js";
 import { sendPush, b64u } from "./lib/push.js";
-import { homeReady, listHome, setLights, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
+import { homeReady, listHome, setLights, setDoor, castTarget, castSound, stopCast, checkLights, listPhones, phoneFor, tellPhone } from "./lib/home.js";
 import { ytReady, ytStats } from "./lib/youtube.js";
 import { hubReady, hubCall, hubSayLine, validHubUrl, houseReady, houseCall, houseBody, houseSay, shoppingList, houseStatus, wantsShopping } from "./lib/hub.js";
 import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "./lib/headsup.js";
@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.42.4";
+const VERSION = "2.43.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -728,6 +728,17 @@ export default {
                 if (!cast.ok) local = { url: link, name: sc ? sc.name : id, standDown: standDownId((await listHome(env)).scenes) };
               }
               return json({ ok: true, cast, local, ...(await listHome(env)) });
+            }
+            // Garage doors (2.43): { door: "cover.x", action: "open" | "close" }. The full code only:
+            // House Lights (Emily's phone, the movie room tablet) can see a door's state but not move it.
+            if (request.method === "POST" && body.door) {
+              if (lightsOnly) return json({ error: "This code only controls the lights." }, 403);
+              const d = ((await listHome(env)).doors || []).find((x) => x.id === String(body.door));
+              if (!d) return json({ error: "No such door in Home Assistant." }, 400);
+              const open = String(body.action || "") === "open";
+              await setDoor(env, d.id, open);
+              log("home", (open ? "Opened " : "Closed ") + d.name);
+              return json({ ok: true, door: { id: d.id, action: open ? "open" : "close" }, ...(await listHome(env)) });
             }
             let check;
             if (request.method === "POST") {
@@ -1937,6 +1948,13 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
           } else detail += " (no song: " + (c.reason || "the Movie Room TV is off") + ")";
         }
         act("scene", true, detail, /stand ?down/i.test(sc.name) ? { standDown: true } : null);
+      } else if (t.type === "door" && homeOn) {
+        const id = lights.refs[String(t.ref || "").toLowerCase()];
+        const d = (home.doors || []).find((x) => x.id === id);
+        if (!d) { act("door", false, "unknown door " + t.ref); extra.push("Correction: I couldn't tell which door, so nothing moved."); continue; }
+        const open = /^open/i.test(t.action || "");
+        await setDoor(env, d.id, open);
+        act("door", true, (open ? "open: " : "close: ") + d.name);
       } else if (t.type === "lights" && homeOn) {
         let ids = String(t.ref || "").split(/[\s,]+/).map((r) => lights.refs[r.toLowerCase()]).filter((x) => x && !/^(scene|script)\./.test(x));
         if (ids.length > 1) ids = ids.filter((id) => { const l = (home.lights || []).find((x) => x.id === id); return !(l && brain.isOutlet(l)); });
@@ -1969,6 +1987,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       else if (t.type === "movie") extra.push("The house didn't answer, so the lights are yours.");
       else if (["etq", "passline", "passoff", "linewho", "linecall"].includes(t.type)) extra.push(hubSayLine(t.type, { error: e.message }));
       else if (t.type === "lights" || t.type === "scene") extra.push("The house didn't answer.");
+      else if (t.type === "door") extra.push("Correction: the garage didn't answer, so the door is as it was.");
     }
   }
   if (actions.length) timing.actions = Date.now() - actionsFrom;

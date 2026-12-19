@@ -2,6 +2,23 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
+## Garage door (12/19/2026): uplink 2.43.0 · phone 2.47.0
+- Door: Genie SilentMax 1000 Revolution with the MyQ hub. Home Assistant 2026.12.2 has a built-in **Marketplace** (Settings > Marketplace;
+  HACS isn't installed and isn't needed). Installed "MyQ" v0.2.27 by bvdcode, which replaces the core myq domain. Entity
+  `cover.garage_garage_door_garage_door` (area Garage), plus `binary_sensor.garage_garage_door_door_open`. Sign-in used "Sign in with a
+  browser": Chrome now hides the com.myqops:// callback in the Console, so it was copied from DevTools Network (Keep log on, the 302's location).
+- Worker: home.js TEMPLATE returns `doors` (covers with device_class garage/gate: id, name, area, state, since=last_changed); `setDoor()`.
+  POST /home {door, action:"open"|"close"} (full code only; House Lights gets 403). /ask runs `<door ref="d1" action="open|close"/>`.
+- Brain: `doorState()` / `doorsText()` add "Garage doors: [d1] …: open for 25 minutes" to the LIGHTS section (refs d1…); prompt rule in the
+  home section; "door" added to the tag lists and noWhatIf. Phone: homeCache.doors (setHomeLights 6th arg), homeText() uses B.doorsText,
+  doorTag(); door tags are blocked while answering from email.
+- Home Assistant automations (built in chat, not in this repo): `automation.garage_open_15_minutes` (05:00–22:00, open 15 min → notify);
+  `automation.garage_night_auto_close` (22:00–05:00: open at 22:00 or open 10 min at night → "closing in 5 minutes" with Close now / Keep open,
+  then cover.close_cover; mode single); `automation.garage_notification_buttons` (CLOSE_GARAGE action → close; door closed → clear_notification
+  tag "garage"). Notifications go to notify.mobile_app_mat_s_phone and notify.mobile_app_galaxy_watch9_513r (the HA app on the Watch 9),
+  title "TARS · Garage". Not tested on a real open door yet.
+- Not done: Emily's garage opener (different brand, model unknown); her phone isn't in the HA mobile_app list.
+
 ## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/
 - What: Mat's relationship tracker (Stardew-style). Page `hearthside/index.html` + `portraits.js` (hand-built 36x40 sprites, ids mom, chris,
   jon, dustin, emily, kevin, brandon, mark, chrisw; unknown ids get a silhouette). Uses TARS's `tars.cfg` (same origin) or its own `hearth.cfg`.
@@ -270,7 +287,7 @@ the full report card on both devices. 4) Ideas not chosen yet: hot tub log, savi
 - Home Assistant can't see the receiver; if it's off, the song plays on whatever the streamer's HDMI output is feeding, or nowhere.
 
 ## Light effects (Home Assistant, 2026-12-03)
-- Home Assistant UI on Mat's Mac: http://192.168.18.3/ (homeassistant.local:8123 does not load from the Mac).
+- Home Assistant UI on Mat's Mac: http://192.168.18.36/ or http://homeassistant.local/ (port 80; .3 was a typo that cost an evening, 12/19). The VM's MAC is b6:10:6a:2d:c3:90; no IP reservation (the Nokia admin login is unknown).
 - Govee strips are `govee_light_local` (LAN, no cloud rate limit): light.h618f Movie Room Ceiling, light.h612f Godzilla, light.h619z Basement Couch Lights. Effects: none, sunset, rainbow, candlelight, romantic, movie, energetic, twinkle, breathe (+ snow_flake, dating, crossing on the ceiling).
 - script.rip_and_tear_chaos: red flicker loop on the ceiling (random rgb [255, 0–34, 0], 20–100%, every 150–500 ms) while scene.rip_and_tear_restore exists; cap 4000 steps (~20–30 min).
 - script.rip_and_tear: after the red, Godzilla effect energetic and starts the chaos script.
