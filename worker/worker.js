@@ -70,10 +70,10 @@ import { LiveVoice } from "./lib/livevoice.js";
 import { CASES, WORLD, worldLights, worldCrew, grade, cleanCase, lastExchange } from "./lib/score.js";
 import { listPlaces, addPlace, cancelPlace, firePlaces, placesText, placeMessage } from "./lib/places.js";
 import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawlBoard, crawlToken, finishCrawlQuest } from "./lib/crawl.js";
-import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
+import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.42.0";
+const VERSION = "2.42.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -553,7 +553,7 @@ export default {
             const q = body.person, p = h.people.find((x) => x.id === q.id);
             const clean = cleanSetup({ people: [{ ...(p || {}), ...q }] }).people[0];
             if (!clean) return json({ error: "A person needs a name." }, 400);
-            if (p) Object.assign(p, { name: clean.name, fade: clean.fade, rel: clean.rel, group: clean.group, aliases: clean.aliases, pid: clean.pid || p.pid });
+            if (p) Object.assign(p, { name: q.name !== undefined ? clean.name : p.name, fade: q.fade !== undefined ? clean.fade : p.fade, rel: q.rel !== undefined ? clean.rel : p.rel, group: q.group !== undefined ? clean.group : p.group, aliases: q.aliases !== undefined ? clean.aliases : p.aliases, pid: clean.pid || p.pid, birthday: q.birthday !== undefined ? clean.birthday : p.birthday || null });
             else { while (h.people.some((x) => x.id === clean.id)) clean.id += "x"; clean.seed = clean.last; h.people.push(clean); }
           } else if (body.remove) h.people = h.people.filter((x) => x.id !== String(body.remove));
           else if (body.spouse && h.spouse) {
@@ -2010,7 +2010,10 @@ async function hearthSchedule(env, tz, wall, today, minutes) {
   if (minutes >= 12 * 60 && minutes < 12 * 60 + 30 && (await env.KV.get("sent:hearth")) !== today) {
     await env.KV.put("sent:hearth", today, { expirationTtl: 3 * 86400 });
     const last = Number(await env.KV.get("hearth:nudged")) || 0;
-    const text = spouseNudge(hearthBoard(h, today), last);
+    const b = hearthBoard(h, today);
+    const soon = birthdaysSoon(b);
+    if (soon.length) await pushAll(env, { title: "Hearthside", body: birthdayLine(soon), tag: "hearth-bday", url: "./hearthside/" });
+    const text = spouseNudge(b, last);
     if (text) {
       await env.KV.put("hearth:nudged", String(Date.now()));
       await pushAll(env, { title: "Hearthside", body: text, tag: "hearth", url: "./hearthside/" });
@@ -2030,17 +2033,19 @@ async function makeBriefing(env, kind, persona) {
     listAlarms(env).catch(() => []),
     // The quest board in The Crawl (2.23), when it's connected.
     crawlReady(env).then((on) => on ? getSettings(env).then((s) => crawlBoard(env, s.crawl.uid, today)) : "").catch(() => ""),
-    kind === "evening" ? getHearth(env).catch(() => null) : null,
+    getHearth(env).catch(() => null),
   ]);
   // Hearthside (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
-  const dim = hearth ? dimmest(hearthBoard(hearth, today)) : null;
-  const hearthNote = hearth ? " End with one short question asking whether he saw or talked to anyone today (so you can log it)" + (dim ? `, and mention that it's been ${dim.days === null ? "a while" : dim.days + " days"} since he talked to ${dim.name}` : "") + ". Never mention his wife Emily, date nights or gifts." : "";
+  const dim = hearth && kind === "evening" ? dimmest(hearthBoard(hearth, today)) : null;
+  const bdays = hearth ? birthdaysSoon(hearthBoard(hearth, today), kind === "evening" ? [1] : [0, 1]) : [];
+  const bdayNote = bdays.length ? " Birthdays (say it in one short line): " + birthdayLine(bdays) : "";
+  const hearthNote = hearth && kind === "evening" ? " End with one short question asking whether he saw or talked to anyone today (so you can log it)" + (dim ? `, and mention that it's been ${dim.days === null ? "a while" : dim.days + " days"} since he talked to ${dim.name}` : "") + ". Never mention his wife Emily, date nights or gifts." : "";
   const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
     ? "Write Mat's evening wrap-up: tomorrow's first event and when he needs to be up and out, tomorrow's weather (what to wear or bring), any reminders set for tomorrow, and anything to prepare tonight."
-      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "") + hearthNote
+      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "") + hearthNote + bdayNote
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming."
       + (board ? " From his quest board: in one short sentence, what's overdue or due today (a count, and name one or two)." : "");
   const questNote = board ? " Quests: skip habits and everyday routines (brushing teeth, coffee, lunches, pushups, water); only mention real tasks. If none are overdue or due, say nothing about quests." : "";

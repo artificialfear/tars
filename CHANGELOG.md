@@ -1,5 +1,10 @@
 # Changelog
 
+## Hearthside birthdays (worker 2.42.1, 2026-12-18)
+- Each person can have a birthday (EDIT in their sheet, or an #update=[{id, birthday:"MM-DD"}] link). Cards show "birthday in N days"
+  within a month. A phone notification a week ahead, the day before and on the day (around noon). The morning briefing mentions today's
+  and tomorrow's; the evening wrap-up, tomorrow's. TARS's Hearthside list includes them ("when's Mom's birthday?").
+
 ## Hearthside (worker 2.42.0 / app 2.45.0, 2026-12-18)
 - New page, /hearthside/ (its own home-screen app): a pixel cottage with a portrait and a lantern for each of Mat's people, and five
   hearts each that drain as time passes since he last called, texted or saw them (full right after, empty at twice the person's "fade"
