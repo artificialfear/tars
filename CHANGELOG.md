@@ -1,5 +1,10 @@
 # Changelog
 
+## Tidier settings (app 2.46.0, 2026-12-18)
+- Settings are in nine groups (Connection, Voice, Listening, Briefings & alerts, Memory & lookups, Lights/screen/routines, Connected apps,
+  Credits, Testing & troubleshooting), with a "Find a setting" box and jump chips that stay at the top. Every control and id is unchanged.
+- No more light/dark toggle: always dark. Hearthside has its own row under Connected apps.
+
 ## A way in (app 2.45.1, 2026-12-18)
 - TARS's top bar has a lantern button (🏮) that opens Hearthside once it's set up; Hearthside has "◀ TARS" to go back. Both stay inside the
   installed TARS app on his phone.

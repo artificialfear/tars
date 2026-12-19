@@ -260,9 +260,18 @@ try:
         check(not bad, "Taurus / cars / Charles fixed when he's being addressed, left alone otherwise: %s" % bad)
         check(page.evaluate("WAKE_RE.test('hey charles')") and page.evaluate("WAKE_RE.test('hey taurus what time is it')"), "wake word also hears 'hey Charles' / 'hey Taurus'")
 
-        # Light theme + mobile
-        page.click("#themeBtn"); page.wait_for_timeout(200)
-        page.screenshot(path=str(SHOTS / "04-light.png"))
+        # 2.46: no theme toggle (always dark); settings are grouped, with a find box and jump chips
+        check(page.locator("#themeBtn").count() == 0 and page.evaluate("document.documentElement.dataset.theme") == "dark", "always dark, no theme toggle")
+        page.click("#settingsBtn"); page.wait_for_timeout(300)
+        check(page.locator("#settings h4.sgroup").count() == 9, "settings in nine groups")
+        page.fill("#setFind", "wake word"); page.wait_for_timeout(100)
+        check(page.locator("#cfgWake").is_visible() and not page.locator("#cfgVoiceOn").is_visible() and not page.locator("#memList").is_visible(), "find shows only the matching group")
+        page.fill("#setFind", "zzqx"); check("Nothing matches" in page.inner_text("#settings"), "find with no match says so")
+        page.fill("#setFind", ""); check(page.locator("#cfgVoiceOn").is_visible() or page.locator("#cfgVoiceOn").count() == 1, "clearing find shows everything again")
+        page.click('.chip[data-go="sg-apps"]'); page.wait_for_timeout(1200)
+        check(page.evaluate("(() => { const b = document.querySelector('#settings .dlg-body'), h = document.getElementById('sg-apps'); return h.getBoundingClientRect().top - b.getBoundingClientRect().top < 160; })()"), "a chip jumps to its group")
+        page.screenshot(path=str(SHOTS / "04-settings.png"))
+        page.click("#closeSettings"); page.wait_for_timeout(200)
         m = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         m.goto("http://localhost:8000/index.html"); m.click("#boot"); m.wait_for_timeout(400)
         m.keyboard.press("Escape"); m.wait_for_timeout(300)
