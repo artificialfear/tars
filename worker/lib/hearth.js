@@ -60,7 +60,14 @@ export function heartsFor(lastIso, fade, now = Date.now()) {
   const days = Math.max(0, (now - Date.parse(lastIso)) / DAY);
   return Math.max(0, Math.min(5, Math.ceil(5 * (1 - days / (2 * fade)))));
 }
-export const daysSince = (lastIso, now = Date.now()) => (lastIso ? Math.floor((now - Date.parse(lastIso)) / DAY) : null);
+// Days since, counted in calendar days where Mat lives (2.42.3): last night at 10pm is "yesterday" the next afternoon,
+// not "today" just because fewer than 24 hours have passed.
+const localDate = (ms, tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+export const daysSince = (lastIso, now = Date.now(), tz = "America/New_York") => {
+  if (!lastIso) return null;
+  const d = (x) => Date.parse(localDate(x, tz) + "T00:00:00Z");
+  return Math.max(0, Math.round((d(now) - d(Date.parse(lastIso))) / DAY));
+};
 
 // Days until the next MM-DD from a wall date "YYYY-MM-DD".
 export function daysUntil(md, today) {
@@ -72,14 +79,14 @@ export function daysUntil(md, today) {
 }
 
 // The board the page draws: hearts, days and overdue flags worked out here so every device agrees.
-export function board(h, today, now = Date.now()) {
+export function board(h, today, now = Date.now(), tz = "America/New_York") {
   if (!h) return { ready: false, people: [], spouse: null };
   const people = h.people.map((p) => {
-    const days = daysSince(p.last, now);
+    const days = daysSince(p.last, now, tz);
     return { ...p, hearts: heartsFor(p.last, p.fade, now), days, overdue: days === null || days > p.fade, birthdayIn: daysUntil(p.birthday, today) };
   });
   const sp = h.spouse;
-  const meter = (m) => { const days = daysSince(m.last, now); return { ...m, hearts: heartsFor(m.last, m.every, now), days, overdue: days === null || days > m.every }; };
+  const meter = (m) => { const days = daysSince(m.last, now, tz); return { ...m, hearts: heartsFor(m.last, m.every, now), days, overdue: days === null || days > m.every }; };
   const spouse = sp ? { ...sp, date: meter(sp.date), surprise: meter(sp.surprise), birthdayIn: daysUntil(sp.birthday, today), anniversaryIn: daysUntil(sp.anniversary, today) } : null;
   return { ready: true, people, spouse, log: (h.log || []).slice(-40).reverse() };
 }

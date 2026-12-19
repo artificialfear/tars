@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.42.2";
+const VERSION = "2.42.3";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -535,14 +535,14 @@ export default {
           if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
           const today = fmtWall(toWall(new Date(), tz), true);
           let h = await getHearth(env);
-          if (request.method !== "POST") return json({ ok: true, ...hearthBoard(h, today), text: url.searchParams.get("text") ? hearthText(hearthBoard(h, today), { withSpouse: url.searchParams.get("who") === "spouse" }) : undefined });
+          if (request.method !== "POST") return json({ ok: true, ...hearthBoard(h, today, Date.now(), tzOf(env)), text: url.searchParams.get("text") ? hearthText(hearthBoard(h, today, Date.now(), tzOf(env)), { withSpouse: url.searchParams.get("who") === "spouse" }) : undefined });
           if (body.setup) {
-            if (h && !body.replace) return json({ ok: true, already: true, ...hearthBoard(h, today) });
+            if (h && !body.replace) return json({ ok: true, already: true, ...hearthBoard(h, today, Date.now(), tzOf(env)) });
             h = cleanSetup(body.setup);
             for (const p of h.people) p.seed = p.last;
             if (h.spouse) { h.spouse.date.seed = h.spouse.date.last; h.spouse.surprise.seed = h.spouse.surprise.last; }
             await putHearth(env, h, kvPutRetry);
-            return json({ ok: true, ...hearthBoard(h, today) });
+            return json({ ok: true, ...hearthBoard(h, today, Date.now(), tzOf(env)) });
           }
           if (!h) return json({ error: "Ember isn't set up yet." }, 400);
           if (body.saw) { const r = await sawTag(env, body.saw, "tars"); return json({ ok: r.ok, detail: r.detail, say: r.say }); }      // the phone's <saw/> tag
@@ -562,7 +562,7 @@ export default {
             for (const k of ["birthday", "anniversary"]) if (/^\d{2}-\d{2}$/.test(String(q[k] || ""))) h.spouse[k] = q[k];
           }
           if (r.ok || r.undone) await putHearth(env, h, kvPutRetry);
-          return json({ ...r, ...hearthBoard(h, today) }, r.ok || r.skip ? 200 : 400);
+          return json({ ...r, ...hearthBoard(h, today, Date.now(), tzOf(env)) }, r.ok || r.skip ? 200 : 400);
         }
         // Tasker on Mat's phone (worker 2.42): after a call ends or a text comes in. {who: contact name, kind: call|text, secs}.
         case "/hearth/tasker": {
@@ -1669,7 +1669,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       continue;
     }
     if (t.type === "hearth") {
-      try { data = "[Ember, read just now: how long since Mat was in touch with each of his people.]\n" + hearthText(hearthBoard(await getHearth(env), today), { withSpouse: /emily|wife|spouse/i.test(String(t.who || "")) }); }
+      try { data = "[Ember, read just now: how long since Mat was in touch with each of his people.]\n" + hearthText(hearthBoard(await getHearth(env), today, Date.now(), tzOf(env)), { withSpouse: /emily|wife|spouse/i.test(String(t.who || "")) }); }
       catch (e) { data = "[Ember lookup failed: " + e.message + "]"; log("hearth", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
@@ -2010,7 +2010,7 @@ async function hearthSchedule(env, tz, wall, today, minutes) {
   if (minutes >= 12 * 60 && minutes < 12 * 60 + 30 && (await env.KV.get("sent:hearth")) !== today) {
     await env.KV.put("sent:hearth", today, { expirationTtl: 3 * 86400 });
     const last = Number(await env.KV.get("hearth:nudged")) || 0;
-    const b = hearthBoard(h, today);
+    const b = hearthBoard(h, today, Date.now(), tzOf(env));
     const soon = birthdaysSoon(b);
     if (soon.length) await pushAll(env, { title: "Ember", body: birthdayLine(soon), tag: "hearth-bday", url: "./hearthside/" });
     const text = spouseNudge(b, last);
@@ -2036,8 +2036,8 @@ async function makeBriefing(env, kind, persona) {
     getHearth(env).catch(() => null),
   ]);
   // Ember (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
-  const dim = hearth && kind === "evening" ? dimmest(hearthBoard(hearth, today)) : null;
-  const bdays = hearth ? birthdaysSoon(hearthBoard(hearth, today), kind === "evening" ? [1] : [0, 1]) : [];
+  const dim = hearth && kind === "evening" ? dimmest(hearthBoard(hearth, today, Date.now(), tzOf(env))) : null;
+  const bdays = hearth ? birthdaysSoon(hearthBoard(hearth, today, Date.now(), tzOf(env)), kind === "evening" ? [1] : [0, 1]) : [];
   const bdayNote = bdays.length ? " Birthdays (say it in one short line): " + birthdayLine(bdays) : "";
   const hearthNote = hearth && kind === "evening" ? " End with one short question asking whether he saw or talked to anyone today (so you can log it)" + (dim ? `, and mention that it's been ${dim.days === null ? "a while" : dim.days + " days"} since he talked to ${dim.name}` : "") + ". Never mention his wife Emily, date nights or gifts." : "";
   const events = briefingCalendar(cal.events || [], today);
