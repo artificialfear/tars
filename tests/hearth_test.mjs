@@ -44,6 +44,13 @@ check(!H.logContact(h, { who: "Mom", how: "call", at: new Date(now + DAY).toISOS
 const e = H.undoLast(h, "jon");
 check(e && e.id === "jon" && H.board(h, "x").people.find((p) => p.id === "jon").days === 22 || h.people.find((p) => p.id === "jon").last === null, "undo puts the last contact back");
 
+// birthdays
+const hb = H.cleanSetup({ people: [{ id: "a", name: "Ann", birthday: "12-25" }, { id: "b", name: "Bo", birthday: "12-19" }, { id: "c", name: "Cy", birthday: "13-01" }, { id: "d", name: "Di", birthday: "12-18" }] });
+const bb = H.board(hb, "2026-12-18");
+check(bb.people[0].birthdayIn === 7 && bb.people[1].birthdayIn === 1 && bb.people[2].birthday === null || bb.people[2].birthdayIn === null, "birthdays: countdowns");
+check(H.birthdayLine(H.birthdaysSoon(bb)) === "Ann's birthday is in 7 days. Bo's birthday is tomorrow. It's Di's birthday today.", "birthdays: a week, the day before, the day of");
+check(/Ann[^\n]*birthday December 25 \(in 7 days\)/.test(H.hearthText(bb)) && /Di[^\n]*\(TODAY\)/.test(H.hearthText(bb)), "birthdays: in TARS's list");
+
 // calendar
 const h2 = H.cleanSetup(SETUP);
 const ev = (title, end, more = {}) => ({ id: title, title, start: end.slice(0, 11) + "18:00", end, allDay: false, endUtc: new Date(now - 3600000).toISOString(), ...more });
@@ -91,6 +98,8 @@ q = await call("/hearth", { log: { who: "Mom", how: "call" } });
 check(q.j.ok && q.j.people.find((p) => p.id === "mom").hearts === 5 && q.j.log[0].via === "app", "log from the page");
 q = await call("/hearth", { undo: "mom" });
 check(q.j.undone && q.j.people.find((p) => p.id === "mom").days === 22, "undo from the page");
+q = await call("/hearth", { person: { id: "mom", birthday: "03-04" } });
+check(q.j.people.find((p) => p.id === "mom").birthday === "03-04" && q.j.people.find((p) => p.id === "mom").fade === 7 && q.j.people.find((p) => p.id === "mom").name === "Mom", "set a birthday without touching the rest");
 q = await call("/hearth", { person: { name: "Riley", fade: 21 } });
 check(q.j.people.some((p) => p.name === "Riley" && p.fade === 21), "add a person");
 q = await call("/hearth", { remove: q.j.people.find((p) => p.name === "Riley").id });

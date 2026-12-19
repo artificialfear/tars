@@ -35,11 +35,11 @@ function cleanPerson(p, i) {
     name, group: p.group === "family" ? "family" : "friend", rel: String(p.rel || "").slice(0, 40), fade,
     aliases: (Array.isArray(p.aliases) ? p.aliases : []).map((a) => String(a).trim().slice(0, 30)).filter(Boolean).slice(0, 6),
     last: validAt(p.last) || null, how: KINDS.includes(p.how) ? p.how : null,
-    pid: String(p.pid || "").slice(0, 24),
+    pid: String(p.pid || "").slice(0, 24), birthday: mmdd(p.birthday),
   };
 }
 const validAt = (v) => { const t = Date.parse(v || ""); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
-const mmdd = (v) => (/^\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
+const mmdd = (v) => (/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v || "")) ? String(v) : null);
 
 export function cleanSetup(body) {
   const people = (Array.isArray(body.people) ? body.people : []).map(cleanPerson).filter(Boolean).slice(0, 40);
@@ -76,7 +76,7 @@ export function board(h, today, now = Date.now()) {
   if (!h) return { ready: false, people: [], spouse: null };
   const people = h.people.map((p) => {
     const days = daysSince(p.last, now);
-    return { ...p, hearts: heartsFor(p.last, p.fade, now), days, overdue: days === null || days > p.fade };
+    return { ...p, hearts: heartsFor(p.last, p.fade, now), days, overdue: days === null || days > p.fade, birthdayIn: daysUntil(p.birthday, today) };
   });
   const sp = h.spouse;
   const meter = (m) => { const days = daysSince(m.last, now); return { ...m, hearts: heartsFor(m.last, m.every, now), days, overdue: days === null || days > m.every }; };
@@ -168,7 +168,7 @@ export function hearthText(b, { withSpouse = false } = {}) {
   if (!b || !b.ready) return "Hearthside isn't set up yet.";
   const ago = (d) => (d === null ? "no contact logged" : d === 0 ? "today" : d === 1 ? "yesterday" : d + " days ago");
   const lines = [...b.people].sort((a, c) => a.hearts - c.hearts || (c.days || 999) - (a.days || 999))
-    .map((p) => `- ${p.name}${p.rel ? " (" + p.rel + ")" : ""}: ${p.hearts}/5 hearts, last ${ago(p.days)}${p.how ? " (" + p.how + ")" : ""}${p.overdue ? ", OVERDUE (fades after " + p.fade + " days)" : ""}`);
+    .map((p) => `- ${p.name}${p.rel ? " (" + p.rel + ")" : ""}: ${p.hearts}/5 hearts, last ${ago(p.days)}${p.how ? " (" + p.how + ")" : ""}${p.overdue ? ", OVERDUE (fades after " + p.fade + " days)" : ""}${p.birthday ? ", birthday " + bdayText(p) : ""}`);
   let out = "PEOPLE (dimmest first):\n" + lines.join("\n");
   if (withSpouse && b.spouse) {
     const s = b.spouse;
@@ -176,6 +176,20 @@ export function hearthText(b, { withSpouse = false } = {}) {
       + (s.birthdayIn !== null ? `\n- Birthday in ${s.birthdayIn} days` : "") + (s.anniversaryIn !== null ? `\n- Anniversary in ${s.anniversaryIn} days` : "");
   }
   return out;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const bdayDate = (md) => (md ? MONTHS[Number(md.slice(0, 2)) - 1] + " " + Number(md.slice(3, 5)) : "");
+const bdayText = (p) => bdayDate(p.birthday) + (p.birthdayIn === 0 ? " (TODAY)" : p.birthdayIn === 1 ? " (tomorrow)" : p.birthdayIn <= 30 ? " (in " + p.birthdayIn + " days)" : "");
+
+// Birthdays coming up (not the spouse's: hers stays on her private card). Used for notifications a week ahead,
+// the day before and the day of, and by the morning briefing (today and tomorrow).
+export function birthdaysSoon(b, days = [7, 1, 0]) {
+  if (!b || !b.ready) return [];
+  return b.people.filter((p) => p.birthday && days.includes(p.birthdayIn)).map((p) => ({ id: p.id, name: p.name, in: p.birthdayIn }));
+}
+export function birthdayLine(list) {
+  return list.map((x) => x.in === 0 ? `It's ${x.name}'s birthday today.` : x.in === 1 ? `${x.name}'s birthday is tomorrow.` : `${x.name}'s birthday is in ${x.in} days.`).join(" ");
 }
 
 // The dimmest lantern for the evening wrap-up (never the spouse).

@@ -57,7 +57,8 @@
   .acts button { padding: 12px 6px; font-size: 22px; }
   .acts button.done { border-color: var(--ok); color: var(--ok); }
   .field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-  .field input, .field select { font: inherit; color: var(--ink); background: #1f1628; border: 2px solid #4b3a55; border-radius: 3px; padding: 6px 8px; }
+  .field select, .field input { min-width: 0; }
+  .field input, .field select, #eBM, #eBD { font: inherit; color: var(--ink); background: #1f1628; border: 2px solid #4b3a55; border-radius: 3px; padding: 6px 8px; }
   .msg { color: var(--dim); min-height: 22px; margin-top: 6px; }
   .msg.err { color: #ff8a7a; }
   .steps { padding-left: 22px; margin: 6px 0; }
@@ -112,6 +113,9 @@ async function api(path, body) {
 let B = null, sel = null;
 const HOW = { call: "called", text: "texted", visit: "saw them", other: "in touch", date: "date night", surprise: "surprise" };
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const bdayDate = (md) => md ? MONTHS[Number(md.slice(0, 2)) - 1] + " " + Number(md.slice(3, 5)) : "";
+const bdayBit = (p) => !p.birthday ? "" : p.birthdayIn === 0 ? '<span class="tag">🎂 birthday today!</span>' : p.birthdayIn === 1 ? '<span class="tag">🎂 birthday tomorrow</span>' : p.birthdayIn <= 30 ? `🎂 birthday in ${p.birthdayIn} days` : "";
 const agoText = (d) => d === null || d === undefined ? "nothing logged yet" : d === 0 ? "today" : d === 1 ? "yesterday" : d + " days ago";
 
 // ---------- hearts ----------
@@ -220,6 +224,7 @@ function render() {
     <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(p.pid || p.id)}"></canvas><div><div class="name">${esc(p.name)}</div><div class="rel">${esc(p.rel || (p.group === "family" ? "Family" : "Friend"))}</div></div></div>
     <div class="row">${heartRow(p.hearts)}</div>
     <div class="last">${p.how ? esc(HOW[p.how] || p.how) + " · " : ""}${agoText(p.days)}${p.overdue ? ' · <span class="tag">due</span>' : ""}</div>
+    ${bdayBit(p) ? `<div class="last">${bdayBit(p)}</div>` : ""}
   </button>`).join("");
   fillAvatars($("cards"));
   $("cards").querySelectorAll(".card").forEach((c) => (c.onclick = () => openSheet(c.dataset.id)));
@@ -241,6 +246,7 @@ function openSheet(id) {
   sheet.innerHTML = `<button class="ghost closex" data-x>✕</button>
     <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(p.pid || p.id)}"></canvas><div><div class="name">${esc(p.name)}</div><div class="rel">${esc(p.rel || (p.group === "family" ? "Family" : "Friend"))} · fades after ${p.fade} days</div><div class="row">${heartRow(p.hearts)}</div></div></div>
     <div class="last">Last: ${p.how ? esc(HOW[p.how]) + ", " : ""}${agoText(p.days)}</div>
+    ${p.birthday ? `<div class="last">🎂 ${bdayDate(p.birthday)}${p.birthdayIn === 0 ? " · today!" : p.birthdayIn === 1 ? " · tomorrow" : " · in " + p.birthdayIn + " days"}</div>` : ""}
     <div class="acts"><button data-how="call">📞 CALLED</button><button data-how="text">💬 TEXTED</button><button data-how="visit">🏡 SAW THEM</button></div>
     <div class="row"><button class="ghost" data-undo>↶ UNDO LAST</button><button class="ghost" data-edit>EDIT</button></div>
     <div class="msg" id="sMsg"></div>`;
@@ -285,13 +291,15 @@ function editSheet(p) {
     <div class="field"><label for="eName">Name (as you'd say it to TARS)</label><input id="eName" value="${esc(p.name)}" maxlength="40"></div>
     <div class="field"><label for="eRel">Who they are (optional)</label><input id="eRel" value="${esc(p.rel)}" maxlength="40" placeholder="brother, college friend…"></div>
     <div class="field"><label for="eGroup">Group</label><select id="eGroup"><option value="family"${p.group === "family" ? " selected" : ""}>Family</option><option value="friend"${p.group !== "family" ? " selected" : ""}>Friend</option></select></div>
+    <div class="field"><label>Birthday (optional)</label><div class="row" style="margin:0"><select id="eBM" aria-label="Birthday month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, "0")}"${p.birthday && p.birthday.slice(0, 2) === String(i + 1).padStart(2, "0") ? " selected" : ""}>${m}</option>`).join("")}</select><select id="eBD" aria-label="Birthday day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${String(i + 1).padStart(2, "0")}"${p.birthday && p.birthday.slice(3, 5) === String(i + 1).padStart(2, "0") ? " selected" : ""}>${i + 1}</option>`).join("")}</select></div></div>
     <div class="field"><label for="eFade">Lantern starts fading after</label><select id="eFade">${FADES.map((d) => `<option value="${d}"${d === p.fade ? " selected" : ""}>${d} days</option>`).join("")}</select></div>
     ${isNew ? '<p class="sub">New people get a silhouette until Claude draws their portrait. The phone matches calls by the first word of their contact name, or by the full name if it has two words.</p>' : ""}
     <div class="row"><button class="big" id="eSave">SAVE</button>${isNew ? "" : '<button class="ghost" id="eDel">REMOVE</button>'}</div><div class="msg" id="sMsg"></div>`;
   sheet.querySelector("[data-x]").onclick = closeSheet;
   $("eSave").onclick = async () => {
     const name = $("eName").value.trim(); if (!name) { $("sMsg").textContent = "A name, please."; return; }
-    try { B = await api("/hearth", { person: { ...(isNew ? {} : { id: p.id }), name, rel: $("eRel").value.trim(), group: $("eGroup").value, fade: Number($("eFade").value) } }); render(); closeSheet(); }
+    const bm = $("eBM").value, bd = $("eBD").value;
+    try { B = await api("/hearth", { person: { ...(isNew ? {} : { id: p.id }), name, rel: $("eRel").value.trim(), group: $("eGroup").value, fade: Number($("eFade").value), birthday: bm && bd ? bm + "-" + bd : "" } }); render(); closeSheet(); }
     catch (e) { $("sMsg").textContent = e.message; }
   };
   if (!isNew) $("eDel").onclick = async (ev) => {
@@ -331,6 +339,8 @@ async function load() {
     B = await api("/hearth");
     const seed = setupFromLink();
     if (!B.ready && seed) B = await api("/hearth", { setup: seed });
+    const upd = updateFromLink();      // #update=: changes Claude prepared, e.g. birthdays [{id, birthday}]
+    if (B.ready && upd) for (const q of upd) { if (q && q.id && B.people.some((p) => p.id === q.id)) B = await api("/hearth", { person: q }); }
     if (!B.ready) { $("main").classList.remove("hide"); $("cards").innerHTML = '<p class="sub">Hearthside isn\'t set up on the uplink yet. Open the setup link Claude gave you on this device.</p>'; return; }
     $("main").classList.remove("hide"); render();
   } catch (e) {
@@ -338,6 +348,10 @@ async function load() {
   }
 }
 // The first setup comes in the link's #part (never sent to any server, never in this repo).
+function updateFromLink() {
+  const m = location.hash.match(/update=([^&]+)/); if (!m) return null;
+  try { const s = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))); history.replaceState(null, "", location.pathname); return Array.isArray(s) ? s : null; } catch { return null; }
+}
 function setupFromLink() {
   const m = location.hash.match(/setup=([^&]+)/); if (!m) return null;
   try { const s = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))); history.replaceState(null, "", location.pathname); return s; } catch { return null; }
@@ -346,6 +360,7 @@ $("cSave").onclick = () => { const h = { worker: $("cWorker").value.trim(), code
 $("addBtn").onclick = () => editSheet(null);
 $("phoneBtn").onclick = phoneSheet;
 $("refreshBtn").onclick = load;
+window.addEventListener("hashchange", () => { if (/setup=|update=/.test(location.hash)) load(); });
 $("menuBtn").onclick = () => { const c = cfg(); $("cWorker").value = c.worker; $("cCode").value = c.code; $("connect").classList.toggle("hide"); };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && B && B.ready) api("/hearth").then((j) => { B = j; render(); }).catch(() => {}); });
 if (cfg().worker && cfg().code) load(); else { $("connect").classList.remove("hide"); }
