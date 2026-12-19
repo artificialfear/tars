@@ -2,7 +2,7 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Hearthside (12/18/2026): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/
+## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/
 - What: Mat's relationship tracker (Stardew-style). Page `hearthside/index.html` + `portraits.js` (hand-built 36x40 sprites, ids mom, chris,
   jon, dustin, emily, kevin, brandon, mark, chrisw; unknown ids get a silhouette). Uses TARS's `tars.cfg` (same origin) or its own `hearth.cfg`.
 - Data: KV "hearth" {people:[{id,name,rel,group,fade,aliases,last,how,pid,seed}], spouse:{name,pid,date:{last,every},surprise:{last,every},

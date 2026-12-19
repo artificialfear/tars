@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1b1424">
 <meta name="robots" content="noindex">
-<title>Hearthside</title>
+<title>Ember</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -72,13 +72,13 @@
 </head>
 <body>
 <header>
-  <div><h1>HEARTHSIDE</h1><div class="sub" id="sub">Your people, by the fire.</div></div>
+  <div><h1>EMBER</h1><div class="sub" id="sub">Your people, by the fire.</div></div>
   <div class="row" style="margin:0"><a href="../" id="tarsBtn" style="color:var(--ink);text-decoration:none;border:2px solid #4b3a55;border-radius:3px;padding:6px 12px">◀ TARS</a><button class="ghost" id="menuBtn" aria-label="Menu">☰</button></div>
 </header>
 
 <div id="connect" class="panel hide">
   <h2>Connect</h2>
-  <p class="sub">Hearthside uses TARS's uplink. Open TARS on this device once (it shares the settings), or enter them here.</p>
+  <p class="sub">Ember uses TARS's uplink. Open TARS on this device once (it shares the settings), or enter them here.</p>
   <div class="field"><label for="cWorker">Uplink address</label><input id="cWorker" placeholder="https://tars-uplink…workers.dev" autocomplete="off"></div>
   <div class="field"><label for="cCode">Access code</label><input id="cCode" type="password" autocomplete="off"></div>
   <button id="cSave" class="big">CONNECT</button>
@@ -327,7 +327,7 @@ function phoneSheet() {
       <li>Texts: <b>Event › Phone › Received Text</b>. Task "HS Text": the same HTTP Request with body <code class="mono">{"kind":"text","who":"%SMSRN"}</code>.</li>
     </ol>
     <p class="sub">When Tasker asks for phone, contacts or call log permission, allow it. Tasker also needs to be left out of battery saving (Settings › Apps › Tasker › Battery › Unrestricted) or it may miss calls.</p>
-    <p class="sub">Test it: call someone on the list for over a minute, then pull Hearthside down to refresh. Unknown numbers and short calls are ignored.</p>`;
+    <p class="sub">Test it: call someone on the list for over a minute, then pull Ember down to refresh. Unknown numbers and short calls are ignored.</p>`;
   sheet.querySelector("[data-x]").onclick = closeSheet;
   veil.classList.add("open");
 }
@@ -341,7 +341,7 @@ async function load() {
     if (!B.ready && seed) B = await api("/hearth", { setup: seed });
     const upd = updateFromLink();      // #update=: changes Claude prepared, e.g. birthdays [{id, birthday}]
     if (B.ready && upd) for (const q of upd) { if (q && q.id && B.people.some((p) => p.id === q.id)) B = await api("/hearth", { person: q }); }
-    if (!B.ready) { $("main").classList.remove("hide"); $("cards").innerHTML = '<p class="sub">Hearthside isn\'t set up on the uplink yet. Open the setup link Claude gave you on this device.</p>'; return; }
+    if (!B.ready) { $("main").classList.remove("hide"); $("cards").innerHTML = '<p class="sub">Ember isn\'t set up on the uplink yet. Open the setup link Claude gave you on this device.</p>'; return; }
     $("main").classList.remove("hide"); render();
   } catch (e) {
     $("connect").classList.remove("hide"); $("main").classList.add("hide"); $("cMsg").textContent = e.message; $("cMsg").classList.add("err");

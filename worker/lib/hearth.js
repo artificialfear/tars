@@ -1,9 +1,9 @@
-// Hearthside (worker 2.42): keeping up with Mat's people. Each person has a lantern and five hearts that drain
+// Ember (worker 2.42): keeping up with Mat's people. Each person has a lantern and five hearts that drain
 // as time passes since he last called, texted or saw them; Emily has her own card (date night, little surprises,
 // her birthday and their anniversary). Everything lives in KV "hearth"; names are never in this repo.
 //
 // Hearts: full right after contact, empty at twice the person's "fade" days. Overdue once the fade days pass.
-// Logged from: the Hearthside page (taps), TARS (<saw who how/>), Tasker on Mat's phone (calls and texts, POST
+// Logged from: the Ember page (taps), TARS (<saw who how/>), Tasker on Mat's phone (calls and texts, POST
 // /hearth/tasker), and his calendars (an event with someone's name in it counts once it's over).
 
 const DAY = 86400000;
@@ -101,7 +101,7 @@ export function whoIs(h, said) {
 // One contact logged. kind: call/text/visit/other, or date/surprise for the spouse. Returns {ok, who, say}.
 export function logContact(h, { who, how, at, via = "app", secs }) {
   const p = typeof who === "object" ? who : whoIs(h, who);
-  if (!p) return { ok: false, say: `${String(who || "That").slice(0, 40)} isn't on Hearthside.` };
+  if (!p) return { ok: false, say: `${String(who || "That").slice(0, 40)} isn't in Ember.` };
   const when = validAt(at) || new Date().toISOString();
   if (Date.parse(when) > Date.now() + 5 * 60000) return { ok: false, say: "That's in the future." };
   if (p.spouse || p.id === "spouse") {
@@ -163,9 +163,9 @@ export function fromCalendar(h, events, nowWall, now = Date.now()) {
   return done;
 }
 
-// For TARS: who's on Hearthside, as text. Emily's card only when he asks about her (withSpouse).
+// For TARS: who's on Ember, as text. Emily's card only when he asks about her (withSpouse).
 export function hearthText(b, { withSpouse = false } = {}) {
-  if (!b || !b.ready) return "Hearthside isn't set up yet.";
+  if (!b || !b.ready) return "Ember isn't set up yet.";
   const ago = (d) => (d === null ? "no contact logged" : d === 0 ? "today" : d === 1 ? "yesterday" : d + " days ago");
   const lines = [...b.people].sort((a, c) => a.hearts - c.hearts || (c.days || 999) - (a.days || 999))
     .map((p) => `- ${p.name}${p.rel ? " (" + p.rel + ")" : ""}: ${p.hearts}/5 hearts, last ${ago(p.days)}${p.how ? " (" + p.how + ")" : ""}${p.overdue ? ", OVERDUE (fades after " + p.fade + " days)" : ""}${p.birthday ? ", birthday " + bdayText(p) : ""}`);

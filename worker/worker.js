@@ -30,7 +30,7 @@
 //                             (nothing is carried out), /score/save keeps a run, /score/cases adds or deletes Mat's own
 //   GET  /context             timers, routines and where Mat is, as status text for the page
 //   GET  /band?topic=&block=&instrument=   Raven Band data from Mat's Google Sheets (read-only)
-//   GET/POST /hearth          Hearthside: Mat's people and their lanterns; POST /hearth/tasker  a call or text from Tasker on his phone
+//   GET/POST /hearth          Ember: Mat's people and their lanterns; POST /hearth/tasker  a call or text from Tasker on his phone
 // Scheduled (cron, every minute): timers and reminders, leave-by alerts, important email, welcome home,
 // morning briefing / evening wrap-up pushes, daily credit check.
 //
@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.42.1";
+const VERSION = "2.42.2";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -530,7 +530,7 @@ export default {
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
             phones: phones.map((p) => p.name), youtube, hub, house, vinyl, cooking: cookText(cook), hearth: !!(await getHearth(env).catch(() => null)) });
         }
-        // Hearthside (worker 2.42): Mat's people. GET = the board; POST {setup} | {log:{who,how,at}} | {undo:id|true} | {person} | {remove:id} | {spouse}.
+        // Ember (worker 2.42): Mat's people. GET = the board; POST {setup} | {log:{who,how,at}} | {undo:id|true} | {person} | {remove:id} | {spouse}.
         case "/hearth": {
           if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
           const today = fmtWall(toWall(new Date(), tz), true);
@@ -544,7 +544,7 @@ export default {
             await putHearth(env, h, kvPutRetry);
             return json({ ok: true, ...hearthBoard(h, today) });
           }
-          if (!h) return json({ error: "Hearthside isn't set up yet." }, 400);
+          if (!h) return json({ error: "Ember isn't set up yet." }, 400);
           if (body.saw) { const r = await sawTag(env, body.saw, "tars"); return json({ ok: r.ok, detail: r.detail, say: r.say }); }      // the phone's <saw/> tag
           let r = { ok: true };
           if (body.log) r = logContact(h, { ...body.log, via: "app" });
@@ -567,7 +567,7 @@ export default {
         // Tasker on Mat's phone (worker 2.42): after a call ends or a text comes in. {who: contact name, kind: call|text, secs}.
         case "/hearth/tasker": {
           const h = await getHearth(env);
-          if (!h) return json({ ok: false, say: "Hearthside isn't set up yet." });
+          if (!h) return json({ ok: false, say: "Ember isn't set up yet." });
           const kind = /^(sms|text|mms)/i.test(String(body.kind || "")) ? "text" : "call";
           // Tasker fills in variables it has; one it doesn't is sent as its own name ("%CNAME"), so those count as empty.
           const tv = (v) => { const t = String(v === undefined || v === null ? "" : v).trim(); return /^%\w+$/.test(t) || t === "?" ? "" : t; };
@@ -1669,8 +1669,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
       continue;
     }
     if (t.type === "hearth") {
-      try { data = "[Hearthside, read just now: how long since Mat was in touch with each of his people.]\n" + hearthText(hearthBoard(await getHearth(env), today), { withSpouse: /emily|wife|spouse/i.test(String(t.who || "")) }); }
-      catch (e) { data = "[Hearthside lookup failed: " + e.message + "]"; log("hearth", e.message); }
+      try { data = "[Ember, read just now: how long since Mat was in touch with each of his people.]\n" + hearthText(hearthBoard(await getHearth(env), today), { withSpouse: /emily|wife|spouse/i.test(String(t.who || "")) }); }
+      catch (e) { data = "[Ember lookup failed: " + e.message + "]"; log("hearth", e.message); }
       timing.fetch = (timing.fetch || 0) + Date.now() - d0;
       messages.push({ role: "assistant", content: reply }, { role: "user", content: data + brain.askedFor(userText) });
       looked = true;
@@ -1978,7 +1978,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   return { text: text || "Copy.", joke: /<cue\s*\/?>/i.test(reply), actions, ...(sentencer ? { tail } : {}), timing, kind };
 }
 
-// <saw who="Mom, Jon" how="call"/> from TARS (worker 2.42): logs each person; a name that isn't on Hearthside is
+// <saw who="Mom, Jon" how="call"/> from TARS (worker 2.42): logs each person; a name that isn't in Ember is
 // corrected after he speaks. Returns {ok, detail, say}.
 async function sawTag(env, t, via) {
   const h = await getHearth(env);
@@ -1991,11 +1991,11 @@ async function sawTag(env, t, via) {
     if (r.ok) done.push(r.who + (r.spouse ? " (" + r.how + ")" : "")); else if (!r.skip) missed.push(n);
   }
   if (done.length) await putHearth(env, h, kvPutRetry);
-  return { ok: done.length > 0 && !missed.length, detail: (done.join(", ") || "nobody") + (missed.length ? "; not on Hearthside: " + missed.join(", ") : ""),
-    say: missed.length ? "Correction: " + missed.join(" and ") + (missed.length > 1 ? " aren't" : " isn't") + " on Hearthside, so I didn't log " + (missed.length > 1 ? "them" : "that") + "." : "" };
+  return { ok: done.length > 0 && !missed.length, detail: (done.join(", ") || "nobody") + (missed.length ? "; not in Ember: " + missed.join(", ") : ""),
+    say: missed.length ? "Correction: " + missed.join(" and ") + (missed.length > 1 ? " aren't" : " isn't") + " in Ember, so I didn't log " + (missed.length > 1 ? "them" : "that") + "." : "" };
 }
 
-// Hearthside's schedule (worker 2.42): calendar events with someone's name count once they're over (every 30 min
+// Ember's schedule (worker 2.42): calendar events with someone's name count once they're over (every 30 min
 // and just before midnight), and a quiet notification about Emily's card at most every 3 days, around noon.
 async function hearthSchedule(env, tz, wall, today, minutes) {
   const h = await getHearth(env);
@@ -2012,11 +2012,11 @@ async function hearthSchedule(env, tz, wall, today, minutes) {
     const last = Number(await env.KV.get("hearth:nudged")) || 0;
     const b = hearthBoard(h, today);
     const soon = birthdaysSoon(b);
-    if (soon.length) await pushAll(env, { title: "Hearthside", body: birthdayLine(soon), tag: "hearth-bday", url: "./hearthside/" });
+    if (soon.length) await pushAll(env, { title: "Ember", body: birthdayLine(soon), tag: "hearth-bday", url: "./hearthside/" });
     const text = spouseNudge(b, last);
     if (text) {
       await env.KV.put("hearth:nudged", String(Date.now()));
-      await pushAll(env, { title: "Hearthside", body: text, tag: "hearth", url: "./hearthside/" });
+      await pushAll(env, { title: "Ember", body: text, tag: "hearth", url: "./hearthside/" });
     }
   }
 }
@@ -2035,7 +2035,7 @@ async function makeBriefing(env, kind, persona) {
     crawlReady(env).then((on) => on ? getSettings(env).then((s) => crawlBoard(env, s.crawl.uid, today)) : "").catch(() => ""),
     getHearth(env).catch(() => null),
   ]);
-  // Hearthside (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
+  // Ember (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
   const dim = hearth && kind === "evening" ? dimmest(hearthBoard(hearth, today)) : null;
   const bdays = hearth ? birthdaysSoon(hearthBoard(hearth, today), kind === "evening" ? [1] : [0, 1]) : [];
   const bdayNote = bdays.length ? " Birthdays (say it in one short line): " + birthdayLine(bdays) : "";

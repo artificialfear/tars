@@ -36,7 +36,7 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const target = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
-    // Hearthside's notifications open Hearthside (its own page under this scope), not TARS.
+    // Ember's notifications open Ember (its own page under this scope), not TARS.
     const own = /\/hearthside\//.test(target);
     for (const w of wins) {
       if (own ? w.url.startsWith(target) : w.url.startsWith(self.registration.scope) && !/\/hearthside\//.test(w.url)) {

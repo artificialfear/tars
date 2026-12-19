@@ -1,4 +1,4 @@
-// Hearthside pixel portraits: hand-built 36x40 sprites drawn by Claude from Mat's photos (no photos are kept here).
+// Ember (formerly Hearthside) pixel portraits: hand-built 36x40 sprites drawn by Claude from Mat's photos (no photos are kept here).
 // Each portrait is a recipe of layered shapes; an auto outline pass gives the Stardew-style dark edge.
 (function(){
 const W=36, H=40;

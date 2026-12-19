@@ -1,5 +1,9 @@
 # Changelog
 
+## Hearthside is now Ember (app 2.46.1 / worker 2.42.2, 2026-12-18)
+- Mat renamed it. Everything he sees or hears says Ember; the address stays /hearthside/ so the home-screen icon and links keep working,
+  and the code keeps its "hearth" names (KV "hearth", /hearth routes, <saw>/<hearth> tags).
+
 ## Tidier settings (app 2.46.0, 2026-12-18)
 - Settings are in nine groups (Connection, Voice, Listening, Briefings & alerts, Memory & lookups, Lights/screen/routines, Connected apps,
   Credits, Testing & troubleshooting), with a "Find a setting" box and jump chips that stay at the top. Every control and id is unchanged.
