@@ -23,7 +23,13 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- for s in states.script -%}
 {%- set sc.o = sc.o + [{"id": s.entity_id, "name": s.name, "at": (s.attributes.last_triggered.isoformat() if s.attributes.last_triggered else none)}] -%}
 {%- endfor -%}
-{{ {"lights": ns.o, "scenes": sc.o} | tojson }}`;
+{%- set dr = namespace(o=[]) -%}
+{%- for s in states.cover -%}
+{%- if s.attributes.get("device_class") in ["garage", "gate"] -%}
+{%- set dr.o = dr.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "since": s.last_changed.isoformat()}] -%}
+{%- endif -%}
+{%- endfor -%}
+{{ {"lights": ns.o, "scenes": sc.o, "doors": dr.o} | tojson }}`;
 
 export const homeReady = (env) => !!(env.HA && env.HA_TOKEN);
 
@@ -96,8 +102,17 @@ export async function listHome(env) {
       kelvin: x.state === "on" && x.cm === "color_temp" && typeof x.k === "number" ? Math.round(x.k) : null,
     }))
     .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
-  return { lights, scenes, restorePending, activeScene };
+  // Garage doors (covers with device_class garage or gate), e.g. the Genie opener through the MyQ integration.
+  const doors = (raw.doors || []).map((d) => ({ id: d.id, name: d.name, area: d.area, state: d.state, since: d.since || null }));
+  return { lights, scenes, restorePending, activeScene, doors };
 }
+
+// Open or close a garage door. Only the full access code gets here (worker.js refuses House Lights codes).
+export async function setDoor(env, id, open) {
+  if (!/^cover\.[a-z0-9_]+$/.test(String(id))) throw new Error("Bad door id.");
+  await ha(env, "/services/cover/" + (open ? "open_cover" : "close_cover"), { entity_id: id });
+}
+
 
 // Lights with no white LEDs (RGB_ONLY_LIGHTS, comma-separated, overrides the default).
 export const rgbOnlyLights = (env) => (env.RGB_ONLY_LIGHTS || "light.movie_room_lower_movie_screen_lights").split(",").map((x) => x.trim()).filter(Boolean);

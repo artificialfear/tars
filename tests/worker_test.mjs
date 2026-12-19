@@ -250,7 +250,7 @@ let haState = [
   { id: "light.old_bulb", name: "Old Bulb", area: "", state: "unavailable", bri: null, modes: ["onoff"] },
 ];
 env.HA_TOKEN = "tok";
-let streamerState = "off", streamerMedia = "";
+let streamerState = "off", streamerMedia = "", garageState = "closed";
 // Light states as Home Assistant would report them after a service call (for the read-back, worker 2.15).
 const lit = {}; const deadLights = new Set();
 const H = await import("../worker/lib/home.js"); H.checkTiming.waits = [0, 0, 0];
@@ -266,7 +266,7 @@ env.HA = { async fetch(url, opts) {
   }
   if (opts.headers.Authorization !== "Bearer tok") return new Response("401", { status: 401 });
   if (url.endsWith("/api/template") && /tars_undo/.test(opts.body)) return new Response(haCalls.some((c) => c.url.endsWith("/scene/create")) ? "True" : "False");
-  if (url.endsWith("/api/template")) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes] }));
+  if (url.endsWith("/api/template") && /states\.light/.test(opts.body)) return new Response(JSON.stringify({ lights: haState, scenes: [{ id: "scene.its_showtime", name: "It's Showtime", at: showtimeAt }, ...haExtraScenes], doors: [{ id: "cover.garage_door", name: "Garage Door", area: "Garage", state: garageState, since: new Date(Date.now() - 25 * 60000).toISOString() }] }));
   if (url.endsWith("/api/states/media_player.movie_room_tv")) return new Response(JSON.stringify({ state: streamerState, attributes: { media_content_id: streamerMedia } }));
   if (url.endsWith("/api/states/script.intermission_smooth")) return new Response(JSON.stringify({ state: "off" }));
   if (url.endsWith("/api/states/light.desk_lamp")) return new Response(JSON.stringify({ state: lit["light.desk_lamp"] || "off", attributes: { supported_features: 32, friendly_name: "Desk Lamp" } }));
@@ -395,6 +395,8 @@ L = await lc("/ping");
 check(L.status === 200 && L.j.role === "lights" && L.j.home === true && !("model" in L.j) && !("calendars" in L.j) && !("vapidPublicKey" in L.j), "lights /ping says role lights and nothing about TARS");
 L = await lc("/home"); check(L.status === 200 && L.j.lights.length > 0, "lights code lists the lights");
 L = await lc("/home", { method: "POST", body: JSON.stringify({ scene: "scene.its_showtime" }) }); check(L.status === 200, "lights code runs scenes");
+haCalls.length = 0; L = await lc("/home", { method: "POST", body: JSON.stringify({ door: "cover.garage_door", action: "open" }) });
+check(L.status === 403 && !haCalls.some((c) => c.url.includes("/services/cover/")), "lights code can't move the garage door");
 for (const [path, method] of [["/chat", "POST"], ["/tts", "POST"], ["/calendar", "GET"], ["/calendar/add", "POST"], ["/memory", "GET"], ["/usage", "GET"], ["/settings", "POST"], ["/logs", "GET"], ["/briefing", "GET"], ["/push/subscribe", "POST"], ["/media?for=script.rip_and_tear", "POST"]]) {
   L = await lc(path, { method, body: method === "POST" ? "{}" : undefined });
   check(L.status === 403 && /only controls the lights/.test(L.j.error), "lights code refused: " + method + " " + path);
@@ -402,6 +404,10 @@ for (const [path, method] of [["/chat", "POST"], ["/tts", "POST"], ["/calendar",
 L = await lc("/media", { method: "GET" }); check(L.status === 200, "lights code can fetch routine songs");
 L = await lc("/log", { method: "POST", body: JSON.stringify({ kind: "app-home", detail: "x" }) }); check(L.status === 200, "lights code can report problems");
 L = await lc("/ping", {}, "wrong-code-1"); check(L.status === 401, "wrong code still refused");
+r = await call("/home"); check(r.j.doors && r.j.doors[0].id === "cover.garage_door", "doors listed by /home");
+haCalls.length = 0; r = await call("/home", { door: "cover.garage_door", action: "close" });
+check(r.j.ok && haCalls.some((c) => c.url.endsWith("/services/cover/close_cover") && c.body.entity_id === "cover.garage_door"), "/home closes the garage door");
+r = await call("/home", { door: "cover.front_gate", action: "open" }); check(r.status === 400, "/home: unknown door refused");
 r = await call("/ping"); check(r.j.model && !r.j.role, "full code unaffected");
 env.LIGHTS_CODE = env.ACCESS_CODE; L = await lc("/ping", {}, env.ACCESS_CODE); check(L.j.model && L.j.role !== "lights", "LIGHTS_CODE equal to ACCESS_CODE never downgrades the full code");
 env.LIGHTS_CODE = "short"; L = await lc("/ping", {}, "short"); check(L.status === 401, "LIGHTS_CODE under 8 characters ignored");
@@ -445,6 +451,27 @@ env.HA_TOKEN = "tok";
   globalThis.askReplies = ['<scene ref="s1"/>Showtime.'];
   haCalls.length = 0; r = await call("/ask", { text: "showtime" });
   check(haCalls.some((c) => /\/services\/(scene|script)\/turn_on/.test(c.url)) && r.j.actions[0].ok, "ask: scene run");
+
+  // garage doors (worker 2.43): listed with d-refs, opened by tag with no confirmation, status read from the list
+  check(brain.doorState({ state: "open", since: new Date(Date.now() - 25 * 60000).toISOString() }) === "open for 25 minutes" && brain.doorState({ state: "unavailable" }) === "offline", "brain: door state words");
+  globalThis.askReplies = ['<door ref="d1" action="open"/>Garage is opening.'];
+  haCalls.length = 0; r = await call("/ask", { text: "open the garage" });
+  const doorTurn = globalThis.askSent.pop(), doorStatus = doorTurn.messages[doorTurn.messages.length - 1].content;
+  const opened = haCalls.find((c) => c.url.endsWith("/services/cover/open_cover"));
+  check(/Garage doors:\n- \[d1\] Garage Door \(Garage\): closed/.test(doorStatus), "ask: garage door in the status");
+  check(opened && opened.body.entity_id === "cover.garage_door" && r.j.text === "Garage is opening." && r.j.actions.some((a) => a.type === "door" && a.ok), "ask: door tag opened the garage");
+  check(/<door ref=/.test(doorTurn.system.map((x) => x.text).join("")), "ask: prompt explains the door tag");
+  globalThis.askReplies = ['<door ref="d9" action="open"/>Opening.'];
+  haCalls.length = 0; r = await call("/ask", { text: "open the other garage" });
+  check(!haCalls.some((c) => c.url.includes("/services/cover/")) && /couldn't tell which door/.test(r.j.text), "ask: unknown door moves nothing and says so");
+  garageState = "open";
+  globalThis.askReplies = ["Open, for 25 minutes."];
+  r = await call("/ask", { text: "is the garage open" }); const st2 = globalThis.askSent.pop();
+  check(/Garage Door \(Garage\): open for 25 minutes/.test(st2.messages[st2.messages.length - 1].content), "ask: open door says for how long");
+  garageState = "closed";
+  globalThis.askReplies = ['What if? <door ref="d1" action="open"/>'];
+  haCalls.length = 0; r = await call("/ask", { text: "what would happen if I opened the garage" });
+  check(!haCalls.some((c) => c.url.includes("/services/cover/")), "ask: a what-if never moves the door");
 
   // mail: search, then answer; actions ignored while answering from email
   gmailScope = true; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random();
