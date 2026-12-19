@@ -527,6 +527,9 @@
 .tchip button { all: unset; cursor: pointer; width: 22px; height: 22px; border-radius: 50%; text-align: center; line-height: 22px; font-size: 12px; opacity: .8; }
 .tchip button:hover, .tchip button:focus-visible { opacity: 1; outline: 1px solid currentColor; }
 @keyframes tblink { 50% { opacity: .55; } }
+  #hearthBtn { text-decoration: none; align-items: center; justify-content: center; }
+  #hearthBtn:not([hidden]) { display: inline-flex; }
+  #hearthBtn[hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -548,6 +551,7 @@
     </div>
     <div class="spacer"></div>
     <span class="pill" id="uplink">UPLINK: —</span>
+    <a class="icon-btn" id="hearthBtn" href="./hearthside/" title="Hearthside" aria-label="Open Hearthside" hidden>🏮</a>
     <button class="icon-btn" id="panelBtn" title="Light panel" aria-label="Open the light panel">💡</button>
     <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">◐</button>
     <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
@@ -767,7 +771,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.45.0";
+const VERSION = "2.45.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -1000,6 +1004,7 @@ async function pingUplink() {
     fishModel = (j.fishModel || "") + (j.voiceStyle ? "/" + j.voiceStyle : "");
     uplinkCaching = !!j.caching; store.set("uplinkCaching", uplinkCaching);
     Object.assign(feat, { role: "full", band: !!j.band, crawl: !!j.crawl, youtube: !!j.youtube, hub: !!j.hub, hearth: !!j.hearth, routines: !!j.home, timers: !!j.memory, gmail: !!j.gmail, memory: !!j.memory, push: !!j.push, live: !!j.live, logs: !!j.logs, home: !!j.home, calendars: j.calendars || [], vapidPublicKey: j.vapidPublicKey || "" });
+    $("hearthBtn").hidden = !feat.hearth;
     store.set("feat", feat); applyRole();
     return { ok: true, msg: "Connected. Model: " + j.model + ". Calendar: " + (j.calendar ? "reading" : "not linked") +
       (j.calendarWrite ? " + adding events" : ", can't add events yet") + "." };
@@ -2095,7 +2100,7 @@ async function refreshCtx() {
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
     if (j.hub !== undefined) feat.hub = !!j.hub;
-    if (j.hearth !== undefined) feat.hearth = !!j.hearth;
+    if (j.hearth !== undefined) { feat.hearth = !!j.hearth; $("hearthBtn").hidden = !feat.hearth; }
     if (feat.hub && !hubNames.length) api("/hub/roster").then((x) => x.ok ? x.json() : null).then((x) => { if (x && Array.isArray(x.names)) hubNames = x.names; }).catch(() => {});
   } catch {}
 }

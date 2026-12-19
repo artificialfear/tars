@@ -1,5 +1,9 @@
 # Changelog
 
+## A way in (app 2.45.1, 2026-12-18)
+- TARS's top bar has a lantern button (🏮) that opens Hearthside once it's set up; Hearthside has "◀ TARS" to go back. Both stay inside the
+  installed TARS app on his phone.
+
 ## Hearthside birthdays (worker 2.42.1, 2026-12-18)
 - Each person can have a birthday (EDIT in their sheet, or an #update=[{id, birthday:"MM-DD"}] link). Cards show "birthday in N days"
   within a month. A phone notification a week ahead, the day before and on the day (around noon). The morning briefing mentions today's
