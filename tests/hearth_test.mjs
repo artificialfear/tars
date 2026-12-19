@@ -122,6 +122,12 @@ q = await call("/hearth/tasker", { kind: "call", dir: "in", in: "Jon", out: "Kev
 check(!q.j.ok && q.j.skip, "Tasker: a missed call (never picked up) doesn't count");
 q = await call("/hearth/tasker", { kind: "text", who: "+1 912 555 0100" });
 check(!q.j.ok && q.j.skip, "Tasker: a bare number is ignored");
+q = await call("/hearth/tasker", { kind: "call", dir: "%HSDir", out: "Mom", start: "%HSStart", end: "5000" });
+check(q.j.ok && q.j.who === "Mom", "Tasker: an outgoing call still counts without an Offhook time");
+q = await call("/hearth/tasker", { kind: "call", dir: "in", in: "Mom", start: "%HSStart", end: "5000" });
+check(!q.j.ok && /missed/.test(q.j.say), "Tasker: an incoming call without an Offhook time says why: " + q.j.say);
+q = await call("/hearth?phone=1");
+check(q.j.phone.length >= 5 && q.j.phone[0].incoming === true && /missed/.test(q.j.phone[0].say), "the page can see what the phone sent");
 q = await call("/hearth/tasker", { who: "Mom", kind: "call", secs: "8" });
 check(!q.j.ok && q.j.skip, "Tasker: too short");
 check((await call("/hearth", null, "wrong")).status === 401, "needs the access code");

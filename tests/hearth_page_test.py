@@ -75,7 +75,7 @@ try:
         check("birthday tomorrow" in pg.locator('.card[data-id="jon"]').inner_text() and "#update" not in pg.url, "an #update= link sets a birthday")
         pg.locator('.card[data-id="jon"]').click(); pg.click("[data-edit]"); pg.select_option("#eBM", "02"); pg.select_option("#eBD", "29"); pg.click("#eSave"); pg.wait_for_timeout(300)
         pg.locator('.card[data-id="jon"]').click(); check("Feb 29" in pg.inner_text("#sheet"), "edit a birthday"); pg.click("[data-x]")
-        pg.click("#phoneBtn"); check("HS Ring" in pg.inner_text("#sheet") and "localhost:8787/hearth/tasker" in pg.inner_text("#sheet"), "Tasker steps show his uplink")
+        pg.click("#phoneBtn"); pg.wait_for_timeout(600); check("What your phone has sent" in pg.inner_text("#sheet") and "Nothing has reached Ember" in pg.inner_text("#sheet"), "phone check shows nothing sent yet"); check("HS Ring" in pg.inner_text("#sheet") and "localhost:8787/hearth/tasker" in pg.inner_text("#sheet"), "Tasker steps show his uplink")
         pg.screenshot(path=f"{SHOTS}/hearth_tasker.png")
       check(not errs, f"{name}: no page errors {errs}")
       sw = pg.evaluate("document.documentElement.scrollWidth <= innerWidth")

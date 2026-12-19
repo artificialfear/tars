@@ -1,5 +1,10 @@
 # Changelog
 
+## Ember's phone check (worker 2.42.4, 2026-12-19)
+- PHONE SETUP in Ember now lists the last few reports Tasker sent and what Ember made of them ("Logged call with Mom", "looked missed",
+  "No contact name"), or says nothing has arrived. An outgoing call with no Offhook start time now counts; an incoming one is treated
+  as missed. Optional Tasker Flash step shows Ember's answer after each call.
+
 ## Ember counts calendar days (worker 2.42.3, 2026-12-19)
 - "Days since" is now counted in calendar days in Mat's time zone. Before, it counted 24-hour blocks, so last night's movie with Chris White
   read as "today" the next afternoon. Hearts still drain by the hour.
