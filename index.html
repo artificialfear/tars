@@ -325,7 +325,7 @@
   .dlg-body { padding: 14px 16px 18px; max-height: 72vh; overflow-y: auto; }
   .field { margin-bottom: 14px; }
   .field label { display: block; font-size: 11px; letter-spacing: .14em; color: var(--muted); margin-bottom: 5px; }
-  .field input[type=text], .field input[type=password], .field input[type=url] {
+  .field input[type=text], .field input[type=password], .field input[type=url], .field input[type=email], .field input:not([type]) {
     width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
   }
   dialog .note, .field .note { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
@@ -492,6 +492,17 @@
   html.lights-only body.panel .wrap { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
   html.lights-only body.panel .home { grid-column: 1; }
   html.lights-only #settings .dlg-body > :not(.lo) { display: none; }
+  /* Settings groups (2.46): a find box and jump chips at the top, a heading per group. */
+  .setnav { position: sticky; top: -14px; z-index: 2; background: var(--panel, #0d0f12); margin: -14px -16px 6px; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); }
+  .setnav input { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .setnav .chips { display: flex; gap: 6px; overflow-x: auto; padding-top: 8px; scrollbar-width: none; }
+  .setnav .chips::-webkit-scrollbar { display: none; }
+  .setnav .chip { flex: none; font: inherit; font-size: 12px; letter-spacing: .08em; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; cursor: pointer; }
+  .setnav .chip:hover, .setnav .chip:focus-visible { border-color: var(--accent); }
+  #settings h4.sgroup { margin: 22px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; letter-spacing: .22em; color: var(--accent); scroll-margin-top: 96px; }
+  #settings h4.sgroup#sg-connect { border-top: none; margin-top: 4px; padding-top: 0; }
+  #settings .dlg-body > :is(.row, .progress, pre, ul, .note, .check) + .field { margin-top: 18px; }
+  #settings .sg-none { color: var(--dim, #8a8f98); font-size: 13px; padding: 12px 0; }
   html.lights-only .boot .big { font-size: 30px; letter-spacing: .32em; margin-left: .32em; }
   html.lights-only .brand { letter-spacing: .3em; font-size: 16px; white-space: nowrap; }
   @media (max-width: 560px) { html.lights-only .brand { letter-spacing: .18em; font-size: 13px; } }
@@ -553,7 +564,6 @@
     <span class="pill" id="uplink">UPLINK: —</span>
     <a class="icon-btn" id="hearthBtn" href="./hearthside/" title="Hearthside" aria-label="Open Hearthside" hidden>🏮</a>
     <button class="icon-btn" id="panelBtn" title="Light panel" aria-label="Open the light panel">💡</button>
-    <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme">◐</button>
     <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
   </header>
 
@@ -643,6 +653,11 @@
 <dialog id="settings">
   <div class="dlg-head"><h3 id="settingsTitle">SYSTEM SETTINGS</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
   <div class="dlg-body">
+    <div class="setnav">
+      <input type="search" id="setFind" placeholder="Find a setting…" aria-label="Find a setting" autocomplete="off" spellcheck="false">
+      <div class="chips"><button type="button" class="chip" data-go="sg-connect">Connection</button><button type="button" class="chip" data-go="sg-voice">Voice</button><button type="button" class="chip" data-go="sg-listen">Listening</button><button type="button" class="chip" data-go="sg-brief">Briefings</button><button type="button" class="chip" data-go="sg-memory">Memory</button><button type="button" class="chip" data-go="sg-lights">Lights</button><button type="button" class="chip" data-go="sg-apps">Apps</button><button type="button" class="chip" data-go="sg-credits">Credits</button><button type="button" class="chip" data-go="sg-tests">Testing</button></div>
+    </div>
+    <h4 class="sgroup" id="sg-connect">CONNECTION</h4>
     <div class="field lo">
       <label for="cfgWorker">UPLINK URL (CLOUDFLARE WORKER)</label>
       <input type="url" id="cfgWorker" placeholder="https://tars-uplink.yourname.workers.dev">
@@ -652,39 +667,20 @@
       <input type="password" id="cfgCode" placeholder="The ACCESS_CODE you set in Cloudflare">
       <div class="note">Saved only in this browser. Enter it once on each device you use.</div>
     </div>
-    <div class="field">
-      <label for="cfgVoice">FISH AUDIO VOICE ID</label>
-      <input type="text" id="cfgVoice">
-      <div class="note">The modelId from the voice's Fish Audio link. Changing it rebuilds the voice library.</div>
-    </div>
     <div class="row lo"><button class="btn primary" id="testBtn">TEST UPLINK</button><span class="progress" id="testOut"></span></div>
-    <hr>
+    <h4 class="sgroup" id="sg-voice">VOICE</h4>
     <label class="check"><input type="checkbox" id="cfgVoiceOn"> Speak replies out loud</label>
     <label class="check"><input type="checkbox" id="cfgMediaRoute"> Play his voice through the phone's media player (works with car audio and Bluetooth speakers)</label>
     <div class="row"><button class="btn" id="soundTest" type="button">TEST SOUND</button><span class="progress" id="soundOut">Plays two beeps: a plain one, then one through TARS's voice path.</span></div>
     <label class="check"><input type="checkbox" id="cfgFilter"> Robot speaker filter</label>
     <div class="dial"><label for="cfgFilterAmt">Filter amount</label><input type="range" id="cfgFilterAmt" min="0" max="100" step="5"><output id="out-filter"></output></div>
     <label class="check"><input type="checkbox" id="cfgFillers"> "Stand by" lines when a reply is slow</label>
-    <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
-    <label class="check"><input type="checkbox" id="cfgSearch"> Allow web search for news, scores, and other live info (about a penny per search)</label>
-    <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
+    <label class="check"><input type="checkbox" id="cfgLive"> Streaming voice: speak each reply as one continuous take (smoother, starts sooner; falls back to clips if it fails)</label>
     <div class="field">
-      <label>LIGHT PANEL</label>
-      <div class="note">Light controls beside TARS: a card per room with switches, sliders and colors, plus scene buttons. On a wall tablet it keeps the screen on and dims to a clock when idle. The 💡 button at the top switches it on and off.</div>
+      <label for="cfgVoice">FISH AUDIO VOICE ID</label>
+      <input type="text" id="cfgVoice">
+      <div class="note">The modelId from the voice's Fish Audio link. Changing it rebuilds the voice library.</div>
     </div>
-    <div class="row"><button class="btn primary" id="panelOpen">OPEN LIGHT PANEL</button></div>
-    <div class="field" style="margin-top:12px">
-      <label>ROUTINE SOUNDS</label>
-      <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). When the 4K Streamer in the movie room is on, it plays there, through the surround system (the receiver needs to be on); otherwise it plays on whichever device starts the routine. When it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
-      <label class="check"><input type="checkbox" id="cfgCastSongs"> Play routine songs on the movie room speakers when the 4K Streamer is on</label>
-      <div class="row lo"><span>Projector text while it plays</span><input type="text" id="cfgCastTitle" maxlength="80" placeholder="the routine's name"></div>
-      <label class="check"><input type="checkbox" id="cfgCastBlank"> No text on the projector (just the player's plain screen)</label>
-      <ul class="memlist" id="soundList"></ul>
-      <input type="file" id="soundFile" accept="audio/*" hidden>
-    </div>
-    <label class="check" style="margin-top:8px"><input type="checkbox" id="cfgPanel"> Panel mode on this device (stays on next time)</label>
-    <div class="row lo"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
-    <hr>
     <div class="field">
       <label>VOICE LIBRARY</label>
       <div class="note">Fixed lines (power-on, settings changes, fillers, errors) are generated once and stored in this browser so they play instantly.</div>
@@ -694,12 +690,12 @@
       <button class="btn" id="clearCache">CLEAR</button>
       <span class="progress" id="cacheOut"></span>
     </div>
+    <h4 class="sgroup" id="sg-listen">LISTENING</h4>
     <label class="check"><input type="checkbox" id="cfgConvo"> Conversation mode: after he answers, he listens again on his own (stay quiet, say "that's all", or tap to stop)</label>
     <label class="check"><input type="checkbox" id="cfgBarge"> Interrupt by talking (beta): start speaking while he answers and he stops and listens. Uses the mic while he talks; turn it off if he cuts himself off or the car audio acts up</label>
     <label class="check"><input type="checkbox" id="cfgWake"> Wake word: listen for "Hey TARS" while this page is open and the screen is on</label>
     <div class="progress" id="wakeStat" aria-live="polite"></div>
-    <label class="check"><input type="checkbox" id="cfgLive"> Streaming voice: speak each reply as one continuous take (smoother, starts sooner; falls back to clips if it fails)</label>
-    <hr>
+    <h4 class="sgroup" id="sg-brief">BRIEFINGS &amp; ALERTS</h4>
     <div class="field">
       <label>NOTIFICATIONS</label>
       <div class="note" id="pushNote">Briefings, timers, reminders, time-to-leave and email alerts, sent to this device (your watch shows them too).</div>
@@ -712,14 +708,65 @@
     <label class="check"><input type="checkbox" id="mailOn"> Email alerts for messages matching:</label>
     <div class="field"><input id="mailQ" placeholder="Gmail search" spellcheck="false"><div class="note">Gmail search words. Default: unread school email (sccpss.com) and shipping or delivery notices.</div></div>
     <div class="row"><button class="btn" id="briefNow">PLAY A BRIEFING NOW</button><span class="progress" id="briefOut"></span></div>
-    <hr>
+    <h4 class="sgroup" id="sg-memory">MEMORY &amp; LOOKUPS</h4>
     <div class="field">
-      <label>RESPONSE SPEED</label>
-      <div class="note">How long TARS takes to answer, timed on every turn by the phone and the watch (last 100 turns). "Typical" is the middle turn; "slow" is the slowest one in ten.</div>
+      <label>MEMORY</label>
+      <div class="note">Things TARS keeps about you, shared by all your devices. Say "remember that…" or "forget…", or remove notes here.</div>
+      <label class="check"><input type="checkbox" id="cfgAutoMem"> Let TARS save useful things he learns about you on his own (shows "Saved to memory" in the log)</label>
+      <ul class="memlist" id="memList"></ul>
     </div>
-    <div class="row"><button class="btn" id="perfShow">SHOW TIMES</button><button class="btn" id="perfClear">START OVER</button><span class="progress" id="perfOut"></span></div>
-    <pre class="logs" id="perfText" hidden></pre>
-    <hr>
+    <div class="row"><button class="btn" id="memClear">FORGET EVERYTHING</button></div>
+    <label class="check"><input type="checkbox" id="cfgSearch"> Allow web search for news, scores, and other live info (about a penny per search)</label>
+    <label class="check"><input type="checkbox" id="cfgDeviceLoc"> Use this device's location for weather (otherwise Savannah)</label>
+    <h4 class="sgroup" id="sg-lights">LIGHTS, SCREEN &amp; ROUTINES</h4>
+    <div class="field">
+      <label>LIGHT PANEL</label>
+      <div class="note">Light controls beside TARS: a card per room with switches, sliders and colors, plus scene buttons. On a wall tablet it keeps the screen on and dims to a clock when idle. The 💡 button at the top switches it on and off.</div>
+    </div>
+    <div class="row"><button class="btn primary" id="panelOpen">OPEN LIGHT PANEL</button></div>
+    <label class="check"><input type="checkbox" id="cfgPanel"> Panel mode on this device (stays on next time)</label>
+    <div class="row lo"><span>Panel room shown first</span><select id="cfgPanelRoom"></select><span>dim after</span><select id="cfgPanelDim"><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
+    <div class="field">
+      <label>ROUTINE SOUNDS</label>
+      <div class="note">A song for a routine (a script in Home Assistant, like Rip and Tear). When the 4K Streamer in the movie room is on, it plays there, through the surround system (the receiver needs to be on); otherwise it plays on whichever device starts the routine. When it ends, or you say "stand down", the lights go back. Kept privately on your uplink, up to 20 MB each.</div>
+      <label class="check"><input type="checkbox" id="cfgCastSongs"> Play routine songs on the movie room speakers when the 4K Streamer is on</label>
+      <div class="row lo"><span>Projector text while it plays</span><input type="text" id="cfgCastTitle" maxlength="80" placeholder="the routine's name"></div>
+      <label class="check"><input type="checkbox" id="cfgCastBlank"> No text on the projector (just the player's plain screen)</label>
+      <ul class="memlist" id="soundList"></ul>
+      <input type="file" id="soundFile" accept="audio/*" hidden>
+    </div>
+    <label class="check"><input type="checkbox" id="cfgBg"> Animated black hole background</label>
+    <h4 class="sgroup" id="sg-apps">CONNECTED APPS</h4>
+    <div class="field">
+      <label>HEARTHSIDE</label>
+      <div class="note">Your people and their lanterns. Also the 🏮 button at the top. Calls and texts log themselves through Tasker on your phone (steps inside Hearthside).</div>
+    </div>
+    <div class="row"><a class="btn" href="./hearthside/" style="text-decoration:none">OPEN HEARTHSIDE</a></div>
+    <div class="field">
+      <label>RAVEN BAND HUB · YOUTUBE</label>
+      <div class="note">One-time Google sign-ins with your personal Gmail. The Hub lets TARS check what needs you, mark etiquette and open or close the pass-off line; YouTube reads your channel's stats (pick the Artificial Fear channel).</div>
+    </div>
+    <div class="row"><button class="btn" id="hubConnect">CONNECT HUB</button><button class="btn" id="ytConnect">CONNECT YOUTUBE</button><span class="progress" id="connOut"></span></div>
+    <div class="field">
+      <label for="crawlEmail">THE CRAWL</label>
+      <input type="email" id="crawlEmail" placeholder="Google email you sign into The Crawl with" autocomplete="email">
+      <div class="note">Lets TARS add quests to your board ("add mow the lawn to my quests"). Needs the CRAWL_SA key on the uplink first.</div>
+    </div>
+    <div class="row"><button class="btn" id="crawlLink">LINK</button><span class="progress" id="crawlOut"></span></div>
+    <div class="field">
+      <label for="vinylCode">VINYL VAULT</label>
+      <input type="password" id="vinylCode" placeholder="Family passcode, or paste the invite link" autocomplete="off" spellcheck="false">
+      <div class="note">Only needed to log spins ("I'm playing Kind of Blue"). Looking records up works without it. It's kept on your uplink and never shown again.</div>
+    </div>
+    <div class="row"><button class="btn" id="vinylLink">SAVE</button><span class="progress" id="vinylOut" aria-live="polite"></span></div>
+    <h4 class="sgroup" id="sg-credits">CREDITS</h4>
+    <div class="field">
+      <label>CREDITS</label>
+      <div class="note" id="usageOut">Open settings with the uplink connected to see usage.</div>
+    </div>
+    <div class="row"><span>Anthropic balance $</span><input type="number" id="anBal" step="0.01" min="0" style="width:96px"><span>expires</span><input type="date" id="anExp"><button class="btn" id="anSave">SAVE</button></div>
+    <div class="note" style="margin-top:6px">Copy the balance from platform.claude.com → Billing. TARS counts down from there and warns you when it's low or about to expire.</div>
+    <h4 class="sgroup" id="sg-tests">TESTING &amp; TROUBLESHOOTING</h4>
     <div class="field">
       <label>REPORT CARD</label>
       <div class="note">Asks TARS a set of questions in a made-up world and grades what he does. Nothing real happens: no lights, calendar or messages. A full run takes a minute or two and costs a few cents with Haiku, or around a dollar with Sonnet. When an answer is wrong, say "that was wrong" (add what you meant if you like) and it's kept here for Claude to fix.</div>
@@ -728,42 +775,12 @@
     <div class="row"><button class="btn" id="scoreRun">RUN THE TEST</button><button class="btn" id="flagShow">FLAGGED ANSWERS</button><span class="progress" id="scoreOut" aria-live="polite"></span></div>
     <pre class="logs" id="scoreText" hidden></pre>
     <ul class="memlist" id="flagList"></ul>
-    <hr>
     <div class="field">
-      <label for="vinylCode">VINYL VAULT</label>
-      <input type="password" id="vinylCode" placeholder="Family passcode, or paste the invite link" autocomplete="off" spellcheck="false">
-      <div class="note">Only needed to log spins ("I'm playing Kind of Blue"). Looking records up works without it. It's kept on your uplink and never shown again.</div>
+      <label>RESPONSE SPEED</label>
+      <div class="note">How long TARS takes to answer, timed on every turn by the phone and the watch (last 100 turns). "Typical" is the middle turn; "slow" is the slowest one in ten.</div>
     </div>
-    <div class="row"><button class="btn" id="vinylLink">SAVE</button><span class="progress" id="vinylOut" aria-live="polite"></span></div>
-    <hr>
-    <div class="field">
-      <label for="crawlEmail">THE CRAWL</label>
-      <input type="email" id="crawlEmail" placeholder="Google email you sign into The Crawl with" autocomplete="email">
-      <div class="note">Lets TARS add quests to your board ("add mow the lawn to my quests"). Needs the CRAWL_SA key on the uplink first.</div>
-    </div>
-    <div class="row"><button class="btn" id="crawlLink">LINK</button><span class="progress" id="crawlOut"></span></div>
-    <hr>
-    <div class="field">
-      <label>RAVEN BAND HUB · YOUTUBE</label>
-      <div class="note">One-time Google sign-ins with your personal Gmail. The Hub lets TARS check what needs you, mark etiquette and open or close the pass-off line; YouTube reads your channel's stats (pick the Artificial Fear channel).</div>
-    </div>
-    <div class="row"><button class="btn" id="hubConnect">CONNECT HUB</button><button class="btn" id="ytConnect">CONNECT YOUTUBE</button><span class="progress" id="connOut"></span></div>
-    <hr>
-    <div class="field">
-      <label>MEMORY</label>
-      <div class="note">Things TARS keeps about you, shared by all your devices. Say "remember that…" or "forget…", or remove notes here.</div>
-      <label class="check"><input type="checkbox" id="cfgAutoMem"> Let TARS save useful things he learns about you on his own (shows "Saved to memory" in the log)</label>
-      <ul class="memlist" id="memList"></ul>
-    </div>
-    <div class="row"><button class="btn" id="memClear">FORGET EVERYTHING</button></div>
-    <hr>
-    <div class="field">
-      <label>CREDITS</label>
-      <div class="note" id="usageOut">Open settings with the uplink connected to see usage.</div>
-    </div>
-    <div class="row"><span>Anthropic balance $</span><input type="number" id="anBal" step="0.01" min="0" style="width:96px"><span>expires</span><input type="date" id="anExp"><button class="btn" id="anSave">SAVE</button></div>
-    <div class="note" style="margin-top:6px">Copy the balance from platform.claude.com → Billing. TARS counts down from there and warns you when it's low or about to expire.</div>
-    <hr>
+    <div class="row"><button class="btn" id="perfShow">SHOW TIMES</button><button class="btn" id="perfClear">START OVER</button><span class="progress" id="perfOut"></span></div>
+    <pre class="logs" id="perfText" hidden></pre>
     <div class="row"><button class="btn" id="logsBtn">SHOW PROBLEM LOG</button><span class="progress">v<span id="ver2"></span></span></div>
     <pre class="logs" id="logsOut" hidden></pre>
   </div>
@@ -771,7 +788,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.45.1";
+const VERSION = "2.46.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -805,8 +822,7 @@ $("ver").textContent = "v" + VERSION; $("ver2").textContent = VERSION;
 
 /* ---------------- theme ---------------- */
 function applyTheme(t) { document.documentElement.dataset.theme = t; store.set("theme", t); if (window.tarsSpace) window.tarsSpace.update(); }
-applyTheme(store.get("theme", "dark"));
-$("themeBtn").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+applyTheme("dark");      // 2.46: always dark (Mat never used the light theme; the toggle is gone)
 
 /* ---------------- animated black hole background ---------------- */
 const space = (() => {
@@ -3172,6 +3188,34 @@ function saveCfg() {
   if (panelWas !== cfg.panel) panel.apply(); else panel.render();
 }
 $("settingsBtn").onclick = openSettings;
+// Settings groups (2.46): chips jump to a group; the find box shows only the groups that mention what he typed.
+(() => {
+  const body = document.querySelector("#settings .dlg-body");
+  const groups = () => {
+    const out = []; let cur = null;
+    for (const el of body.children) {
+      if (el.classList.contains("setnav") || el.classList.contains("sg-none")) continue;
+      if (el.matches("h4.sgroup")) { cur = { head: el, items: [] }; out.push(cur); } else if (cur) cur.items.push(el);
+    }
+    return out;
+  };
+  document.querySelectorAll("#settings .chip").forEach((c) => (c.onclick = () => { $("setFind").value = ""; filter(""); const h = document.getElementById(c.dataset.go); if (h) body.scrollTo({ top: h.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - body.querySelector(".setnav").offsetHeight + 6, behavior: "smooth" }); }));
+  let none = null;
+  function filter(q) {
+    q = q.trim().toLowerCase();
+    let shown = 0;
+    for (const g of groups()) {
+      const hit = !q || (g.head.textContent + " " + g.items.map((e) => e.textContent + " " + [...e.querySelectorAll("input,select")].map((i) => i.placeholder || "").join(" ")).join(" ")).toLowerCase().includes(q);
+      for (const el of [g.head, ...g.items]) el.style.display = hit ? "" : "none";
+      if (hit) shown++;
+    }
+    if (!none) { none = document.createElement("div"); none.className = "sg-none"; body.appendChild(none); }
+    none.textContent = shown ? "" : "Nothing matches \u201c" + q + "\u201d.";
+    none.style.display = shown ? "none" : "";
+  }
+  $("setFind").addEventListener("input", (e) => filter(e.target.value));
+  $("settings").addEventListener("close", () => { if ($("setFind").value) { $("setFind").value = ""; filter(""); } });
+})();
 $("closeSettings").onclick = () => $("settings").close();
 $("settings").addEventListener("close", async () => {
   saveCfg();
