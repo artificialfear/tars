@@ -33,6 +33,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Watch build 53 (12/20): Mat's first close from the tile never reached HA (logbook showed one close_cover, which worked), so: the whole
   tile now opens GarageActivity (no dead zone around the button), a tick when the hold starts, "Hold until the ring fills" on an early
   let-go, and failed or unfinished moves go to the problem log via prefs.addMiss ("garage close: …").
+- Watch build 54 (12/20): the Garage tile shows how long the door has been open or closed ("for 2 h 5 min", "since 11:25 AM"). It's a
+  tile timeline (one entry a minute for an hour, then every 5 min out to 6 h), so the minutes move with no network; the 5-minute
+  freshness still re-reads HA. Door.label()/forText()/sinceText() in Uplink.kt; GarageActivity shows "CLOSED · 2 H 5 MIN".
 - Not done: Emily's garage opener (different brand, model unknown); her phone isn't in the HA mobile_app list.
 
 ## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/

@@ -61,7 +61,45 @@ class GarageTileService : TileService() {
             .setPackageName(packageName).setClassName(GarageActivity::class.java.name).build())
         .build()
 
+    /**
+     * Build 54: the tile shows how long the door has been open or closed. Tiles don't redraw by themselves, so it
+     * carries a timeline: one layout per minute for the next hour, then every five minutes out to six hours, each
+     * with its own "for … min" line. Wear OS swaps them on time with no network.
+     */
     private fun tile(ready: Boolean, d: Door?, k: Float): TileBuilders.Tile {
+        val timeline = TimelineBuilders.Timeline.Builder()
+        val now = System.currentTimeMillis()
+        val start = now - now % 60_000
+        if (!ready || d == null || d.offline || d.moving || d.sinceMs() == null) {
+            timeline.addTimelineEntry(entry(layout(ready, d, k, now), null, null))
+        } else {
+            val marks = (0..60).map { start + it * 60_000L } + (1..60).map { start + 3_600_000L + it * 300_000L }
+            marks.forEachIndexed { i, t ->
+                val end = if (i + 1 < marks.size) marks[i + 1] else null
+                timeline.addTimelineEntry(entry(layout(ready, d, k, maxOf(t, now)), if (i == 0) null else t, end))
+            }
+        }
+        return TileBuilders.Tile.Builder()
+            .setResourcesVersion("1")
+            // A moving door is looked at again soon; a still one every five minutes (Wear OS decides in the end).
+            .setFreshnessIntervalMillis(if (d?.moving == true) 15_000L else 5 * 60_000L)
+            .setTileTimeline(timeline.build())
+            .build()
+    }
+
+    private fun entry(root: LayoutElementBuilders.LayoutElement, from: Long?, to: Long?): TimelineBuilders.TimelineEntry {
+        val b = TimelineBuilders.TimelineEntry.Builder()
+            .setLayout(LayoutElementBuilders.Layout.Builder().setRoot(root).build())
+        if (from != null || to != null) {
+            val v = TimelineBuilders.TimeInterval.Builder()
+            if (from != null) v.setStartMillis(from)
+            if (to != null) v.setEndMillis(to)
+            b.setValidity(v.build())
+        }
+        return b.build()
+    }
+
+    private fun layout(ready: Boolean, d: Door?, k: Float, now: Long): LayoutElementBuilders.LayoutElement {
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
         col.addContent(text("GARAGE", 11f * k, 0xFF878787.toInt(), bold = true))
@@ -71,10 +109,16 @@ class GarageTileService : TileService() {
             d == null -> col.addContent(text("No garage door found", 12f * k, 0xFFEFEFEF.toInt()))
             else -> {
                 val open = d.isOpen
-                val word = d.word()
+                val word = d.label()
                 col.addContent(text(word, (if (word.length > 8) 16f else 22f) * k,
                     if (d.offline) 0xFF878787.toInt() else if (open) 0xFFFF6B5E.toInt() else 0xFFEFEFEF.toInt(), bold = true))
-                col.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(12f * k)).build())
+                // How long it has been like this, and since when (build 54).
+                val howLong = if (d.offline || d.moving) "" else d.forText(now)
+                if (howLong.isNotEmpty()) {
+                    col.addContent(text(howLong, 13f * k, if (open) 0xFFFF6B5E.toInt() else 0xFFC4C4C4.toInt()))
+                    col.addContent(text(d.sinceText(now), 10f * k, 0xFF878787.toInt()))
+                }
+                col.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(10f * k)).build())
                 // The button: opens GarageActivity, where the hold happens.
                 val btn = LayoutElementBuilders.Box.Builder()
                     .setWidth(dp(128f * k)).setHeight(dp(48f * k))
@@ -95,16 +139,11 @@ class GarageTileService : TileService() {
         }
         val root = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
             .setModifiers(ModifiersBuilders.Modifiers.Builder()
-                // Build 46: the whole tile opens the garage screen, so a tap just beside the button still counts.
+                // Build 53: the whole tile opens the garage screen, so a tap just beside the button still counts.
                 .setClickable(ModifiersBuilders.Clickable.Builder().setId("garage_all").setOnClick(openGarage()).build())
                 .build())
             .addContent(col.build()).build()
-        return TileBuilders.Tile.Builder()
-            .setResourcesVersion("1")
-            // A moving door is looked at again soon; a still one every five minutes (Wear OS decides in the end).
-            .setFreshnessIntervalMillis(if (d?.moving == true) 15_000L else 5 * 60_000L)
-            .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(root))
-            .build()
+        return root
     }
 
     companion object {

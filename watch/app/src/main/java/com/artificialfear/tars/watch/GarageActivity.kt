@@ -80,7 +80,9 @@ class GarageActivity : ComponentActivity() {
     private fun show(d: Door?) {
         door = d
         if (d == null) { status.text = "No garage door found"; hold.isEnabled = false; hold.label = ""; hold.invalidate(); return }
-        status.text = d.word()
+        // "CLOSED · 2 H 5 MIN" / "OPEN · 12 MIN" (build 54: closed shows its time too).
+        status.text = if (d.offline || d.moving) d.label()
+            else listOf(d.label(), d.forText().removePrefix("for ").uppercase()).filter { it.isNotEmpty() }.joinToString(" · ")
         status.setTextColor(if (d.isOpen) 0xFFFF6B5E.toInt() else 0xFFEFEFEF.toInt())
         hold.isEnabled = !d.offline && !d.moving
         hold.label = when { d.offline -> "OFFLINE"; d.moving -> "WAIT"; d.isOpen -> "HOLD TO\nCLOSE"; else -> "HOLD TO\nOPEN" }

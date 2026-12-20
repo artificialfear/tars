@@ -495,6 +495,34 @@ data class Door(val id: String, val name: String, val state: String, val since: 
         return state.uppercase()
     }
 
+    /** When the door last changed (open → closed or back), or null. */
+    fun sinceMs(): Long? = runCatching { java.time.OffsetDateTime.parse(since).toInstant().toEpochMilli() }.getOrNull()
+
+    /** "OPEN", "CLOSED", "OPENING", "OFFLINE": the state alone, without the time. */
+    fun label(): String = if (offline) "OFFLINE" else state.uppercase()
+
+    /** "for 2 h 5 min", "for 12 min", "just now" (build 54: the tile shows this for open and closed). */
+    fun forText(now: Long = System.currentTimeMillis()): String {
+        val t = sinceMs() ?: return ""
+        val m = ((now - t) / 60_000).toInt()
+        return when {
+            m < 1 -> "just now"
+            m < 60 -> "for $m min"
+            m < 48 * 60 -> "for ${m / 60} h" + if (m % 60 > 0) " ${m % 60} min" else ""
+            else -> "for ${m / 1440} days"
+        }
+    }
+
+    /** "since 11:25 AM", or "since Dec 18" when it was before today. */
+    fun sinceText(now: Long = System.currentTimeMillis()): String {
+        val t = sinceMs() ?: return ""
+        val z = java.time.ZoneId.systemDefault()
+        val at = java.time.Instant.ofEpochMilli(t).atZone(z)
+        val today = java.time.Instant.ofEpochMilli(now).atZone(z).toLocalDate()
+        val f = if (at.toLocalDate() == today) "h:mm a" else "MMM d"
+        return "since " + at.format(java.time.format.DateTimeFormatter.ofPattern(f, java.util.Locale.US))
+    }
+
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("state", state).put("since", since)
 
     companion object {
