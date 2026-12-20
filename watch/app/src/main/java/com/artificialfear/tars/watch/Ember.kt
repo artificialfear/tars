@@ -17,6 +17,8 @@ import java.net.URL
 data class EmberPerson(
     val id: String, val name: String, val pid: String, val rel: String,
     val hearts: Int, val days: Int?, val overdue: Boolean, val how: String, val birthdayIn: Int?,
+    /** Saved in Ember on the phone (build 51): CALL / TEXT on the watch. Blank when none. */
+    val phone: String = "",
 ) {
     /** "today", "yesterday", "5 days ago", or "nothing logged yet". */
     fun ago(): String = agoText(days)
@@ -27,6 +29,7 @@ data class EmberPerson(
             rel = o.optString("rel"), hearts = o.optInt("hearts", 0),
             days = if (o.isNull("days")) null else o.optInt("days"), overdue = o.optBoolean("overdue"),
             how = o.optString("how"), birthdayIn = if (o.isNull("birthdayIn") || !o.has("birthdayIn")) null else o.optInt("birthdayIn"),
+            phone = if (o.isNull("phone")) "" else o.optString("phone"),
         )
     }
 }

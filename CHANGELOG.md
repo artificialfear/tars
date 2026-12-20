@@ -1,5 +1,9 @@
 # Changelog
 
+## Call or text from the watch (watch build 51+, 2026-12-19)
+- On the watch's Ember screen, tapping someone with a saved number shows CALL and TEXT (the watch's dialer and messages, via
+  ACTION_DIAL / ACTION_SENDTO; no new permissions) above CALLED / TEXTED / SAW.
+
 ## Call or text from Ember (worker 2.44.1, 2026-12-19)
 - A person's card can hold their phone number (EDIT, or "+ ADD …'S NUMBER"; on Android Chrome, FROM CONTACTS picks one contact).
   Their sheet then shows CALL and TEXT (tel:/sms: links) above the log buttons. A call over a minute logs itself through Tasker; after a
