@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Ember on the wrist (build 46): Emily's card first (date night, little surprise), then everyone, dimmest first,
+ * Ember on the wrist (build 53): Emily's card first (date night, little surprise), then everyone, dimmest first,
  * each with a portrait, hearts and when he was last in touch. Tap someone for CALLED / TEXTED / SAW (Emily: DATE /
  * SURPRISE); the lantern refills on the uplink and the tile is redrawn. The crown scrolls.
  */

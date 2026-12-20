@@ -13,7 +13,7 @@
 - Every heart showed full on the watch: the "♥" character is drawn as a red emoji there, ignoring its color. Hearts are now pixel images
   (ember_heart_on/off.png) on the tile and the Ember screen.
 
-## Ember on the watch (watch build 46, 2026-12-19)
+## Ember on the watch (watch build 53, 2026-12-19)
 - New Ember tile: the three dimmest lanterns (pixel portrait in a gold frame, dim when overdue; name; hearts) and how many are burning low.
   Emily is never on the tile (Mat's choice). Tapping opens the new Ember screen: Emily's card (date night, surprise, birthday/anniversary
   when close), then everyone dimmest first; tap someone for CALLED / TEXTED / SAW (Emily: DATE / SURPRISE). The crown scrolls.

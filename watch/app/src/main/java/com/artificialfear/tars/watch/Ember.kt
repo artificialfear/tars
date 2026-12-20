@@ -10,7 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Ember on the watch (build 46): Mat's people and their lanterns, from the uplink's /hearth (the phone's Ember page,
+ * Ember on the watch (build 53): Mat's people and their lanterns, from the uplink's /hearth (the phone's Ember page,
  * formerly Hearthside). The tile shows the three dimmest; EmberActivity shows everyone and logs a call, text or visit.
  * Emily's card is only in the activity (Mat: not on the tile, where anyone glancing at his wrist could see it).
  */
