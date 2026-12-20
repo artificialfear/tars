@@ -100,6 +100,13 @@ class Prefs(context: Context) {
     var scenesAt: Long
         get() = p.getLong("scenesAt", 0)
         set(v) = p.edit().putLong("scenesAt", v).apply()
+    /** Garage doors (build 46), cached for the Garage tile: JSON [{id, name, state, since}]. */
+    var doorsJson: String
+        get() = p.getString("doors", "[]") ?: "[]"
+        set(v) = p.edit().putString("doors", v).apply()
+    var doorsAt: Long
+        get() = p.getLong("doorsAt", 0)
+        set(v) = p.edit().putLong("doorsAt", v).apply()
     /** The next couple of days' calendar events for the TARS tile, as JSON [{title, start, allDay}], and when fetched. */
     var eventsJson: String
         get() = p.getString("events", "") ?: ""
@@ -351,6 +358,26 @@ class Uplink(private val prefs: Prefs) {
         } finally { c.disconnect() }
     }
 
+    /** Garage doors from Home Assistant (build 46): the uplink's GET /home `doors`. */
+    fun doors(): List<Door> {
+        val c = URL(prefs.uplink + "/home").openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000; c.readTimeout = 12_000
+        c.setRequestProperty("X-Access-Code", prefs.code)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            return Door.list(JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("doors"))
+        } finally { c.disconnect() }
+    }
+
+    /** Opens or closes a garage door; returns the doors as Home Assistant reports them just after. */
+    fun moveDoor(id: String, open: Boolean): List<Door> {
+        val c = post("/home", JSONObject().put("door", id).put("action", if (open) "open" else "close"), 20_000)
+        try {
+            if (c.responseCode != 200) throw errorOf(c)
+            return Door.list(JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("doors"))
+        } finally { c.disconnect() }
+    }
+
     /** Today's and tomorrow's calendar events (for the tile): JSON [{title, start "YYYY-MM-DDTHH:MM", allDay}]. */
     fun events(): JSONArray {
         val c = URL(prefs.uplink + "/calendar?days=2").openConnection() as HttpURLConnection
@@ -444,5 +471,42 @@ class Uplink(private val prefs: Prefs) {
             if (j.optString("role") == "lights") throw UplinkError("That's the House Lights code; use the full TARS code")
             return j.optString("version")
         } finally { c.disconnect() }
+    }
+}
+
+
+/** A garage door as the uplink reports it (build 46). state: open, closed, opening, closing, unavailable. */
+data class Door(val id: String, val name: String, val state: String, val since: String) {
+    val isOpen get() = state == "open" || state == "opening"
+    val offline get() = state.isBlank() || state == "unavailable" || state == "unknown"
+    val moving get() = state == "opening" || state == "closing"
+
+    /** "CLOSED", "OPEN · 12 MIN", "OPENING", "OFFLINE". */
+    fun word(now: Long = System.currentTimeMillis()): String {
+        if (offline) return "OFFLINE"
+        if (state == "open") {
+            val t = runCatching { java.time.OffsetDateTime.parse(since).toInstant().toEpochMilli() }.getOrNull()
+            if (t != null) {
+                val m = ((now - t) / 60_000).toInt()
+                if (m >= 1) return "OPEN · " + if (m < 60) "$m MIN" else "${m / 60} H ${m % 60} MIN"
+            }
+            return "OPEN"
+        }
+        return state.uppercase()
+    }
+
+    fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("state", state).put("since", since)
+
+    companion object {
+        fun list(a: JSONArray?): List<Door> {
+            if (a == null) return emptyList()
+            return (0 until a.length()).map { a.getJSONObject(it) }
+                .map { Door(it.optString("id"), it.optString("name"), it.optString("state"), it.optString("since")) }
+        }
+        fun saved(prefs: Prefs): List<Door> = runCatching { list(JSONArray(prefs.doorsJson)) }.getOrDefault(emptyList())
+        fun save(prefs: Prefs, doors: List<Door>) {
+            val a = JSONArray(); doors.forEach { a.put(it.json()) }
+            prefs.doorsJson = a.toString(); prefs.doorsAt = System.currentTimeMillis()
+        }
     }
 }

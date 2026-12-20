@@ -5,4 +5,6 @@
     <string name="tile_description">One tap to talk to TARS</string>
     <string name="scenes_tile_name">TARS Scenes</string>
     <string name="scenes_tile_description">Eight scenes one tap away, and the rest under MORE</string>
+    <string name="garage_tile_name">TARS Garage</string>
+    <string name="garage_tile_description">Garage door state, and hold to open or close</string>
 </resources>

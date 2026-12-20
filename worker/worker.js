@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.43.0";
+const VERSION = "2.44.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -729,15 +729,14 @@ export default {
               }
               return json({ ok: true, cast, local, ...(await listHome(env)) });
             }
-            // Garage doors (2.43): { door: "cover.x", action: "open" | "close" }. The full code only:
-            // House Lights (Emily's phone, the movie room tablet) can see a door's state but not move it.
+            // Garage doors (2.43): { door: "cover.x", action: "open" | "close" }. Since 2.44 House Lights codes
+            // (Emily's phone, the movie room tablet) may move it too (Mat's choice); the panel button is hold-to-act.
             if (request.method === "POST" && body.door) {
-              if (lightsOnly) return json({ error: "This code only controls the lights." }, 403);
               const d = ((await listHome(env)).doors || []).find((x) => x.id === String(body.door));
               if (!d) return json({ error: "No such door in Home Assistant." }, 400);
               const open = String(body.action || "") === "open";
               await setDoor(env, d.id, open);
-              log("home", (open ? "Opened " : "Closed ") + d.name);
+              log("home", (open ? "Opened " : "Closed ") + d.name + (lightsOnly ? " (House Lights)" : ""));
               return json({ ok: true, door: { id: d.id, action: open ? "open" : "close" }, ...(await listHome(env)) });
             }
             let check;

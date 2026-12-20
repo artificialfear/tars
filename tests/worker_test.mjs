@@ -396,7 +396,7 @@ check(L.status === 200 && L.j.role === "lights" && L.j.home === true && !("model
 L = await lc("/home"); check(L.status === 200 && L.j.lights.length > 0, "lights code lists the lights");
 L = await lc("/home", { method: "POST", body: JSON.stringify({ scene: "scene.its_showtime" }) }); check(L.status === 200, "lights code runs scenes");
 haCalls.length = 0; L = await lc("/home", { method: "POST", body: JSON.stringify({ door: "cover.garage_door", action: "open" }) });
-check(L.status === 403 && !haCalls.some((c) => c.url.includes("/services/cover/")), "lights code can't move the garage door");
+check(L.status === 200 && haCalls.some((c) => c.url.endsWith("/services/cover/open_cover")), "lights code can open the garage door (2.44)");
 for (const [path, method] of [["/chat", "POST"], ["/tts", "POST"], ["/calendar", "GET"], ["/calendar/add", "POST"], ["/memory", "GET"], ["/usage", "GET"], ["/settings", "POST"], ["/logs", "GET"], ["/briefing", "GET"], ["/push/subscribe", "POST"], ["/media?for=script.rip_and_tear", "POST"]]) {
   L = await lc(path, { method, body: method === "POST" ? "{}" : undefined });
   check(L.status === 403 && /only controls the lights/.test(L.j.error), "lights code refused: " + method + " " + path);

@@ -2,7 +2,7 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
-## Garage door (12/19/2026): uplink 2.43.0 · phone 2.47.0
+## Garage door (12/19/2026): uplink 2.44.0 · phone 2.48.0 · watch build 46
 - Door: Genie SilentMax 1000 Revolution with the MyQ hub. Home Assistant 2026.12.2 has a built-in **Marketplace** (Settings > Marketplace;
   HACS isn't installed and isn't needed). Installed "MyQ" v0.2.27 by bvdcode, which replaces the core myq domain. Entity
   `cover.garage_garage_door_garage_door` (area Garage), plus `binary_sensor.garage_garage_door_door_open`. Sign-in used "Sign in with a
@@ -17,6 +17,11 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
   then cover.close_cover; mode single); `automation.garage_notification_buttons` (CLOSE_GARAGE action → close; door closed → clear_notification
   tag "garage"). Notifications go to notify.mobile_app_mat_s_phone and notify.mobile_app_galaxy_watch9_513r (the HA app on the Watch 9),
   title "TARS · Garage". Not tested on a real open door yet.
+- 2.48 / 2.44 / watch build 46: House Lights codes may now move the door (Mat's choice; the worker no longer 403s). Panel: panel.doorCard()
+  (hold 1 s, fill runs across; render() skips while panel.holding), panel.moveDoor() (doorMoving shows OPENING… up to 45 s, refreshes at
+  4/12/25/40 s), Garage card before Outlets. Watch: GarageTileService (fetch /home doors when older than 20 s, cache Prefs.doorsJson;
+  tapping the tile background reloads) → GarageActivity + HoldButton (1 s ring; polls /home every 3 s up to ~40 s for the end state).
+  Tiles can't take long-presses, hence the tile → activity step.
 - Not done: Emily's garage opener (different brand, model unknown); her phone isn't in the HA mobile_app list.
 
 ## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/
