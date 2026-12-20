@@ -18,7 +18,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Executors
 
 /**
- * Ember tile (build 46): the three dimmest lanterns (portrait, name, hearts). Emily's card is never on the tile.
+ * Ember tile (build 53): the three dimmest lanterns (portrait, name, hearts). Emily's card is never on the tile.
  * Tapping anywhere opens EmberActivity, where everyone is listed and a call, text or visit can be logged.
  */
 class EmberTileService : TileService() {

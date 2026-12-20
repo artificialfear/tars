@@ -132,7 +132,7 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
-        <!-- Ember tile (build 46): the three dimmest lanterns; tapping opens EmberActivity (everyone, log a call/text/visit) -->
+        <!-- Ember tile (build 53): the three dimmest lanterns; tapping opens EmberActivity (everyone, log a call/text/visit) -->
         <service
             android:name=".EmberTileService"
             android:exported="true"
