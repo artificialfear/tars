@@ -65,6 +65,7 @@
   .steps li { margin: 6px 0; }
   code, .mono { background: #1f1628; border: 1px solid #4b3a55; padding: 0 4px; border-radius: 2px; word-break: break-all; }
   .closex { float: right; }
+  .reach { margin-top: 12px; } .reach .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; color: var(--ink); background: var(--card2); border: 2px solid var(--gold); border-radius: 3px; padding: 12px 6px; font-size: 22px; color: var(--gold); }
   .hide { display: none !important; }
   @media (max-width: 560px) { body { font-size: 19px; } h1 { font-size: 28px; } .grid { grid-template-columns: 1fr 1fr; } .card { padding: 8px; } .ava { width: 42px; height: 47px; } .name { font-size: 20px; } .hearts svg { width: 16px; height: 14px; } .card.spouse .label { min-width: 110px; } }
   @media (max-width: 380px) { .grid { grid-template-columns: 1fr; } }
@@ -247,11 +248,15 @@ function openSheet(id) {
     <div class="who"><canvas class="ava" width="36" height="40" data-pid="${esc(p.pid || p.id)}"></canvas><div><div class="name">${esc(p.name)}</div><div class="rel">${esc(p.rel || (p.group === "family" ? "Family" : "Friend"))} · fades after ${p.fade} days</div><div class="row">${heartRow(p.hearts)}</div></div></div>
     <div class="last">Last: ${p.how ? esc(HOW[p.how]) + ", " : ""}${agoText(p.days)}</div>
     ${p.birthday ? `<div class="last">🎂 ${bdayDate(p.birthday)}${p.birthdayIn === 0 ? " · today!" : p.birthdayIn === 1 ? " · tomorrow" : " · in " + p.birthdayIn + " days"}</div>` : ""}
+    ${p.phone ? `<div class="acts two reach"><a class="btn" href="tel:${esc(p.phone)}">📞 CALL</a><a class="btn" href="sms:${esc(p.phone)}">💬 TEXT</a></div>
+    <p class="sub" style="margin:2px 0 0">A call over a minute logs itself. After a text, tap TEXTED.</p>` : `<p class="sub"><button class="ghost" data-addphone>+ ADD ${esc(p.name.split(" ")[0].toUpperCase())}'S NUMBER</button> to call or text from here.</p>`}
+    <p class="sub" style="margin:12px 0 0">Already talked? Log it:</p>
     <div class="acts"><button data-how="call">📞 CALLED</button><button data-how="text">💬 TEXTED</button><button data-how="visit">🏡 SAW THEM</button></div>
     <div class="row"><button class="ghost" data-undo>↶ UNDO LAST</button><button class="ghost" data-edit>EDIT</button></div>
     <div class="msg" id="sMsg"></div>`;
   wireSheet(p.id);
   sheet.querySelector("[data-edit]").onclick = () => editSheet(p);
+  const addPhone = sheet.querySelector("[data-addphone]"); if (addPhone) addPhone.onclick = () => editSheet(p, true);
   veil.classList.add("open"); fillAvatars(sheet);
 }
 function spouseSheet() {
@@ -283,12 +288,13 @@ function wireSheet(id) {
   };
 }
 const FADES = [3, 7, 10, 14, 21, 30, 45, 60, 90];
-function editSheet(p) {
+function editSheet(p, focusPhone) {
   const isNew = !p;
   p = p || { name: "", group: "friend", fade: 30, rel: "" };
   sheet.className = "sheet";
   sheet.innerHTML = `<button class="ghost closex" data-x>✕</button><h2 style="font-weight:normal;color:var(--gold);margin:0 0 6px">${isNew ? "Add someone" : "Edit " + esc(p.name)}</h2>
     <div class="field"><label for="eName">Name (as you'd say it to TARS)</label><input id="eName" value="${esc(p.name)}" maxlength="40"></div>
+    <div class="field"><label for="ePhone">Phone number (for CALL and TEXT)</label><div class="row" style="margin:0"><input id="ePhone" type="tel" inputmode="tel" autocomplete="off" value="${esc(p.phone || "")}" placeholder="912 555 0100" style="flex:1">${"contacts" in navigator && "ContactsManager" in window ? '<button type="button" class="ghost" id="ePick">FROM CONTACTS</button>' : ""}</div></div>
     <div class="field"><label for="eRel">Who they are (optional)</label><input id="eRel" value="${esc(p.rel)}" maxlength="40" placeholder="brother, college friend…"></div>
     <div class="field"><label for="eGroup">Group</label><select id="eGroup"><option value="family"${p.group === "family" ? " selected" : ""}>Family</option><option value="friend"${p.group !== "family" ? " selected" : ""}>Friend</option></select></div>
     <div class="field"><label>Birthday (optional)</label><div class="row" style="margin:0"><select id="eBM" aria-label="Birthday month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, "0")}"${p.birthday && p.birthday.slice(0, 2) === String(i + 1).padStart(2, "0") ? " selected" : ""}>${m}</option>`).join("")}</select><select id="eBD" aria-label="Birthday day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${String(i + 1).padStart(2, "0")}"${p.birthday && p.birthday.slice(3, 5) === String(i + 1).padStart(2, "0") ? " selected" : ""}>${i + 1}</option>`).join("")}</select></div></div>
@@ -296,10 +302,16 @@ function editSheet(p) {
     ${isNew ? '<p class="sub">New people get a silhouette until Claude draws their portrait. The phone matches calls by the first word of their contact name, or by the full name if it has two words.</p>' : ""}
     <div class="row"><button class="big" id="eSave">SAVE</button>${isNew ? "" : '<button class="ghost" id="eDel">REMOVE</button>'}</div><div class="msg" id="sMsg"></div>`;
   sheet.querySelector("[data-x]").onclick = closeSheet;
+  // Chrome on Android can hand over one contact's number (it asks Mat to pick; Ember never sees the rest).
+  if ($("ePick")) $("ePick").onclick = async () => {
+    try { const [c] = await navigator.contacts.select(["tel", "name"], { multiple: false }); if (c && c.tel && c.tel[0]) $("ePhone").value = c.tel[0]; }
+    catch (e) { $("sMsg").textContent = "Couldn't open contacts: " + e.message; }
+  };
+  if (focusPhone) setTimeout(() => $("ePhone").focus(), 50);
   $("eSave").onclick = async () => {
     const name = $("eName").value.trim(); if (!name) { $("sMsg").textContent = "A name, please."; return; }
     const bm = $("eBM").value, bd = $("eBD").value;
-    try { B = await api("/hearth", { person: { ...(isNew ? {} : { id: p.id }), name, rel: $("eRel").value.trim(), group: $("eGroup").value, fade: Number($("eFade").value), birthday: bm && bd ? bm + "-" + bd : "" } }); render(); closeSheet(); }
+    try { B = await api("/hearth", { person: { ...(isNew ? {} : { id: p.id }), name, rel: $("eRel").value.trim(), group: $("eGroup").value, fade: Number($("eFade").value), birthday: bm && bd ? bm + "-" + bd : "", phone: $("ePhone").value.trim() } }); render(); closeSheet(); }
     catch (e) { $("sMsg").textContent = e.message; }
   };
   if (!isNew) $("eDel").onclick = async (ev) => {

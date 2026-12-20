@@ -35,10 +35,12 @@ function cleanPerson(p, i) {
     name, group: p.group === "family" ? "family" : "friend", rel: String(p.rel || "").slice(0, 40), fade,
     aliases: (Array.isArray(p.aliases) ? p.aliases : []).map((a) => String(a).trim().slice(0, 30)).filter(Boolean).slice(0, 6),
     last: validAt(p.last) || null, how: KINDS.includes(p.how) ? p.how : null,
-    pid: String(p.pid || "").slice(0, 24), birthday: mmdd(p.birthday),
+    pid: String(p.pid || "").slice(0, 24), birthday: mmdd(p.birthday), phone: cleanPhone(p.phone),
   };
 }
 const validAt = (v) => { const t = Date.parse(v || ""); return Number.isFinite(t) ? new Date(t).toISOString() : null; };
+// A phone number for Ember's CALL / TEXT buttons (2.42.5): digits and a leading +, kept only in KV.
+const cleanPhone = (v) => { const t = String(v || "").replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "").slice(0, 20); return t.replace(/\D/g, "").length >= 7 ? t : null; };
 const mmdd = (v) => (/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v || "")) ? String(v) : null);
 
 export function cleanSetup(body) {
