@@ -7,4 +7,6 @@
     <string name="scenes_tile_description">Eight scenes one tap away, and the rest under MORE</string>
     <string name="garage_tile_name">TARS Garage</string>
     <string name="garage_tile_description">Garage door state, and hold to open or close</string>
+    <string name="ember_tile_name">Ember</string>
+    <string name="ember_tile_description">Your people's lanterns: the three dimmest, tap for everyone</string>
 </resources>
