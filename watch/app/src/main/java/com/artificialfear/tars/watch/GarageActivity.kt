@@ -1,0 +1,210 @@
+package com.artificialfear.tars.watch
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The Garage tile's button opens this (build 46): the door's state and one ring. Hold the ring about a second
+ * to open or close; letting go early does nothing. Then it watches the door until it has finished moving
+ * (MyQ takes a while), buzzes, and closes.
+ */
+class GarageActivity : ComponentActivity() {
+    private lateinit var prefs: Prefs
+    private lateinit var status: TextView
+    private lateinit var hold: HoldButton
+    private var door: Door? = null
+    private var busy = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        if (!prefs.ready) { Toast.makeText(this, "Set up TARS first", Toast.LENGTH_SHORT).show(); finish(); return }
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        col.addView(TextView(this).apply {
+            text = "GARAGE"; textSize = 11f; letterSpacing = 0.15f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF878787.toInt()); gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        status = TextView(this).apply {
+            textSize = 15f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(0xFFEFEFEF.toInt())
+        }
+        col.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(2); bottomMargin = px(8) })
+        hold = HoldButton(this).apply { onDone = { act() } }
+        col.addView(hold, LinearLayout.LayoutParams(px(118), px(118)))
+
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF0B0B0B.toInt()) }
+        root.addView(col, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER))
+        setContentView(root)
+
+        show(Door.saved(prefs).firstOrNull())
+        lifecycleScope.launch {
+            val fresh = withContext(Dispatchers.IO) { runCatching { Uplink(prefs).doors() } }
+            fresh.getOrNull()?.let { Door.save(prefs, it); if (!busy) show(it.firstOrNull()) }
+            if (fresh.isFailure && door == null) status.text = "The house didn't answer"
+        }
+    }
+
+    private fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
+
+    private fun show(d: Door?) {
+        door = d
+        if (d == null) { status.text = "No garage door found"; hold.isEnabled = false; hold.label = ""; hold.invalidate(); return }
+        status.text = d.word()
+        status.setTextColor(if (d.isOpen) 0xFFFF6B5E.toInt() else 0xFFEFEFEF.toInt())
+        hold.isEnabled = !d.offline && !d.moving
+        hold.label = when { d.offline -> "OFFLINE"; d.moving -> "WAIT"; d.isOpen -> "HOLD TO\nCLOSE"; else -> "HOLD TO\nOPEN" }
+        hold.color = if (d.isOpen) 0xFFFF6B5E.toInt() else 0xFFEF9F27.toInt()
+        hold.reset()
+    }
+
+    private fun act() {
+        val d = door ?: return
+        val open = !d.isOpen
+        busy = true; hold.isEnabled = false
+        hold.label = if (open) "OPENING" else "CLOSING"; hold.invalidate()
+        status.text = if (open) "OPENING…" else "CLOSING…"
+        buzz(40)
+        lifecycleScope.launch {
+            val up = Uplink(prefs)
+            val sent = withContext(Dispatchers.IO) { runCatching { up.moveDoor(d.id, open) } }
+            if (sent.isFailure) {
+                busy = false
+                show(d)
+                status.text = "✗ " + (sent.exceptionOrNull()?.message ?: "The garage didn't answer")
+                status.setTextColor(0xFFFF6B5E.toInt())
+                buzz(200)
+                return@launch
+            }
+            // Watch the door until it reaches where it was sent (up to about 40 seconds).
+            val want = if (open) "open" else "closed"
+            var last: Door? = null
+            for (i in 0 until 14) {
+                delay(3_000)
+                val now = withContext(Dispatchers.IO) { runCatching { up.doors() }.getOrNull() } ?: continue
+                Door.save(prefs, now)
+                val hit = now.firstOrNull { it.id == d.id } ?: continue
+                last = hit
+                if (hit.state == want) break
+            }
+            busy = false
+            GarageTileService.refresh(this@GarageActivity)
+            if (last?.state == want) {
+                buzz(80)
+                status.text = if (open) "✓ OPEN" else "✓ CLOSED"
+                status.setTextColor(0xFFEFEFEF.toInt())
+                hold.label = "✓"; hold.invalidate()
+                delay(1_500); finish()
+            } else {
+                show(last ?: d)
+                status.text = "Still " + (last?.state ?: "moving") + ". Check the door."
+            }
+        }
+    }
+
+    private fun buzz(ms: Long) {
+        runCatching { (getSystemService(VIBRATOR_SERVICE) as Vibrator).vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)) }
+    }
+}
+
+/** A round button that has to be held: a ring fills over about a second, and only a full ring counts. */
+class HoldButton(context: Context) : View(context) {
+    var label = ""
+    var color = 0xFFEF9F27.toInt()
+    var onDone: (() -> Unit)? = null
+    private var progress = 0f
+    private var anim: ValueAnimator? = null
+    private val density = context.resources.displayMetrics.density
+    private val stroke = 6f * density
+    private val face = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1C1C.toInt() }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; color = 0xFF3A3A3A.toInt() }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; strokeCap = Paint.Cap.ROUND }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD; textSize = 13f * density }
+    private val box = RectF()
+
+    fun reset() { anim?.cancel(); progress = 0f; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f; val cy = height / 2f
+        val r = minOf(width, height) / 2f - stroke
+        canvas.drawCircle(cx, cy, r, face)
+        canvas.drawCircle(cx, cy, r, track)
+        if (progress > 0f) {
+            ring.color = color
+            box.set(cx - r, cy - r, cx + r, cy + r)
+            canvas.drawArc(box, -90f, 360f * progress, false, ring)
+        }
+        ink.color = if (isEnabled) color else 0xFF878787.toInt()
+        val lines = label.split("\n")
+        val lh = ink.textSize * 1.15f
+        var y = cy - (lines.size - 1) * lh / 2f - (ink.ascent() + ink.descent()) / 2f
+        for (line in lines) { canvas.drawText(line, cx, y, ink); y += lh }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { start(); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { letGo(); return true }
+        }
+        return true
+    }
+
+    private fun start() {
+        anim?.cancel()
+        var cancelled = false
+        anim = ValueAnimator.ofFloat(progress, 1f).apply {
+            duration = ((1f - progress) * 1000).toLong().coerceAtLeast(1)
+            interpolator = LinearInterpolator()
+            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && progress >= 0.999f) {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onDone?.invoke()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    // Let go early: the ring runs back to empty and nothing happens.
+    private fun letGo() {
+        if (progress >= 0.999f) return
+        anim?.cancel()
+        anim = ValueAnimator.ofFloat(progress, 0f).apply {
+            duration = (progress * 250).toLong().coerceAtLeast(1)
+            addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+}

@@ -109,6 +109,29 @@
                 android:resource="@drawable/scenes_preview" />
         </service>
 
+        <!-- Garage tile (build 46): the door's state; its button opens GarageActivity (hold to open/close) -->
+        <service
+            android:name=".GarageTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tars"
+            android:description="@string/garage_tile_description"
+            android:label="@string/garage_tile_name"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/garage_preview" />
+        </service>
+
+        <activity
+            android:name=".GarageActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <!-- Complication: a TARS button you can put on a watch face -->
         <service
             android:name=".TarsComplicationService"

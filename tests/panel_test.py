@@ -38,7 +38,8 @@ try:
                 if "castSound" in body or "castStop" in body:
                     return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "cast": {"ok": state["streamer"]} if "castSound" in body else {"ok": True, "stopped": False}}))
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "lights": LIGHTS, "scenes": [{"id": "scene.basement_default", "name": "Basement Default"}, {"id": "scene.its_showtime", "name": "It's Showtime"}, {"id": "scene.intermission", "name": "Intermission"}, {"id": "scene.late_night_vinyl", "name": "Late Night Vinyl"}, {"id": "scene.movie_over", "name": "Movie Over"}, {"id": "script.rip_and_tear", "name": "Rip and Tear"}, {"id": "script.stand_down", "name": "Stand Down"}], "restorePending": state["restore"],
-                    "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}]}))
+                    "media": [{"for": "script.rip_and_tear", "name": "doom.mp3", "size": 4000, "type": "audio/mpeg"}],
+                    "doors": [{"id": "cover.garage_garage_door_garage_door", "name": "Garage Door", "area": "Garage", "state": "closed", "since": None}]}))
             if path == "/media":
                 media_hits.append(req.url)
                 return route.fulfill(status=200, body=(ROOT / "tests" / "routine.mp3").read_bytes(), content_type="audio/mpeg")
@@ -63,7 +64,18 @@ try:
         check(talk["x"] + talk["width"] < home["x"] and talk["y"] + talk["height"] <= 800 and page.locator("#micStat").is_visible(), "mic on the left with its status, house on the right")
         check(not page.locator("#typeInput").is_visible(), "no type box in panel mode")
         check("1 OF" not in page.text_content("#homeStat") and "LIGHTS ON" in page.text_content("#homeStat"), "status line: " + page.text_content("#homeStat"))
-        check(page.locator(".tile").count() == len(LIGHTS), "one tile per light and outlet")
+        check(page.locator(".tile:not(.door)").count() == len(LIGHTS), "one tile per light and outlet")
+        # Garage door (2.48): a hold-to-act button; a quick tap does nothing.
+        G = page.locator(".tile.door")
+        check(G.count() == 1 and "HOLD TO OPEN" in G.inner_text() and "CLOSED" in page.locator(".door-room .cnt").inner_text(), "garage card: closed, hold to open")
+        n = len(posts); G.click(); page.wait_for_timeout(600)
+        check(len(posts) == n, "a quick tap on the garage sends nothing")
+        bb = G.bounding_box(); page.mouse.move(bb["x"] + 30, bb["y"] + bb["height"] / 2); page.mouse.down(); page.wait_for_timeout(500)
+        check("KEEP HOLDING" in G.inner_text(), "holding shows KEEP HOLDING"); page.mouse.up(); page.wait_for_timeout(300)
+        check(len(posts) == n, "letting go early sends nothing")
+        page.mouse.move(bb["x"] + 30, bb["y"] + bb["height"] / 2); page.mouse.down(); page.wait_for_timeout(1300); page.mouse.up(); page.wait_for_timeout(400)
+        check(posts[n:] == [{"door": "cover.garage_garage_door_garage_door", "action": "open"}] and "OPENING" in page.locator(".door-room .cnt").inner_text(), "a one-second hold opens the garage: %s" % posts[n:])
+        page.evaluate("panel.doorMoving = {}; panel.render()")
         order = [x.strip().upper() for x in page.locator(".scene-btn .nm").all_inner_texts()]
         check(order == ["IT'S SHOWTIME", "INTERMISSION", "MOVIE OVER", "BASEMENT DEFAULT", "LATE NIGHT VINYL", "RIP AND TEAR"], "scene buttons in Mat's order: %s" % order)
         check(page.locator(".tile[data-id='light.lower_movie_screen']").evaluate("t => t.style.getPropertyValue('--tint')") == "rgb(255,0,0)", "tile tinted with the light's current color")
