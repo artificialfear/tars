@@ -1,5 +1,12 @@
 # Changelog
 
+## Ember on the watch (watch build 46, 2026-12-19)
+- New Ember tile: the three dimmest lanterns (pixel portrait in a gold frame, dim when overdue; name; hearts) and how many are burning low.
+  Emily is never on the tile (Mat's choice). Tapping opens the new Ember screen: Emily's card (date night, surprise, birthday/anniversary
+  when close), then everyone dimmest first; tap someone for CALLED / TEXTED / SAW (Emily: DATE / SURPRISE). The crown scrolls.
+- Portraits are bundled PNGs rendered from hearthside/portraits.js (res/drawable-nodpi/ember_<pid>.png); a new person gets a silhouette
+  until a portrait is drawn and the watch is rebuilt.
+
 ## Garage buttons (app 2.48.0 / worker 2.44.0 / watch build 45, 2026-12-19)
 - House Lights panel: a Garage card with one button. Hold it about a second to open or close (a quick tap does nothing);
   it shows OPENING… / CLOSING… and "OPEN · 12 MIN". Everyone with House Lights can use it, Emily's phone and the tablet too (Mat's choice).
