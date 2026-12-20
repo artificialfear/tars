@@ -1,5 +1,10 @@
 # Changelog
 
+## Garage tile times (watch build 54, 2026-12-20)
+- The Garage tile shows how long the door has been open or closed, and since when, and keeps counting without a refresh.
+- Build 53 changes are in it too: the whole tile opens the garage screen, a tick when the hold starts, "Hold until the ring fills"
+  on an early let-go, and failed garage moves go to the problem log.
+
 ## Call or text from the watch (watch build 51+, 2026-12-19)
 - On the watch's Ember screen, tapping someone with a saved number shows CALL and TEXT (the watch's dialer and messages, via
   ACTION_DIAL / ACTION_SENDTO; no new permissions) above CALLED / TEXTED / SAW.
