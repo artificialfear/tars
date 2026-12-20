@@ -37,7 +37,13 @@ class GarageTileService : TileService() {
         }
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())
+        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion(RES_VERSION).apply {
+            // Mat's pick, logo A "Classic" (12/20): amber with the door down, red with it raised, grey offline.
+            for ((id, res) in listOf("g_closed" to R.drawable.garage_closed, "g_open" to R.drawable.garage_open, "g_offline" to R.drawable.garage_offline)) {
+                addIdToImageMapping(id, ResourceBuilders.ImageResource.Builder()
+                    .setAndroidResourceByResId(ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(res).build()).build())
+            }
+        }.build())
 
     override fun onDestroy() { exec.shutdown(); super.onDestroy() }
 
@@ -80,7 +86,7 @@ class GarageTileService : TileService() {
             }
         }
         return TileBuilders.Tile.Builder()
-            .setResourcesVersion("1")
+            .setResourcesVersion(RES_VERSION)
             // A moving door is looked at again soon; a still one every five minutes (Wear OS decides in the end).
             .setFreshnessIntervalMillis(if (d?.moving == true) 15_000L else 5 * 60_000L)
             .setTileTimeline(timeline.build())
@@ -102,8 +108,17 @@ class GarageTileService : TileService() {
     private fun layout(ready: Boolean, d: Door?, k: Float, now: Long): LayoutElementBuilders.LayoutElement {
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-        col.addContent(text("GARAGE", 11f * k, 0xFF878787.toInt(), bold = true))
-        col.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f * k)).build())
+        if (ready && d != null) {
+            // The garage logo stands in for the "GARAGE" label once there's a door to show.
+            col.addContent(LayoutElementBuilders.Image.Builder()
+                .setResourceId(when { d.offline -> "g_offline"; d.isOpen -> "g_open"; else -> "g_closed" })
+                .setWidth(dp(34f * k)).setHeight(dp(34f * k))
+                .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT).build())
+            col.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(2f * k)).build())
+        } else {
+            col.addContent(text("GARAGE", 11f * k, 0xFF878787.toInt(), bold = true))
+            col.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f * k)).build())
+        }
         when {
             !ready -> col.addContent(text("Open TARS once to set up", 12f * k, 0xFFEFEFEF.toInt()))
             d == null -> col.addContent(text("No garage door found", 12f * k, 0xFFEFEFEF.toInt()))
@@ -147,6 +162,7 @@ class GarageTileService : TileService() {
     }
 
     companion object {
+        private const val RES_VERSION = "2"
         /** Ask Wear OS to redraw the Garage tile (after the door was moved). */
         fun refresh(context: Context) {
             runCatching { TileService.getUpdater(context).requestUpdate(GarageTileService::class.java) }
