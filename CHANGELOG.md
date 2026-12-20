@@ -1,5 +1,8 @@
 # Changelog
 
+## Garage logo (watch build 55, 2026-12-20)
+- The Garage tile and the hold screen show Mat's pick, logo A "Classic": amber with the door down, red with it raised, grey offline.
+
 ## Garage tile times (watch build 54, 2026-12-20)
 - The Garage tile shows how long the door has been open or closed, and since when, and keeps counting without a refresh.
 - Build 53 changes are in it too: the whole tile opens the garage screen, a tick when the hold starts, "Hold until the ring fills"

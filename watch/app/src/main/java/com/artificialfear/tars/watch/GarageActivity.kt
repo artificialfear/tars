@@ -20,6 +20,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -39,6 +40,7 @@ class GarageActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
     private lateinit var status: TextView
     private lateinit var hold: HoldButton
+    private lateinit var icon: ImageView
     private var door: Door? = null
     private var busy = false
 
@@ -48,10 +50,9 @@ class GarageActivity : ComponentActivity() {
         if (!prefs.ready) { Toast.makeText(this, "Set up TARS first", Toast.LENGTH_SHORT).show(); finish(); return }
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        col.addView(TextView(this).apply {
-            text = "GARAGE"; textSize = 11f; letterSpacing = 0.15f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(0xFF878787.toInt()); gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        // Logo A "Classic", the same picture as the tile (amber closed, red open, grey offline).
+        icon = ImageView(this).apply { setImageResource(R.drawable.garage_closed); contentDescription = "Garage" }
+        col.addView(icon, LinearLayout.LayoutParams(px(30), px(30)))
         status = TextView(this).apply {
             textSize = 15f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(0xFFEFEFEF.toInt())
         }
@@ -81,6 +82,7 @@ class GarageActivity : ComponentActivity() {
         door = d
         if (d == null) { status.text = "No garage door found"; hold.isEnabled = false; hold.label = ""; hold.invalidate(); return }
         // "CLOSED · 2 H 5 MIN" / "OPEN · 12 MIN" (build 54: closed shows its time too).
+        icon.setImageResource(when { d.offline -> R.drawable.garage_offline; d.isOpen -> R.drawable.garage_open; else -> R.drawable.garage_closed })
         status.text = if (d.offline || d.moving) d.label()
             else listOf(d.label(), d.forText().removePrefix("for ").uppercase()).filter { it.isNotEmpty() }.joinToString(" · ")
         status.setTextColor(if (d.isOpen) 0xFFFF6B5E.toInt() else 0xFFEFEFEF.toInt())
