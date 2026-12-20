@@ -39,6 +39,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Watch build 55 (12/20): Mat picked logo A "Classic" (house + paneled door) from the mockups (artifact "TARS garage tile logo options").
   PNGs garage_closed (amber #EF9F27), garage_open (red #FF6B5E, door raised), garage_offline (grey) in drawable-nodpi, 144 px, drawn from
   the mockup's SVG with cairosvg. Tile resources version "2"; the logo replaces the "GARAGE" label; GarageActivity shows it too.
+- Watch build 56 (12/20): the tile kept counting "open for 2 min" after the door was closed elsewhere, while the hold screen showed
+  closed. GarageActivity now redraws the tile when its live reading differs from the cache, and on onStop; an open door's tile
+  freshness is 60 s (closed stays 5 min). Still no push from HA to the watch (a door moved elsewhere can show stale up to ~5 min when closed).
 - Not done: Emily's garage opener (different brand, model unknown); her phone isn't in the HA mobile_app list.
 
 ## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/

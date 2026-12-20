@@ -87,8 +87,9 @@ class GarageTileService : TileService() {
         }
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RES_VERSION)
-            // A moving door is looked at again soon; a still one every five minutes (Wear OS decides in the end).
-            .setFreshnessIntervalMillis(if (d?.moving == true) 15_000L else 5 * 60_000L)
+            // A moving door is looked at again soon; a closed one every five minutes (Wear OS decides in the end).
+            // Build 56: an open door is re-read every minute, since "open" is the reading that matters and goes stale.
+            .setFreshnessIntervalMillis(when { d?.moving == true -> 15_000L; d?.isOpen == true -> 60_000L; else -> 5 * 60_000L })
             .setTileTimeline(timeline.build())
             .build()
     }

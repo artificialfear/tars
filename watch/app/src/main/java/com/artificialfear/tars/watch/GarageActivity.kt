@@ -71,10 +71,20 @@ class GarageActivity : ComponentActivity() {
         show(Door.saved(prefs).firstOrNull())
         lifecycleScope.launch {
             val fresh = withContext(Dispatchers.IO) { runCatching { Uplink(prefs).doors() } }
-            fresh.getOrNull()?.let { Door.save(prefs, it); if (!busy) show(it.firstOrNull()) }
+            fresh.getOrNull()?.let {
+                val before = Door.saved(prefs).firstOrNull()
+                Door.save(prefs, it)
+                if (!busy) show(it.firstOrNull())
+                // Build 56: the tile could keep counting "open" after the door was closed elsewhere; the live
+                // reading taken here now redraws it straight away when it differs.
+                if (before?.state != it.firstOrNull()?.state || before?.since != it.firstOrNull()?.since) GarageTileService.refresh(this@GarageActivity)
+            }
             if (fresh.isFailure && door == null) status.text = "The house didn't answer"
         }
     }
+
+    // Leaving the screen (back, swipe, timeout) redraws the tile from the latest reading too.
+    override fun onStop() { super.onStop(); GarageTileService.refresh(this) }
 
     private fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
 
