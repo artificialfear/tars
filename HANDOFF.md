@@ -2,6 +2,14 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
+
+## Ember on the watch (12/19/2026): watch build 46
+- EmberTileService (three dimmest, from GET /hearth cached in prefs "ember"/"emberAt", refetched when older than 10 min; freshness 30 min;
+  resources = every ember_<pid>.png, RES_VERSION "ember1") → EmberActivity (Views; Emily first, then dimmest first; tap a card for
+  actions; POST /hearth {log:{who: name, how}}; refreshes the tile). Ember.kt holds the model, EmberStore and helpers.
+- Adding a portrait: render it from hearthside/portraits.js at 4× (144×160, nearest) into watch/app/src/main/res/drawable-nodpi/ember_<pid>.png
+  and add the pid to EmberTileService.PORTRAITS.
+
 ## Garage door (12/19/2026): uplink 2.44.0 · phone 2.48.0 · watch build 45
 - Door: Genie SilentMax 1000 Revolution with the MyQ hub. Home Assistant 2026.12.2 has a built-in **Marketplace** (Settings > Marketplace;
   HACS isn't installed and isn't needed). Installed "MyQ" v0.2.27 by bvdcode, which replaces the core myq domain. Entity
