@@ -1,5 +1,10 @@
 # Changelog
 
+## Call or text from Ember (worker 2.44.1, 2026-12-19)
+- A person's card can hold their phone number (EDIT, or "+ ADD …'S NUMBER"; on Android Chrome, FROM CONTACTS picks one contact).
+  Their sheet then shows CALL and TEXT (tel:/sms: links) above the log buttons. A call over a minute logs itself through Tasker; after a
+  text he taps TEXTED. Numbers live only in KV "hearth" (never in this repo) and aren't sent to TARS.
+
 ## Ember hearts on the watch (watch build 47+, 2026-12-19)
 - Every heart showed full on the watch: the "♥" character is drawn as a red emoji there, ignoring its color. Hearts are now pixel images
   (ember_heart_on/off.png) on the tile and the Ember screen.

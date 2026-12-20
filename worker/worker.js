@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.44.0";
+const VERSION = "2.44.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -553,7 +553,7 @@ export default {
             const q = body.person, p = h.people.find((x) => x.id === q.id);
             const clean = cleanSetup({ people: [{ ...(p || {}), ...q }] }).people[0];
             if (!clean) return json({ error: "A person needs a name." }, 400);
-            if (p) Object.assign(p, { name: q.name !== undefined ? clean.name : p.name, fade: q.fade !== undefined ? clean.fade : p.fade, rel: q.rel !== undefined ? clean.rel : p.rel, group: q.group !== undefined ? clean.group : p.group, aliases: q.aliases !== undefined ? clean.aliases : p.aliases, pid: clean.pid || p.pid, birthday: q.birthday !== undefined ? clean.birthday : p.birthday || null });
+            if (p) Object.assign(p, { name: q.name !== undefined ? clean.name : p.name, fade: q.fade !== undefined ? clean.fade : p.fade, rel: q.rel !== undefined ? clean.rel : p.rel, group: q.group !== undefined ? clean.group : p.group, aliases: q.aliases !== undefined ? clean.aliases : p.aliases, pid: clean.pid || p.pid, birthday: q.birthday !== undefined ? clean.birthday : p.birthday || null, phone: q.phone !== undefined ? clean.phone : p.phone || null });
             else { while (h.people.some((x) => x.id === clean.id)) clean.id += "x"; clean.seed = clean.last; h.people.push(clean); }
           } else if (body.remove) h.people = h.people.filter((x) => x.id !== String(body.remove));
           else if (body.spouse && h.spouse) {
