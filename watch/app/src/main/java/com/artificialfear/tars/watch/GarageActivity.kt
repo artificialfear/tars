@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The Garage tile's button opens this (build 46): the door's state and one ring. Hold the ring about a second
+ * The Garage tile's button opens this (build 45): the door's state and one ring. Hold the ring about a second
  * to open or close; letting go early does nothing. Then it watches the door until it has finished moving
  * (MyQ takes a while), buzzes, and closes.
  */

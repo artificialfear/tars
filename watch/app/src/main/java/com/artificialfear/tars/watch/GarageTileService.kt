@@ -19,7 +19,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Executors
 
 /**
- * Garage tile (build 46): the garage door's state and one button. Tiles only take taps, so the button opens
+ * Garage tile (build 45): the garage door's state and one button. Tiles only take taps, so the button opens
  * GarageActivity, where Mat holds a ring for a second to open or close (his choice: a long-press, so a stray
  * tap never opens the house). Read fresh from the uplink each time the tile is shown, with the last answer
  * as the fallback.

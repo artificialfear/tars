@@ -109,7 +109,7 @@
                 android:resource="@drawable/scenes_preview" />
         </service>
 
-        <!-- Garage tile (build 46): the door's state; its button opens GarageActivity (hold to open/close) -->
+        <!-- Garage tile (build 45): the door's state; its button opens GarageActivity (hold to open/close) -->
         <service
             android:name=".GarageTileService"
             android:exported="true"
