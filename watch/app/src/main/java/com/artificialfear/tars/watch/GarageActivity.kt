@@ -56,7 +56,11 @@ class GarageActivity : ComponentActivity() {
             textSize = 15f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(0xFFEFEFEF.toInt())
         }
         col.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(2); bottomMargin = px(8) })
-        hold = HoldButton(this).apply { onDone = { act() } }
+        hold = HoldButton(this).apply {
+            onDone = { act() }
+            // Build 46: say so when the ring is let go early, instead of quietly doing nothing.
+            onEarly = { if (!busy) { status.text = "Hold until the ring fills"; status.setTextColor(0xFFEF9F27.toInt()) } }
+        }
         col.addView(hold, LinearLayout.LayoutParams(px(118), px(118)))
 
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF0B0B0B.toInt()) }
@@ -95,6 +99,7 @@ class GarageActivity : ComponentActivity() {
             val up = Uplink(prefs)
             val sent = withContext(Dispatchers.IO) { runCatching { up.moveDoor(d.id, open) } }
             if (sent.isFailure) {
+                prefs.addMiss("garage " + (if (open) "open" else "close") + ": " + (sent.exceptionOrNull()?.message ?: "no answer"))
                 busy = false
                 show(d)
                 status.text = "✗ " + (sent.exceptionOrNull()?.message ?: "The garage didn't answer")
@@ -122,6 +127,7 @@ class GarageActivity : ComponentActivity() {
                 hold.label = "✓"; hold.invalidate()
                 delay(1_500); finish()
             } else {
+                prefs.addMiss("garage " + (if (open) "open" else "close") + ": sent, but the door still reads " + (last?.state ?: "unknown"))
                 show(last ?: d)
                 status.text = "Still " + (last?.state ?: "moving") + ". Check the door."
             }
@@ -138,6 +144,7 @@ class HoldButton(context: Context) : View(context) {
     var label = ""
     var color = 0xFFEF9F27.toInt()
     var onDone: (() -> Unit)? = null
+    var onEarly: (() -> Unit)? = null
     private var progress = 0f
     private var anim: ValueAnimator? = null
     private val density = context.resources.displayMetrics.density
@@ -178,6 +185,7 @@ class HoldButton(context: Context) : View(context) {
     }
 
     private fun start() {
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)   // a tick: the hold has started
         anim?.cancel()
         var cancelled = false
         anim = ValueAnimator.ofFloat(progress, 1f).apply {
@@ -201,6 +209,7 @@ class HoldButton(context: Context) : View(context) {
     private fun letGo() {
         if (progress >= 0.999f) return
         anim?.cancel()
+        onEarly?.invoke()
         anim = ValueAnimator.ofFloat(progress, 0f).apply {
             duration = (progress * 250).toLong().coerceAtLeast(1)
             addUpdateListener { progress = it.animatedValue as Float; invalidate() }

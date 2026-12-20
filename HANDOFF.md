@@ -30,6 +30,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
   4/12/25/40 s), Garage card before Outlets. Watch: GarageTileService (fetch /home doors when older than 20 s, cache Prefs.doorsJson;
   tapping the tile background reloads) → GarageActivity + HoldButton (1 s ring; polls /home every 3 s up to ~40 s for the end state).
   Tiles can't take long-presses, hence the tile → activity step.
+- Watch build 46 (12/20): Mat's first close from the tile never reached HA (logbook showed one close_cover, which worked), so: the whole
+  tile now opens GarageActivity (no dead zone around the button), a tick when the hold starts, "Hold until the ring fills" on an early
+  let-go, and failed or unfinished moves go to the problem log via prefs.addMiss ("garage close: …").
 - Not done: Emily's garage opener (different brand, model unknown); her phone isn't in the HA mobile_app list.
 
 ## Ember, formerly Hearthside (12/18/2026; renamed by Mat, path still /hearthside/): uplink 2.42.1 (birthdays: person.birthday "MM-DD"; birthdaysSoon/birthdayLine; #update= link) · phone 2.45.0 · page hearthside/
