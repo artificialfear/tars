@@ -46,6 +46,10 @@ class EmberTileService : TileService() {
                     .setAndroidResourceByResId(ResourceBuilders.AndroidImageResourceByResId.Builder()
                         .setResourceId(emberPortrait(this, pid)).build()).build())
             }
+            for ((id, res) in listOf("h_on" to R.drawable.ember_heart_on, "h_off" to R.drawable.ember_heart_off)) {
+                b.addIdToImageMapping(id, ResourceBuilders.ImageResource.Builder()
+                    .setAndroidResourceByResId(ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(res).build()).build())
+            }
             b.build()
         }
 
@@ -59,11 +63,15 @@ class EmberTileService : TileService() {
                 .setColor(argb(color)).build())
             .build()
 
-    private fun hearts(n: Int, size: Float): LayoutElementBuilders.Spannable {
-        val s = LayoutElementBuilders.Spannable.Builder()
-        for (i in 0 until 5) s.addSpan(LayoutElementBuilders.SpanText.Builder().setText("♥")
-            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(sp(size)).setColor(argb(if (i < n) EMBER_RED else EMBER_EMPTY)).build()).build())
-        return s.build()
+    // Pixel-heart images (build 47): a "♥" character is drawn as a red emoji on the watch, whatever its color.
+    private fun hearts(n: Int, k: Float): LayoutElementBuilders.Row {
+        val r = LayoutElementBuilders.Row.Builder()
+        for (i in 0 until 5) {
+            if (i > 0) r.addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(1.5f * k)).build())
+            r.addContent(LayoutElementBuilders.Image.Builder().setResourceId(if (i < n) "h_on" else "h_off")
+                .setWidth(dp(8.2f * k)).setHeight(dp(7f * k)).build())
+        }
+        return r.build()
     }
 
     private fun open() = ActionBuilders.LaunchAction.Builder()
@@ -91,7 +99,8 @@ class EmberTileService : TileService() {
             .addContent(pic)
             .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(3f * k)).build())
             .addContent(text(p.name.split(" ").first(), 11f * k, if (p.overdue) EMBER_INK else EMBER_DIM, bold = true))
-            .addContent(hearts(p.hearts, 8.5f * k))
+            .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(2f * k)).build())
+            .addContent(hearts(p.hearts, k))
             .build()
     }
 
@@ -129,7 +138,7 @@ class EmberTileService : TileService() {
     }
 
     companion object {
-        const val RES_VERSION = "ember1"
+        const val RES_VERSION = "ember2"
         /** Portraits drawn so far (res/drawable-nodpi/ember_<pid>.png). Anyone else gets the silhouette. */
         val PORTRAITS = listOf("mom", "chris", "jon", "dustin", "emily", "kevin", "brandon", "mark", "chrisw", "none")
 

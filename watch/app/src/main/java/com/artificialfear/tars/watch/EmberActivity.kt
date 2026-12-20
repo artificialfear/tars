@@ -93,6 +93,17 @@ class EmberActivity : ComponentActivity() {
         setPadding(px(2), px(2), px(2), px(2))
     }
 
+    /** Five pixel hearts as images (build 47): a "♥" character turns into a red emoji on the watch. */
+    private fun heartRow(n: Int): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, px(2), 0, px(2))
+        for (i in 0 until 5) addView(ImageView(this@EmberActivity).apply {
+            val d = resources.getDrawable(if (i < n) R.drawable.ember_heart_on else R.drawable.ember_heart_off, theme)
+            (d as? BitmapDrawable)?.paint?.isFilterBitmap = false
+            setImageDrawable(d); scaleType = ImageView.ScaleType.FIT_XY
+        }, LinearLayout.LayoutParams(px(12), px(10)).apply { if (i > 0) leftMargin = px(2) })
+    }
+
     private fun line(s: CharSequence, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
     }
@@ -107,7 +118,7 @@ class EmberActivity : ComponentActivity() {
         row.addView(portrait(p.pid), LinearLayout.LayoutParams(px(38), px(42)))
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(8), 0, 0, 0) }
         text.addView(line(p.name, 14f, EMBER_INK, bold = true))
-        text.addView(line(heartsSpan(p.hearts), 11f, EMBER_RED))
+        text.addView(heartRow(p.hearts))
         val last = (if (p.how.isNotBlank()) mapOf("call" to "called", "text" to "texted", "visit" to "saw them", "other" to "in touch")[p.how].orEmpty() + " · " else "") +
             p.ago() + (if (p.overdue) " · due" else "")
         text.addView(line(last, 10.5f, if (p.overdue) 0xFFFF9A7A.toInt() else EMBER_DIM))
@@ -131,9 +142,9 @@ class EmberActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(px(38), px(42)))
         val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(8), 0, 0, 0) }
         text.addView(line(s.name, 14f, EMBER_INK, bold = true))
-        text.addView(line(heartsSpan(s.date.hearts), 11f, EMBER_RED))
+        text.addView(heartRow(s.date.hearts))
         text.addView(line("date night · " + agoText(s.date.days) + if (s.date.overdue) " · due" else "", 10.5f, if (s.date.overdue) 0xFFFF9A7A.toInt() else EMBER_DIM))
-        text.addView(line(heartsSpan(s.surprise.hearts), 11f, EMBER_RED))
+        text.addView(heartRow(s.surprise.hearts))
         text.addView(line("surprise · " + agoText(s.surprise.days) + if (s.surprise.overdue) " · due" else "", 10.5f, if (s.surprise.overdue) 0xFFFF9A7A.toInt() else EMBER_DIM))
         val soon = listOfNotNull(
             s.birthdayIn?.takeIf { it <= 30 }?.let { if (it == 0) "birthday today!" else "birthday in $it days" },
