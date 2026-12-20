@@ -1,5 +1,8 @@
 # Changelog
 
+## Garage tile fix (watch build 56, 2026-12-20)
+- The tile no longer keeps showing "open" after the door was closed elsewhere: opening the garage screen updates it, and an open door is re-checked every minute.
+
 ## Garage logo (watch build 55, 2026-12-20)
 - The Garage tile and the hold screen show Mat's pick, logo A "Classic": amber with the door down, red with it raised, grey offline.
 
