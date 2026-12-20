@@ -87,7 +87,7 @@ class GarageTileService : TileService() {
                     .addContent(LayoutElementBuilders.Column.Builder()
                         .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                         .addContent(text(if (open) "CLOSE" else "OPEN", 14f * k, 0xFFEF9F27.toInt(), bold = true))
-                        .addContent(text("tap, then hold", 9f * k, 0xFFC4C4C4.toInt()))
+                        .addContent(text("tap, then hold the ring", 9f * k, 0xFFC4C4C4.toInt()))
                         .build())
                     .build()
                 col.addContent(btn)
@@ -95,8 +95,8 @@ class GarageTileService : TileService() {
         }
         val root = LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
             .setModifiers(ModifiersBuilders.Modifiers.Builder()
-                .setClickable(ModifiersBuilders.Clickable.Builder().setId("refresh").setOnClick(
-                    ActionBuilders.LoadAction.Builder().build()).build())
+                // Build 46: the whole tile opens the garage screen, so a tap just beside the button still counts.
+                .setClickable(ModifiersBuilders.Clickable.Builder().setId("garage_all").setOnClick(openGarage()).build())
                 .build())
             .addContent(col.build()).build()
         return TileBuilders.Tile.Builder()
