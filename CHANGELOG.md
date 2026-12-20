@@ -1,6 +1,6 @@
 # Changelog
 
-## Garage buttons (app 2.48.0 / worker 2.44.0 / watch build 46, 2026-12-19)
+## Garage buttons (app 2.48.0 / worker 2.44.0 / watch build 45, 2026-12-19)
 - House Lights panel: a Garage card with one button. Hold it about a second to open or close (a quick tap does nothing);
   it shows OPENING… / CLOSING… and "OPEN · 12 MIN". Everyone with House Lights can use it, Emily's phone and the tablet too (Mat's choice).
 - Watch: new **TARS Garage** tile with the door's state. Its button opens a screen with a ring: hold it about a second to open or close.

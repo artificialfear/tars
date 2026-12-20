@@ -100,7 +100,7 @@ class Prefs(context: Context) {
     var scenesAt: Long
         get() = p.getLong("scenesAt", 0)
         set(v) = p.edit().putLong("scenesAt", v).apply()
-    /** Garage doors (build 46), cached for the Garage tile: JSON [{id, name, state, since}]. */
+    /** Garage doors (build 45), cached for the Garage tile: JSON [{id, name, state, since}]. */
     var doorsJson: String
         get() = p.getString("doors", "[]") ?: "[]"
         set(v) = p.edit().putString("doors", v).apply()
@@ -358,7 +358,7 @@ class Uplink(private val prefs: Prefs) {
         } finally { c.disconnect() }
     }
 
-    /** Garage doors from Home Assistant (build 46): the uplink's GET /home `doors`. */
+    /** Garage doors from Home Assistant (build 45): the uplink's GET /home `doors`. */
     fun doors(): List<Door> {
         val c = URL(prefs.uplink + "/home").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000; c.readTimeout = 12_000
@@ -475,7 +475,7 @@ class Uplink(private val prefs: Prefs) {
 }
 
 
-/** A garage door as the uplink reports it (build 46). state: open, closed, opening, closing, unavailable. */
+/** A garage door as the uplink reports it (build 45). state: open, closed, opening, closing, unavailable. */
 data class Door(val id: String, val name: String, val state: String, val since: String) {
     val isOpen get() = state == "open" || state == "opening"
     val offline get() = state.isBlank() || state == "unavailable" || state == "unknown"
