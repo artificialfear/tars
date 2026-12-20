@@ -1,6 +1,9 @@
 package com.artificialfear.tars.watch
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -125,7 +128,10 @@ class EmberActivity : ComponentActivity() {
         p.birthdayIn?.takeIf { it <= 14 }?.let { text.addView(line(if (it == 0) "🎂 birthday today!" else if (it == 1) "🎂 birthday tomorrow" else "🎂 birthday in $it days", 10.5f, EMBER_GOLD)) }
         row.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         box.addView(row)
-        if (openId == p.id) box.addView(actions(p.name, listOf("call" to "CALLED", "text" to "TEXTED", "visit" to "SAW")))
+        if (openId == p.id) {
+            if (p.phone.isNotBlank()) box.addView(reach(p.phone))
+            box.addView(actions(p.name, listOf("call" to "CALLED", "text" to "TEXTED", "visit" to "SAW")))
+        }
         box.setOnClickListener { openId = if (openId == p.id) null else p.id; EmberStore.saved(this)?.let { show(it) } }
         return wrap(box)
     }
@@ -170,6 +176,27 @@ class EmberActivity : ComponentActivity() {
                 setTextColor(EMBER_GOLD); setPadding(0, px(9), 0, px(9))
                 background = GradientDrawable().apply { setColor(0xFF33263F.toInt()); cornerRadius = pxf(16f); setStroke(px(1), 0xFFC08A44.toInt()) }
                 setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONFIRM); log(who, how, label) }
+            }
+            row.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = px(5) })
+        }
+        return row
+    }
+
+    /** CALL and TEXT (build 51): the watch's dialer and messages, with the number Mat saved in Ember. A call over a
+     *  minute that goes through his phone is logged by Tasker there; after a text he taps TEXTED. */
+    private fun reach(phone: String): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(7), 0, 0) }
+        listOf("CALL" to Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))),
+            "TEXT" to Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(phone)))).forEachIndexed { i, (label, intent) ->
+            val b = TextView(this).apply {
+                text = label; textSize = 12f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setTextColor(0xFF1B1424.toInt()); setPadding(0, px(10), 0, px(10))
+                background = GradientDrawable().apply { setColor(EMBER_GOLD); cornerRadius = pxf(18f) }
+                setOnClickListener { v ->
+                    v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    catch (e: ActivityNotFoundException) { Toast.makeText(this@EmberActivity, "No ${if (label == "CALL") "phone" else "messages"} app on the watch", Toast.LENGTH_SHORT).show() }
+                }
             }
             row.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = px(5) })
         }
