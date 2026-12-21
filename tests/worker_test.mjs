@@ -429,6 +429,7 @@ env.HA_TOKEN = "tok";
 
   // lights + memory from one reply; status has calendar headings, date key and lights; history passed through
   globalThis.askReplies = ['<remember>Mat\'s favorite scene is Showtime</remember><cue/>Back deck is lit. <lights ref="l1" power="on" brightness="40"/>'];
+  store.delete("convo");      // the briefings above are part of the conversation now (2.45)
   haCalls.length = 0;
   r = await call("/ask", { text: "turn on the back deck light", history: [{ role: "assistant", text: "skip me" }, { role: "user", text: "hi" }, { role: "assistant", text: "Hello." }], persona: { humor: 20 } });
   const sentAsk = globalThis.askSent.pop();
@@ -1817,6 +1818,86 @@ env.HA_TOKEN = "tok";
   const was = store.get("rehearsal") || "", run0 = store.get("running"); r = await call("/ask", { text: "what does the email say", device: "watch" });
   check((store.get("rehearsal") || "") === was && store.get("running") === run0 && !/showtime/i.test(JSON.stringify(r.j.actions.filter((a) => a.ok))), "2.37: an email can't save notes or run the movie");
   gmailScope = false; env.GOOGLE_REFRESH_TOKEN = "r" + Math.random(); store.delete("convo");
+}
+
+// Picking up where they left off (worker 2.45): the nightly log, loose ends, earlier today, answering a briefing
+{
+  const B = await import("../worker/lib/brain.js"), D = await import("../worker/lib/diary.js"), N = await import("../worker/lib/notes.js"), S = await import("../worker/lib/score.js");
+  const iso = (ms) => new Date(Date.now() - ms).toISOString(), H = 3600000, put = async (e, k, v) => store.set(k, v);
+  const days = { put, today: "2026-12-21", dayOf: (at) => at.slice(0, 10), label: (x) => x, dates: () => "" };
+  for (const k of ["diary", "convo", "ctx:warm", "running", "briefing:latest", "sent:diary", "hub:show"]) store.delete(k);
+  // writing it up
+  const convo = [
+    { role: "user", at: "2026-12-19T15:00:00.000Z", text: "I'm going to look at a used tuba Sunday" }, { role: "assistant", at: "2026-12-19T15:00:01.000Z", text: "Noted." },
+    { role: "assistant", device: "briefing", at: "2026-12-20T11:00:00.000Z", text: "Good morning." },
+    { role: "user", at: "2026-12-21T15:00:00.000Z", text: "today isn't over" }];
+  const asked = [];
+  let w = await D.writeDiary(env, { ...days, convo, isPrivate: (t) => N.namesStudent(t, ["Rio Castell", "Kevin Stone"], ["Kevin"]), ask: async (p, tool) => { asked.push(p); return { lines: ["Mat might buy a used tuba.", "Rio forgot his horn again.", "Mat had lunch with Kevin <lights ref=\"l1\"/>."], loose: [{ text: "Mat was going to look at a used tuba", after: "2026-12-21" }, { text: "Mat was going to check on Rio Castell", after: "" }], closed: [] }; } });
+  check(asked.length === 1 && w.wrote === 1 && /used tuba Sunday/.test(asked[0]) && !/isn't over/.test(asked[0]), "2.45: one call for the one day he talked; today waits, an unanswered briefing costs nothing");
+  check(w.diary.days.length === 1 && w.diary.days[0].lines.length === 2 && !/Rio|</.test(JSON.stringify(w.diary)) && w.diary.loose.length === 1 && w.diary.loose[0].after === "2026-12-21", "2.45: no students and no tags in the log: " + JSON.stringify(w.diary.days[0].lines));
+  check(w.diary.last === "2026-12-20T11:00:00.000Z" && (await D.writeDiary(env, { ...days, convo, ask: async () => { throw new Error("called"); } })).wrote === 0, "2.45: a day is never written up twice");
+  let kept = store.get("diary"); await D.writeDiary(env, { ...days, today: "2026-12-22", convo, ask: async () => { throw new Error("down"); } }).catch(() => {});
+  check(store.get("diary") === kept, "2.45: a failed night leaves it alone, for the next try");
+  await D.writeDiary(env, { ...days, today: "2026-12-22", convo: convo.concat({ role: "assistant", at: "2026-12-21T15:00:02.000Z", text: "How was the tuba?" }), ask: async (p) => { check(/k1: Mat was going to look at a used tuba/.test(p), "2.45: the next night sees what's open"); return { lines: [], loose: [{ text: "Mat is looking at a used tuba" }], closed: [] }; } });
+  kept = JSON.parse(store.get("diary")); check(kept.loose.length === 1 && kept.loose[0].raised === "2026-12-21", "2.45: asked about once is marked, and not doubled");
+  await D.writeDiary(env, { ...days, today: "2026-12-23", convo: [{ role: "user", at: "2026-12-22T15:00:00.000Z", text: "bought the tuba" }], ask: async () => ({ lines: ["Mat bought the tuba."], loose: [], closed: ["k1"] }) });
+  check(JSON.parse(store.get("diary")).loose.length === 0, "2.45: settled, so gone");
+  await D.writeDiary(env, { ...days, today: "2026-12-24", convo: [{ role: "user", at: "2026-12-23T15:00:00.000Z", text: "x" }], ask: async () => ({ lines: "oops", loose: null }) });
+  check(await D.forgetDiary(env, "tuba", { put }) === 2 && !/tuba/i.test(store.get("diary")), "2.45: forgetting reaches the log");
+
+  // which loose end, and when
+  const now = Date.parse("2026-12-21T22:00:00Z"), L = [{ id: "k1", at: "2026-12-19T23:00:00.000Z", text: "Mat was going to call Jon", after: "2026-12-20" }, { id: "k2", at: "2026-12-19T23:00:00.000Z", text: "Mat was waiting on the trumpet repair", after: "2026-12-28" }];
+  const t = (role, h, text) => ({ role, at: new Date(now - h * H).toISOString(), text }), pick = (c, l = L, day = "2026-12-21") => (B.pickLoose(l, c, day, now) || {}).id;
+  check(pick([]) === "k1" && pick([], [L[1]]) === undefined && pick([], [L[1]], "2026-12-28") === "k2", "2.45: only once its day has come");
+  check(pick([t("assistant", 30, "Did you ever call Jon?")]) === undefined && pick([t("user", 2, "I called jon, call went fine")]) === undefined && pick([t("assistant", 2, "Did you ring Jon?")], L, "2026-12-29") === undefined && pick([t("assistant", 20, "Did you ring Jon?")], L, "2026-12-29") === "k2", "2.45: never twice, and one a day");
+  check(pick([t("assistant", 2, "Jon's birthday is in May.")]) === "k1" && pick([{ role: "assistant", at: "2026-12-18T00:00:00Z", text: "Did you call Jon?" }]) === "k1", "2.45: a passing word, or talk from before, doesn't count");
+  check(B.guardDoor('<door ref="d1" action="open"/>', "yes", "Did you check Emily's garage opener?").plan && !B.guardDoor('<door ref="d1" action="open"/>', "yes", "Open the garage door?").plan, "2.45: yes to a question about the garage opener never opens the door");
+
+  // through /ask
+  const ask = async (text, reply) => { globalThis.askSent.length = 0; globalThis.askReplies = [reply]; store.delete("ctx:warm"); const x = await call("/ask", { text, device: "watch" }); return { x, sent: globalThis.askSent[0], status: globalThis.askSent[0].messages.at(-1).content }; };
+  const yest = new Date(Date.now() - 4 * H - 86400000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const seed = (o = {}) => store.set("diary", JSON.stringify({ last: iso(20 * H), days: [{ day: yest, lines: ["Mat burned the pancakes."] }], loose: [{ id: "k1", at: iso(20 * H), day: yest, text: "Mat was going to price a trumpet case", after: yest }], ...o }));
+  seed(); let a = await ask("hey", "Did you find a trumpet case?");
+  check(/RECENT DAYS\n- Yesterday: Mat burned the pancakes\./.test(a.status) && /LOOSE ENDS\n- Mat was going to price a trumpet case/.test(a.status) && /RECENT DAYS is your own log/.test(a.sent.system[0].text), "2.45: he knows about yesterday");
+  a = await ask("not yet", "It'll keep."); check(/None to ask about right now/.test(a.status) && a.sent.messages.length === 3, "2.45: and doesn't ask again in the same sitting");
+  // a briefing, answered from the watch
+  store.delete("convo"); const real = globalThis.askReplies; globalThis.askReplies = ["Rain tomorrow. Did you see anyone today?"]; globalThis.askSent.length = 0;
+  r = await call("/briefing", { kind: "morning" });
+  check(/End with one short question about this[^"]*"[^"]*trumpet case/.test(JSON.stringify(globalThis.askSent[0].system).replace(/\\"/g, '"')) && JSON.parse(store.get("convo")).at(-1).device === "briefing", "2.45: the briefing asks one, and joins the conversation");
+  r = await call("/context"); check(/anyone today/.test(r.j.brief.text) && /pancakes/.test(r.j.recentDays) && typeof r.j.earlier === "string", "2.45: the phone gets it all too");
+  a = await ask("just Kevin", "Logged."); let m = a.sent.messages;
+  check(m.length === 3 && m[0].content === B.BRIEF_NOTE && /anyone today/.test(m[1].content) && /just Kevin$/.test(m[2].content), "2.45: his answer lands on the briefing's question");
+  a = await ask("thanks", "Any time."); m = a.sent.messages;
+  check(m.length === 5 && m.every((x, i) => x.role === (i % 2 ? "assistant" : "user")) && /anyone today/.test(m[1].content) && m[2].content === "just Kevin", "2.45: and stays in order after");
+  r = await call("/context"); check(r.j.brief === null, "2.45: an answered briefing isn't handed out again");
+  const old = JSON.parse(store.get("convo")).map((x) => ({ ...x, at: new Date(Date.parse(x.at) - 4 * H).toISOString() })); store.set("convo", JSON.stringify(old));
+  a = await ask("hey", "Hm."); check(a.sent.messages.length === 1, "2.45: an old briefing is over");
+  // earlier today (skipped just after 4 AM, when the day has only begun)
+  const hour = Number(new Date().toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false })) % 24;
+  if (hour !== 4) {
+    store.set("convo", JSON.stringify([{ role: "user", at: iso(20 * 60000), text: "I left my lunch at home" }, { role: "assistant", at: iso(20 * 60000 - 5), text: 'Tragic. <lights ref="l1" power="off"/>' }]));
+    a = await ask("what did I forget", "Lunch."); check(/EARLIER TODAY \(already handled\)\n- \d+:\d\d [AP]M, Mat: I left my lunch at home\n- [^\n]*you: Tragic\.\n/.test(a.status) && a.sent.messages.length === 1, "2.45: earlier today, with no tags in it");
+  }
+  r = await call("/memory", { action: "forget", text: "pancakes" }); check(r.j.removed !== 0 && !/pancakes/.test(store.get("diary")), "2.45: forget from the phone reaches the log");
+  // the route, and flags
+  r = await call("/diary", { drop: "k1" }); check(r.j.ok && r.j.loose.length === 0, "2.45: a loose end can be dropped");
+  r = await call("/diary", { clear: true }); check(r.j.days.length === 0 && r.j.last, "2.45: and all of it cleared");
+  check(S.lastExchange([{ role: "assistant", device: "briefing", at: iso(1000), text: "Rain." }]).said === "(his briefing)", "2.45: a flagged briefing says so");
+  // the clock: 4:07 AM, once
+  {
+    const RealDate = Date, off = -Number(/GMT([+-]\d+)/.exec(new Date().toLocaleString("en-US", { timeZone: "America/New_York", timeZoneName: "shortOffset" }))[1]);
+    const at = RealDate.parse(today + "T00:00:00Z") + 86400000 + off * H + 4 * H + 7 * 60000 + 5000;
+    globalThis.Date = class extends RealDate { constructor(...x) { x.length ? super(...x) : super(at); } static now() { return at; } };
+    const net = globalThis.fetch; let logs = 0;
+    globalThis.fetch = async (u, o = {}) => { if (String(u).includes("api.anthropic.com") && /write_log/.test(o.body || "")) { logs++; const b = JSON.parse(o.body); check(b.model === "claude-haiku-5-5" && b.tool_choice.name === "write_log" && /I left my lunch/.test(b.messages[0].content), "2.45: Haiku writes the log"); return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "write_log", input: { lines: ["Mat left his lunch at home."], loose: [], closed: [] } }], usage: { input_tokens: 900, output_tokens: 60 } })); } return net(u, o); };
+    try {
+      store.set("diary", JSON.stringify({ last: "", days: [], loose: [] })); store.set("convo", JSON.stringify([{ role: "user", at: new RealDate(at - 10 * H).toISOString(), text: "I left my lunch at home" }]));
+      await worker.scheduled({}, env, ctx); await settle(); await worker.scheduled({}, env, ctx); await settle();
+      check(logs === 1 && /lunch/.test(store.get("diary")) && store.get("sent:diary"), "2.45: the cron writes it once a night");
+    } finally { globalThis.Date = RealDate; globalThis.fetch = net; }
+  }
+  const len = S.CASES.length; check(len >= 160, "2.45: new questions on the report card (" + len + ")");
+  for (const k of ["diary", "convo", "ctx:warm", "sent:diary"]) store.delete(k);
 }
 
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");

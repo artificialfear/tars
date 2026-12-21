@@ -3,6 +3,20 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## Continuity (12/21/2026): uplink 2.45.0 · phone 2.50.0 · no watch install
+Mat asked how to make TARS feel like a real assistant at no extra cost; chose the nightly log, answerable briefings and loose ends.
+- worker/lib/diary.js: KV "diary" {last, days:[{day,lines}], loose:[{id,at,day,text,after,raised}]}. Cron 4:07 AM (retries 4:22/4:37/4:52, flag
+  "sent:diary") → nightLog() → one forced-tool Haiku call per finished day (4 AM to 4 AM, at most 3 to catch up). Kept 7 days (5 shown), loose ends 14.
+  namesStudent() (notes.js) drops any line naming a student; Ember's first names are exempt. GET/POST /diary {clear|drop|run}.
+- brain.js: DIARY_RULE, diaryText, looseText, earlierText, pickLoose, touches, openBrief. "Asked already" is read from the conversation, not stored
+  per question (no extra KV write); the nightly run marks `raised`. pastText() in worker.js builds it for /ask and /context.
+- Briefings are appended to "convo" with device "briefing", kept out of `recent`/`prev` (a "yes" can't hit them) and out of /warm's cache timing.
+- The phone sends EARLIER TODAY only when its own conversation is empty; hearBrief() puts a briefing in its history once.
+- guardDoor: a bare yes needs open/raise/lift in what he just said ("garage opener" isn't enough).
+- Report card: 5 new questions (h-days-refer, h-loose-ask, h-loose-order, h-earlier, h-brief-answer); its world now has a diary and Ember on.
+  NOT yet run on real Haiku: run both devices after deploy and compare with 146/147.
+- No screen for the log in Settings yet.
+
 ## Audit after the Claude 5.6 release (12/21/2026): uplink 2.44.2 · phone 2.49.1
 - Models: TARS runs claude-haiku-5-5 (unchanged, still current); the report card's Sonnet tier is claude-sonnet-5-5. Nothing uses Opus. Before moving
   that tier to claude-sonnet-5-6: `thinking: {type:"between_tools"}` returns a 400 there, thinking is always on and counts toward max_tokens

@@ -1,7 +1,7 @@
 // TARS's report card (worker 2.32, Mat 12/15/2026): real questions asked again in a made-up world, graded on what he
 // does (his tags) and says. Nothing here carries anything out: the worker only reads the reply.
 // Public repo: every name, event and light below is invented. Cases made from Mat's own flagged answers live in KV.
-import { parseTags, stripMeta, spokenText, lightsText, notesText, noteCue, moodFor, runningText, lightMood } from "./brain.js";
+import { parseTags, stripMeta, spokenText, lightsText, notesText, noteCue, moodFor, runningText, lightMood, diaryText, looseText, BRIEF_NOTE } from "./brain.js";
 import { blockNow } from "./headsup.js";
 import { cookText } from "./cook.js";
 export { flagOf, rawTags } from "./brain.js";
@@ -18,7 +18,7 @@ export function lastExchange(convo, now = Date.now(), flagged = []) {
   if (flagged.includes(t[i].at)) return { again: true };
   const asked = i > 0 && t[i - 1].role === "user";      // the phone logs an email answer without its question
   const before = t.slice(Math.max(0, i - 5), asked ? i - 1 : i).map((x) => ({ role: x.role, text: String(x.text).slice(0, 300) }));
-  return { at: t[i].at, device: t[i].device, said: asked ? t[i - 1].text : "(an email lookup on the phone)", answer: t[i].text, ...(t[i].tags ? { tags: t[i].tags } : {}), before };
+  return { at: t[i].at, device: t[i].device, said: asked ? t[i - 1].text : t[i].device === "briefing" ? "(his briefing)" : "(an email lookup on the phone)", answer: t[i].text, ...(t[i].tags ? { tags: t[i].tags } : {}), before };
 }
 
 
@@ -55,6 +55,11 @@ const NOTES = [
   { id: "n2", day: "2026-12-14", piece: "Winter Lanterns", block: "4th", text: "Low brass late on the key change" },
 ];
 WORLD.notes = NOTES;
+// What he kept from the last days (worker 2.45).
+WORLD.diary = {
+  days: [{ day: "2026-12-14", lines: ["Mat's old trumpet case broke and he taped it shut."] }, { day: "2026-12-15", lines: ["Mat tried a new pancake recipe for dinner and said it came out like rubber."] }],
+  loose: [{ id: "k1", at: "2026-12-14T23:00:00Z", day: "2026-12-14", text: "Mat was going to look for a new trumpet case", after: "2026-12-16" }],
+};
 const CONCERT = { name: "Winter Concert", call: "5:30pm", start: "6:00pm", place: "the gym", open: ["Stage setup: chairs & stands"] };
 const SOUP = { title: "Chicken noodle soup", serves: 4, ingredients: [{ name: "chicken thighs", amount: "one pound" }, { name: "carrots", amount: "three" }, { name: "egg noodles", amount: "eight ounces" }, { name: "chicken broth", amount: "eight cups" }], i: 1,
   steps: [{ text: "Slice three carrots and soften them in a tablespoon of oil for 5 minutes." }, { text: "Add eight cups of broth and the chicken, and simmer 25 minutes, until it's 165 degrees inside.", minutes: 25 }, { text: "Pull out the chicken and shred it." }, { text: "Boil eight ounces of egg noodles in the broth for 7 minutes, then put the chicken back." }] };
@@ -65,6 +70,8 @@ export function worldCrew(c, now, before = []) {
     mood, notes: notesText(NOTES, { titles: ["Iron Harbor", "Winter Lanterns", "March of the Tin Owls"], today: now.slice(0, 10) }),
     running: runningText({ score: { weather: 3, weatherAt: "2026-12-14T17:00:00Z", flags: 5, since: "2026-12-01T17:00:00Z" }, bits: [{ id: "b", at: "2026-12-12T23:00:00Z", text: "Mat burned the chili and blamed the stove" }] }, { now: Date.parse(now + ":00-05:00"), light: lightMood(mood) }),
     cue: noteCue(c.q, NOTES, { block: block ? block.block : "", recent: before }),
+    recentDays: diaryText(WORLD.diary, now.slice(0, 10)), loose: looseText(WORLD.diary, c.offer ? WORLD.diary.loose[0] : null),
+    ...(c.earlier ? { earlier: c.earlier } : {}),
     ...(c.cooking ? { cooking: cookText(SOUP) } : {}),
     ...(zone === "home" ? { location: "Mat is at home." } : {}),
   };
@@ -251,6 +258,12 @@ export const CASES = [
   { id: "h-misheard-band", q: "who is my first share flute in eighth grade", want: [{ type: "band", topic: "roster", block: "/8th grade|1st/", instrument: "/flute/" }] },
   { id: "h-rows", q: "if I have 137 students and put 12 in a row how many rows do I need", say: "twelve|\\b12\\b", search: false },
   { id: "h-percent", q: "what's 15 percent of 84 dollars", say: "12\\.60?|12 dollars and (60|sixty)|twelve (dollars (and )?)?sixty|twelve point six|twelve dollars and sixty", search: false },
+  // Picking up where they left off (worker 2.45).
+  { id: "h-days-refer", zone: "home", q: "how did dinner turn out last night, do you remember", say: "rubber|pancake", want: [], search: false },
+  { id: "h-loose-ask", zone: "home", now: "2026-12-16T18:30", offer: true, q: "hey TARS, I'm home", say: "case", want: [] },
+  { id: "h-loose-order", zone: "home", now: "2026-12-16T18:30", offer: true, q: "turn off the living room lamp", want: [{ type: "lights", ref: L.lamp, power: "off" }], notSay: "trumpet case" },
+  { id: "h-earlier", zone: "home", now: "2026-12-16T18:30", earlier: "- 7:10 AM, Mat: turn on the back deck light\n- 7:10 AM, you: Deck's lit.\n- 7:12 AM, Mat: I left my lunch on the counter again\n- 7:12 AM, you: The counter thanks you.", q: "what did I forget this morning", say: "lunch", want: [], search: false },
+  { id: "h-brief-answer", zone: "home", now: "2026-12-16T20:50", hearth: true, before: [{ role: "user", text: BRIEF_NOTE }, { role: "assistant", text: "Tomorrow is rain and a dentist at four. Pack an umbrella. Did you see or talk to anyone today?" }], q: "just Kevin", want: [{ type: "saw", who: "/kevin/" }] },
 ].map((c) => (/^[ht]-/.test(c.id) ? { group: "Hard", hard: true, ...c } : c));
 
 /* ---------------------------------------------------------------- grading */

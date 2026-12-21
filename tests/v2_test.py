@@ -544,6 +544,20 @@ try:
         check("25 minutes." in page.text_content("#log") and len(state["chat"]) == n_chat, "phone: yes starts the timer")
         page.evaluate("document.getElementById('vinylCode').value = 'family1'; document.getElementById('vinylLink').click()"); page.wait_for_timeout(600)
         check(page.evaluate("document.getElementById('vinylCode').value") == "" and "can log spins" in page.text_content("#vinylOut"), "phone: the passcode is saved and cleared")
+        # picking up where they left off (2.50)
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        page.evaluate("""(at) => { history.length = 0; lastSent = {}; ctxCache.at = Date.now() + 1e6; ctxCache.cooking = "";
+          ctxCache.past = { days: "- Yesterday: Mat burned the pancakes.", loose: "- Mat was going to price a trumpet case", earlier: "- 7:12 AM, Mat: I left my lunch at home", brief: { text: "Rain tomorrow. Did you see anyone today?", at } }; }""", now)
+        state["replies"].append(["Kevin. Logged."]); page.evaluate("handleUtterance('just Kevin')"); page.wait_for_timeout(1500)
+        m = state["chat"][-1]["messages"]; st = m[-1]["content"][0]["text"]
+        check(len(m) == 3 and "anyone today" in m[1]["content"] and m[2]["content"][1]["text"] == "just Kevin", "phone: his answer lands on the briefing's question")
+        check(all(x in st for x in ("RECENT DAYS\n- Yesterday: Mat burned", "LOOSE ENDS\n- Mat was going", "EARLIER TODAY (already handled)")) and "RECENT DAYS is your own log" in state["chat"][-1]["system"][0]["text"], "phone: he knows the last days, loose ends and earlier today")
+        page.evaluate("ctxCache.past.earlier += '\\n- 8:00 PM, Mat: just Kevin'")
+        state["replies"].append(["Any time."]); page.evaluate("handleUtterance('thanks')"); page.wait_for_timeout(1500)
+        m = state["chat"][-1]["messages"]; st = m[-1]["content"][0]["text"]
+        check(len(m) == 5 and "RECENT DAYS" not in st and "EARLIER TODAY" not in st and "LOOSE ENDS" not in st, "phone: and doesn't resend them every turn")
+        page.evaluate("history.length = 0; lastSent = {}; ctxCache.past = null"); state["replies"].append(["Hm."]); page.evaluate("handleUtterance('hello there')"); page.wait_for_timeout(1500)
+        check("RECENT DAYS" not in json.dumps(state["chat"][-1]), "phone: an older uplink changes nothing")
         check(not errors, "no page errors " + "; ".join(errors))
         b.close()
 finally:

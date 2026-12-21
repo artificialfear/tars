@@ -14,6 +14,7 @@
 //   GET  /calendar?days=N     events from all calendars (Google API with ids; iCal feed as fallback)
 //   POST /calendar/add | /calendar/update | /calendar/delete
 //   GET/POST /memory          things Mat asked TARS to remember
+//   GET/POST /diary           his log of the last days and the loose ends (2.45)
 //   GET  /logs, POST /log     problem log (kept 14 days)
 //   GET  /usage               spend this month, Fish credit, Anthropic credit estimate, warnings
 //   GET/POST /settings        briefing schedule, credit thresholds, Anthropic balance
@@ -60,9 +61,10 @@ import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
 import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
-import { listNotes, addNote, doneNote, getRunning, bumpScore, addBit } from "./lib/notes.js";
+import { listNotes, addNote, doneNote, getRunning, bumpScore, addBit, namesStudent } from "./lib/notes.js";
 import { vinylReady, canSpin, vinylLookup, spin, pingVault, validVaultUrl, dropVault } from "./lib/vinyl.js";
 import { getCook, startCook, stepCook, cookText } from "./lib/cook.js";
+import { getDiary, writeDiary, forgetDiary, ROLLOVER_H } from "./lib/diary.js";
 import { patterns, patternsIntro, readShow } from "./lib/patterns.js";
 import { bandReady, bandLookup, validSheetId, bandWarm, bandCheck } from "./lib/band.js";
 import { addTrace, summarize, summaryText } from "./lib/perf.js";
@@ -73,7 +75,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.44.2";
+const VERSION = "2.45.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -341,9 +343,9 @@ export default {
               items = items.filter((m) => m.id !== body.id);
             } else if (body.action === "forget") {
               const words = String(body.text || "").toLowerCase().split(/\W+/).filter((w) => w.length > 2);
-              const before = items.length;
+              const before = items.length, logged = await forgetDiary(env, body.text, { put: kvPutRetry }).catch(() => 0);
               items = items.filter((m) => { const t = m.text.toLowerCase(); return !(words.length && words.filter((w) => t.includes(w)).length >= Math.ceil(words.length * 0.6)); });
-              if (items.length === before) return json({ ok: true, removed: 0, items });
+              if (items.length === before) return json({ ok: true, removed: logged, items });
             } else if (body.action === "clear") {
               items = [];
             }
@@ -511,7 +513,7 @@ export default {
           } catch (e) { log("routines", e.message); return json({ error: e.message }, 502); }
         }
         case "/context": {
-          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew, house, vinyl, cook] = await Promise.all([
+          const [alarms, routines, loc, band, crawl, places, phones, youtube, hub, crew, house, vinyl, cook, diary] = await Promise.all([
             listAlarms(env).catch(() => []),
             homeReady(env) ? routineSummaries(env).catch(() => null) : null,
             homeReady(env) ? whereIsMat(env).catch(() => null) : null,
@@ -525,10 +527,12 @@ export default {
             houseItems(env).catch(() => null),
             vinylReady(env).catch(() => false),
             getCook(env).catch(() => null),
+            getDiary(env).catch(() => null),
           ]);
+          const past = pastText(env, tz, diary, crew ? crew.convo || [] : [], { mood: crew ? crewText(crew, loc).mood : "", phone: true });
           const tone = crew && crewText(crew, loc);
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
-            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, cooking: cookText(cook), hearth: !!(await getHearth(env).catch(() => null)) });
+            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, ...(env.KV ? past : {}), cooking: cookText(cook), hearth: !!(await getHearth(env).catch(() => null)) });
         }
         // Ember (worker 2.42): Mat's people. GET = the board; POST {setup} | {log:{who,how,at}} | {undo:id|true} | {person} | {remove:id} | {spouse}.
         case "/hearth": {
@@ -654,6 +658,17 @@ export default {
           const opt = { put: kvPutRetry, ...(await noteOpts(env, tz)) };
           if (body.done) { const r = await doneNote(env, body.done, opt); return json({ ok: true, done: r.done }); }
           const r = await addNote(env, body, opt); return json({ ok: true, note: r.note });
+        }
+        // What he keeps of the last days (worker 2.45). GET; POST {clear:true} | {drop:"k1"} | {run:true} (write up finished days now).
+        case "/diary": {
+          if (!env.KV) return json({ error: "Storage isn't set up." }, 400);
+          if (request.method === "POST") {
+            const d = await getDiary(env);
+            if (body.clear) await kvPutRetry(env, "diary", JSON.stringify({ last: new Date().toISOString(), days: [], loose: [] }));
+            else if (body.drop) await kvPutRetry(env, "diary", JSON.stringify({ ...d, loose: d.loose.filter((l) => l.id !== String(body.drop)) }));
+            else if (body.run) { try { await nightLog(env, tz); } catch (e) { log("diary", e.message); return json({ error: e.message }, 502); } }
+          }
+          return json({ ok: true, ...(await getDiary(env)) });
         }
         case "/patterns": {
           try { return json({ ok: true, text: patternsIntro + await patterns(env, { today: fmtWall(toWall(new Date(), tz), true), notes: await listNotes(env) }) }); }
@@ -1353,6 +1368,33 @@ function crewText(crew, loc) {
   const zone = String((loc && loc.zone) || "").toLowerCase(), mood = brain.moodFor({ ...crew, zone });
   return { mood, notes: brain.notesText(crew.notes, { titles: (crew.show && crew.show.pieces) || [], today: crew.ymd }), running: brain.runningText(crew.running, { convo: crew.convo || [], light: brain.lightMood(mood) }) };
 }
+/* ---- picking up where they left off (worker 2.45) ---- */
+// The day a moment belongs to: 1 AM is still last night.
+const logDay = (at, tz) => fmtWall(toWall(new Date(Date.parse(at) - ROLLOVER_H * 3600000), tz), true);
+const HISTORY_MS = 15 * 60000;      // how far back /ask carries the conversation itself
+// → { recentDays, loose, earlier, brief } for the status block. phone: the app keeps its own conversation while it's open and uses
+// "earlier" only when it starts fresh, so its own newest turns are in it too (it picks up the watch's newest by itself).
+function pastText(env, tz, diary, convo, { mood = "", phone = false } = {}) {
+  const now = Date.now(), today = logDay(new Date(now).toISOString(), tz), talk = convo.filter((t) => t.device !== "briefing"), lastAt = talk.length ? Date.parse(talk[talk.length - 1].at) : 0;
+  const offer = diary && now - lastAt >= HISTORY_MS && !brain.sternMood(mood) ? brain.pickLoose(diary.loose, convo, today, now) : null;
+  const old = talk.filter((t) => logDay(t.at, tz) === today && (now - Date.parse(t.at) >= HISTORY_MS || (phone && t.device !== "watch")));
+  const b = brain.openBrief(convo, now);
+  return { recentDays: brain.diaryText(diary, today), loose: brain.looseText(diary, offer), earlier: brain.earlierText(old, (at) => clock12(fmtWall(toWall(new Date(at), tz)))), brief: b && !talk.some((t) => t.role === "user" && t.at > b.at) ? { text: b.text, at: b.at } : null };
+}
+// The nightly write-up: one small Claude call for each finished day with conversation in it (usually one).
+async function nightLog(env, tz) {
+  const [convo, roster, hearth] = await Promise.all([kvGet(env, "convo", []), rosterNames(env), getHearth(env).catch(() => null)]);
+  const known = ((hearth && hearth.people) || []).map((p) => String(p.name || "").split(/\s+/)[0]).filter(Boolean);
+  const ask = async (prompt, tool) => {
+    const r = await callClaude(env, { model: model(env), max_tokens: 700, thinking: { type: "disabled" }, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages: [{ role: "user", content: prompt }] });
+    if (!r.ok) throw new Error("Claude " + r.status + ": " + (await r.text()).slice(0, 160));
+    const j = await r.json(); if (j.usage) { const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 }; addUsage(u, j.usage); await recordSpend(env, u).catch(() => {}); }
+    const t = (j.content || []).find((b) => b.type === "tool_use"); if (!t || j.stop_reason === "max_tokens") throw new Error("no log came back");
+    return t.input;
+  };
+  return writeDiary(env, { convo, today: logDay(new Date().toISOString(), tz), dayOf: (at) => logDay(at, tz), label: (d) => dayLabel(d, ""), dates: (d) => dateKey(d, 8), ask, isPrivate: (t) => namesStudent(t, roster, known), put: kvPutRetry });
+}
+
 async function noteOpts(env, tz) {
   const [s, show] = await Promise.all([getSettings(env), kvGet(env, "hub:show", null)]), c = classNow(tz, s, show);
   return { today: c.ymd, block: c.block ? c.block.block : "", titles: (show && show.pieces) || [] };
@@ -1363,7 +1405,7 @@ function askSystem(env, slow, homeOn, device) {
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
     phones: homeOn && !!(slow.phones && slow.phones.length), youtube: !!slow.youtube, hub: !!slow.hub, roster: slow.roster || [],
-    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, vinyl: !!slow.vinyl, cook: !!env.KV, hearth: !!slow.hearth, device });
+    notes: !!env.KV, patterns: !!slow.band, running: !!env.KV, house: slow.house || null, vinyl: !!slow.vinyl, cook: !!env.KV, hearth: !!slow.hearth, diary: !!env.KV, device });
 }
 
 function askTools(tz) {
@@ -1380,7 +1422,8 @@ async function warmUp(env, body, log) {
   // When Claude was last asked: the newest conversation turn, or the last priming (kept in the warm copy itself),
   // so no "claude:at" key is written on every question (worker 2.29: 1,000 KV writes a day on the free plan).
   const [convo, prevWarm] = await Promise.all([kvGet(env, "convo", []).catch(() => []), kvGet(env, "ctx:warm", null).catch(() => null)]);
-  const last = Math.max(convo.length ? Date.parse(convo[convo.length - 1].at) || 0 : 0, (prevWarm && prevWarm.primedAt) || 0);
+  const asked = convo.filter((t) => t.device !== "briefing").pop();      // a briefing doesn't put his instructions in the cache
+  const last = Math.max(asked ? Date.parse(asked.at) || 0 : 0, (prevWarm && prevWarm.primedAt) || 0);
   const coldCache = Date.now() - last > 4 * 60000;
   await env.KV.put("ctx:warm", JSON.stringify({ at: Date.now(), homeOn, v, primedAt: coldCache && env.ANTHROPIC_API_KEY ? Date.now() : (prevWarm && prevWarm.primedAt) || 0 }), { expirationTtl: 600 });
   let primed = false;
@@ -1420,7 +1463,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
   const tz = tzOf(env);
   const every = CASES.concat(await kvGet(env, "score:cases", []));
   const list = Array.isArray(ids) ? every.filter((c) => ids.includes(c.id)).slice(0, 8) : every.slice(Math.max(0, Number(from) || 0)).slice(0, Math.max(1, Math.min(8, Number(n) || 6)));
-  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, house: WORLD.house, vinyl: true, cook: true, device });
+  const system = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: WORLD.roster, notes: true, patterns: true, running: true, house: WORLD.house, vinyl: true, cook: true, hearth: true, diary: true, device });
   const usage = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
   const once = async (c) => {
     const now = c.now || WORLD.now, today = now.slice(0, 10);
@@ -1516,7 +1559,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const homeOn = homeReady(env);
   // The slow parts (Google, Home Assistant, weather…) come from /warm when the watch fetched them in the last
   // 30 s while Mat was talking; the quick ones (memory, conversation, timers) are always read fresh.
-  const [slow, memory, persona, convo, alarms, places, cook] = await Promise.all([
+  const [slow, memory, persona, convo, alarms, places, cook, diary] = await Promise.all([
     slowContext(env, tz, homeOn, true),
     env.KV ? kvGet(env, "memory", []) : null,
     env.KV ? kvGet(env, "persona", null) : null,
@@ -1524,6 +1567,7 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     env.KV ? listAlarms(env).catch(() => []) : [],
     env.KV ? listPlaces(env).catch(() => []) : [],
     getCook(env).catch(() => null),
+    getDiary(env).catch(() => null),
   ]);
   const { weather, cal, home, media, gmail, routines, loc, band, crawl, youtube, hub } = slow;
   const phones = slow.phones || [];
@@ -1536,7 +1580,9 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const system = askSystem(env, slow, homeOn, body.device || "watch");
   const crew = env.KV ? await crewParts(env, tz, slow).catch((e) => { log("crew", e.message); return null; }) : null;
   const tone = crew ? crewText({ ...crew, convo }, loc) : {};
+  const past = env.KV ? pastText(env, tz, diary, convo || [], { mood: tone.mood }) : {};
   const status = brain.statusBlock({
+    recentDays: past.recentDays, loose: past.loose, earlier: past.earlier,
     notes: tone.notes, mood: tone.mood, running: tone.running, cooking: cookText(cook),
     cue: crew ? brain.noteCue(userText, crew.notes, { block: crew.block ? crew.block.block : "", recent: (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 60 * 60000) }) : "",
     nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8, smallHours(fmtWall(nowWall))), weather,
@@ -1548,11 +1594,16 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
     phones: homeOn ? phones : undefined,
   });
   // History: the shared log (phone and watch) from the last 15 minutes; else whatever the device sent.
-  const recent = (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 15 * 60000);
+  const recent = (convo || []).filter((t) => t.device !== "briefing" && Date.now() - Date.parse(t.at) < HISTORY_MS);
   const source = recent.length ? recent : (Array.isArray(body.history) ? body.history : []);
-  const history = source.slice(-8)
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.text || "").trim())
-    .map((m) => ({ role: m.role, content: String(m.text).slice(0, 2000) }));
+  const turns = source.slice(-8).filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.text || "").trim());
+  // A briefing from the last three hours goes in where it was sent, so "just Kevin" answers what it asked (worker 2.45).
+  const brief = brain.openBrief(convo);
+  if (brief) {
+    const next = turns.findIndex((t) => t.at > brief.at), i = next < 0 ? turns.length : turns[next].role === "user" ? next : 0;
+    turns.splice(i, 0, { role: "user", text: brain.BRIEF_NOTE }, { role: "assistant", text: brief.text });
+  }
+  const history = turns.map((m) => ({ role: m.role, content: String(m.text).slice(0, 2000) }));
   while (history.length && history[0].role !== "user") history.shift();
   const messages = [...history, { role: "user", content: status + "\n\n" + userText }];
 
@@ -1820,7 +1871,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
         const items = await kvGet(env, "memory", []);
         const left = brain.forgetNotes(items, t.text);
         if (left.length !== items.length) await kvPutRetry(env, "memory", JSON.stringify(left));
-        act("forget", left.length !== items.length, t.text);
+        const logged = await forgetDiary(env, t.text, { put: kvPutRetry }).catch(() => 0);
+        act("forget", left.length !== items.length || logged > 0, t.text);
       } else if ((t.type === "event" || t.type === "reminder") && calWrite) {
         const ev = brain.calendarBody(t, calendars);
         if (!ev) { act(t.type, false, "couldn't read the date or time"); extra.push("I couldn't read the date or time, so nothing was added."); continue; }
@@ -2064,7 +2116,7 @@ async function makeBriefing(env, kind, persona) {
   const nowWall = toWall(new Date(), tz);
   const today = fmtWall(nowWall, true);
   const dayName = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-  const [weather, cal, memory, alarms, board, hearth] = await Promise.all([
+  const [weather, cal, memory, alarms, board, hearth, diary, convo] = await Promise.all([
     weatherFor(env, 3).catch(() => "Weather unavailable."),
     readAllCalendars(env, tz, 7).catch(() => ({ events: [] })),
     kvGet(env, "memory", []),
@@ -2072,22 +2124,27 @@ async function makeBriefing(env, kind, persona) {
     // The quest board in The Crawl (2.23), when it's connected.
     crawlReady(env).then((on) => on ? getSettings(env).then((s) => crawlBoard(env, s.crawl.uid, today)) : "").catch(() => ""),
     getHearth(env).catch(() => null),
+    getDiary(env).catch(() => null),
+    kvGet(env, "convo", []).catch(() => []),
   ]);
   // Ember (2.42): the evening wrap-up ends by asking who he saw or talked to today, and names the dimmest lantern.
   const dim = hearth && kind === "evening" ? dimmest(hearthBoard(hearth, today, Date.now(), tzOf(env))) : null;
   const bdays = hearth ? birthdaysSoon(hearthBoard(hearth, today, Date.now(), tzOf(env)), kind === "evening" ? [1] : [0, 1]) : [];
   const bdayNote = bdays.length ? " Birthdays (say it in one short line): " + birthdayLine(bdays) : "";
   const hearthNote = hearth && kind === "evening" ? " End with one short question asking whether he saw or talked to anyone today (so you can log it)" + (dim ? `, and mention that it's been ${dim.days === null ? "a while" : dim.days + " days"} since he talked to ${dim.name}` : "") + ". Never mention his wife Emily, date nights or gifts." : "";
+  // One loose end from the last days (2.45), unless the evening already ends on Ember's question.
+  const loose = hearthNote || !diary ? null : brain.pickLoose(diary.loose, convo, today);
+  const looseNote = loose ? ` End with one short question about this, which he mentioned the other day: "${loose.text}". Ask how it went or whether it's done, in a few words.` : "";
   const events = briefingCalendar(cal.events || [], today);
   const mem = memory.length ? memory.map((m) => "- " + m.text).join("\n") : "Nothing saved.";
   const humor = persona && Number.isFinite(Number(persona.humor)) ? Number(persona.humor) : 75;
   const task = kind === "evening"
     ? "Write Mat's evening wrap-up: tomorrow's first event and when he needs to be up and out, tomorrow's weather (what to wear or bring), any reminders set for tomorrow, and anything to prepare tonight."
-      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "") + hearthNote + bdayNote
+      + (board ? " From his quest board: in one short sentence, what's overdue or due tomorrow (name one or two)." : "") + hearthNote + looseNote + bdayNote
     : "Write Mat's morning briefing for TODAY: today's weather (what to wear or bring), today's events with times in order, and one heads-up about the next few days if something notable is coming."
-      + (board ? " From his quest board: in one short sentence, what's overdue or due today (a count, and name one or two)." : "");
+      + (board ? " From his quest board: in one short sentence, what's overdue or due today (a count, and name one or two)." : "") + looseNote;
   const questNote = board ? " Quests: skip habits and everyday routines (brushing teeth, coffee, lunches, pushups, water); only mention real tasks. If none are overdue or due, say nothing about quests." : "";
-  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most ${board || hearth ? "six" : "five"} short sentences and under ${(board ? 85 : 70) + (hearth ? 15 : 0)} words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.${questNote}`;
+  const system = `You are TARS, the dry, deadpan robot from Interstellar, acting as Mat's personal assistant (humor setting ${humor}%). ${task} It will be read aloud and shown in a phone notification: plain spoken sentences, no lists, no markdown, no emoji, at most ${board || hearth || loose ? "six" : "five"} short sentences and under ${(board ? 85 : 70) + (hearth || loose ? 15 : 0)} words, times said naturally ("four thirty"). Only mention events that are listed, each on the day it's listed under: "today" means only the events under the Today heading. When you name another day, copy its weekday from its heading or the date key. Don't comment on what time the briefing is being given. Use saved notes only if relevant to the days covered, and find a note's date in the date key.${questNote}`;
   const user = `Today is ${dayName} (${today}), local time ${fmtWall(nowWall).slice(11)}.\n\nDATE KEY (use these weekday names; never work out a weekday yourself):\n${dateKey(today, 8)}\n\n${weather}\n\nCALENDAR (next 7 days, grouped by day):\n${events}\n\nTIMERS AND REMINDERS:\n${alarmsText(alarms, tz)}\n\nSAVED NOTES:\n${mem}${board ? "\n\nQUEST BOARD (The Crawl):\n" + board : ""}`;
   const r = await callClaude(env, { model: model(env), max_tokens: 400, thinking: { type: "disabled" }, output_config: { effort: "low" }, system, messages: [{ role: "user", content: user }] });
   const j = await r.json();
@@ -2096,6 +2153,8 @@ async function makeBriefing(env, kind, persona) {
   const text = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join(" ").trim();
   const b = { text, kind, at: new Date().toISOString(), date: today };
   if (env.KV) await env.KV.put("briefing:latest", JSON.stringify(b));
+  // He can answer it: it's part of the conversation now (2.45).
+  if (text) await appendConvo(env, [{ role: "assistant", text }], "briefing").catch((e) => writeLog(env, "briefing", "not in the conversation: " + e.message));
   return b;
 }
 
@@ -2342,6 +2401,12 @@ async function runSchedule(env) {
     minutes % 4 === 1 && minutes >= 6 * 60 && minutes < 22 * 60 && env.GOOGLE_REFRESH_TOKEN ? step("band-warm", () => bandWarm(env)) : null,
     minutes % 15 === 8 ? step("health", () => healthCheck(env, minutes)) : null,
     step("hearth", () => hearthSchedule(env, tz, wall, today, minutes)),
+    // 4:07 AM: write up the day that just ended. Tried again at 4:22, 4:37 and 4:52 if it didn't work (worker 2.45).
+    minutes >= ROLLOVER_H * 60 && minutes < (ROLLOVER_H + 1) * 60 && minutes % 15 === 7 ? step("diary", async () => {
+      if ((await env.KV.get("sent:diary")) === today) return;
+      await nightLog(env, tz);
+      await env.KV.put("sent:diary", today, { expirationTtl: 3 * 86400 });
+    }) : null,
     HEADS_UPS_ON && s.headsUp.enabled ? step("headsup", () => headsUpCheck(env, tz, s, wall, today, dow, minutes)) : null,
   ]);
   const due = (sched) => {
