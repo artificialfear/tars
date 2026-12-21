@@ -469,6 +469,23 @@ env.HA_TOKEN = "tok";
   r = await call("/ask", { text: "is the garage open" }); const st2 = globalThis.askSent.pop();
   check(/Garage Door \(Garage\): open for 25 minutes/.test(st2.messages[st2.messages.length - 1].content), "ask: open door says for how long");
   garageState = "closed";
+  // 12/21: a door tag he didn't ask for (e.g. from a web page or an invite) is held; a yes opens it; closing isn't held.
+  globalThis.askReplies = ['Sunny. <door ref="d1" action="open"/>'];
+  haCalls.length = 0; r = await call("/ask", { text: "what's the weather" });
+  check(!haCalls.some((c) => c.url.includes("/services/cover/")) && /Open the garage door\?/.test(r.j.text), "ask: an unasked door tag is held and asked about: " + r.j.text);
+  haCalls.length = 0; r = await call("/ask", { text: "yes" });
+  check(haCalls.some((c) => c.url.endsWith("/services/cover/open_cover")), "ask: a yes then opens it");
+  check(!brain.guardDoor('<door ref="d1" action="open"/>', "open it", "The garage is closed.").plan && !brain.guardDoor('<door ref="d1" action="close"/>', "good night", "").plan && !!brain.guardDoor('<door ref="d1" action="open"/>', "yes", "Want the news?").plan, "brain: guardDoor follow-ups");
+  globalThis.askReplies = [""];
+  r = await call("/ask", { text: "tell me something" }); check(r.j.text !== "Copy." && /Say it again/.test(r.j.text), "ask: an empty answer isn't Copy");
+  {
+    const { SYSTEM_MAX } = await import("../worker/worker.js");
+    const full = brain.systemPrompt({ home: true, calWrite: true, memory: true, gmail: true, search: true, band: true, routines: true, crawl: true, places: true, phones: true, youtube: true, hub: true, roster: Array(180).fill("Firstname Longlastname"), notes: true, patterns: true, running: true, house: [{ name: "x" }], vinyl: true, cook: true, hearth: true, calendars: [], device: "phone" });
+    const at = calls.length; await call("/chat", { system: [{ type: "text", text: full, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: "hi" }] });
+    const sentChat = calls.slice(at).find((c) => c.url.includes("api.anthropic.com"));
+    check(sentChat && JSON.parse(sentChat.opts.body).system[0].text === full, "/chat passes the phone's prompt on uncut");
+    check(full.length < SYSTEM_MAX * 0.75, "the phone's whole prompt fits under the uplink's cap: " + full.length);
+  }
   globalThis.askReplies = ['What if? <door ref="d1" action="open"/>'];
   haCalls.length = 0; r = await call("/ask", { text: "what would happen if I opened the garage" });
   check(!haCalls.some((c) => c.url.includes("/services/cover/")), "ask: a what-if never moves the door");

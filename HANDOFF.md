@@ -3,6 +3,16 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## Audit after the Claude 5.6 release (12/21/2026): uplink 2.44.2 · phone 2.49.1
+- Models: TARS runs claude-haiku-5-5 (unchanged, still current); the report card's Sonnet tier is claude-sonnet-5-5. Nothing uses Opus. Before moving
+  that tier to claude-sonnet-5-6: `thinking: {type:"between_tools"}` returns a 400 there, thinking is always on and counts toward max_tokens
+  (1024 is too low), and changing earlier turns can return a 400.
+- cleanSystem() cut each system block at 20,000 characters while the phone's prompt was about 28,000-30,000. Now SYSTEM_MAX (80,000), with a test.
+  The report card builds its prompt on the uplink, so it never saw the cut: phone scores before this don't reflect the real phone.
+- brain.guardDoor(reply, text, prevText): <door action="open"> runs only if Mat's words mention the garage/door/gate, or are a yes/"open it" after an answer
+  that did; otherwise it's held as a plan. Worker and phone. Closing isn't held.
+- Open: no limit on wrong access codes (LIGHTS_CODE can open the garage); a Cloudflare rate limit is the likely fix.
+
 ## Ember on the watch (12/19/2026): watch build 53
 - EmberTileService (three dimmest, from GET /hearth cached in prefs "ember"/"emberAt", refetched when older than 10 min; freshness 30 min;
   resources = every ember_<pid>.png, RES_VERSION "ember1") → EmberActivity (Views; Emily first, then dimmest first; tap a card for

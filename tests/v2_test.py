@@ -278,6 +278,15 @@ try:
         page.fill("#typeInput", "open the garage"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1200)
         hm = [b for (pth, b) in state["posts"] if pth == "/home"]
         check(hm[-1] == {"door": "cover.garage_door", "action": "open"} and "Opening: Garage Door" in page.text_content("#log") and "<door" not in page.text_content("#log"), "door tag opens the garage: %s" % (hm[-1] if hm else None))
+        # 12/21: a door tag he didn't ask for is held, and a yes opens it.
+        n = len(hm)
+        state["replies"].append(['Sunny. <door ref="d1" action="open"/>'])
+        page.fill("#typeInput", "what's the weather"); page.press("#typeInput", "Enter"); page.wait_for_timeout(2500)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check(not any("door" in x for x in hm[n:]) and "Open the garage door?" in page.text_content("#log"), "an unasked door tag is held on the phone")
+        page.fill("#typeInput", "yes"); page.press("#typeInput", "Enter"); page.wait_for_timeout(1500)
+        hm = [b for (pth, b) in state["posts"] if pth == "/home"]
+        check([x for x in hm[n:] if "door" in x] == [{"door": "cover.garage_door", "action": "open"}], "a yes then opens it on the phone")
         # A routine with a song: one word, whatever the model wrote, and no more listening over the music.
         n_ws = len(state["ws_texts"])
         page.evaluate("convo.active = true")

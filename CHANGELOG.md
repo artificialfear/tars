@@ -1,5 +1,11 @@
 # Changelog
 
+## Audit fixes (worker 2.44.2, app 2.49.1, 2026-12-21)
+- The phone's TARS now gets all of his instructions. The uplink was cutting them at 20,000 characters, so his rules for lights, the
+  garage, the Hub, Ember and briefings never arrived (the watch wasn't affected).
+- The garage door only opens by voice when you asked about it. If anything else makes TARS try, he asks first; "yes" opens it. Closing is unchanged.
+- When Claude sends back an empty answer on the watch, TARS says so instead of "Copy."
+
 ## One Garage room (app 2.49.0, 2026-12-20)
 - House Lights showed Garage twice (the garage light's room and the door's card). The door now joins the Garage room as a tile
   ("Garage Door · CLOSED · HOLD TO OPEN"); a door with no matching room still gets its own card.
