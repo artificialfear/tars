@@ -730,6 +730,18 @@ export function briefCue(brief) {
   const q = (String(brief || "").match(/[^.!?]*\?/g) || []).pop();
   return q ? `HE'S ANSWERING YOUR BRIEFING\nIt asked: "${q.trim()}" His next words are probably the answer, however short. Treat them as the whole sentence: if he names someone, he saw or talked to them, so log it with the usual tag. If he's clearly on to something else, just answer that.` : "";
 }
+// "Just Kevin" after "did you see or talk to anyone today?": Haiku asked "call or visit?" nearly every time (12/21), so names alone
+// are logged here. names: Ember's people. Anything beyond names and a few plain words is his to answer. → the reply, or "".
+export function briefAnswer(text, brief, names = []) {
+  const q = (String(brief || "").match(/[^.!?]*\?/g) || []).pop() || "";
+  if (!/\b(?:any(?:one|body)|who)\b/i.test(q) || !/\b(?:see|saw|seen|talk|talked|spoke|speak|touch)\b/i.test(q)) return "";
+  let t = " " + plain(text) + " "; const who = [];
+  for (const n of [...names].sort((a, b) => b.length - a.length)) { const k = " " + plain(n) + " "; if (k.trim() && t.includes(k)) { who.push([t.indexOf(k), n]); t = t.split(k).join(" , "); } }
+  if (!who.length || !/^(?:\s|,|\b(?:just|only|yes|yeah|yep|well|i|we|saw|seen|see|talked|spoke|spoken|talk|called|call|texted|text|visited|met|to|with|and|my|tars|today|earlier|tonight|this|morning|afternoon|evening|on|the|phone)\b)*$/.test(t)) return "";
+  const how = /\b(?:called|call|phone)\b/.test(t) ? "call" : /\b(?:texted|text)\b/.test(t) ? "text" : /\b(?:saw|seen|see|visited|met)\b/.test(t) ? "visit" : "other";
+  const list = who.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  return tagOf("saw", { who: list.join(", "), how }) + (list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list[list.length - 1] : list[0]) + ". Logged.";
+}
 // About to rehearse something with open notes: what TARS must bring back with his answer. Found here, not left to the model.
 const REHEARSE_RE = /\b(rehears\w*|run(?:ning)?|start(?:ing)?|work(?:ing)? on|play(?:ing)?|practic\w*|do(?:ing)?|moving (?:on )?to|move (?:on )?to|next up|up next|pull(?:ing)? (?:out|up)|get(?:ting)? out|going (?:to|over|through)|go (?:over|through)|hit(?:ting)?|time for|minutes?)\b/;
 export function noteCue(text, notes, { block = "", recent = [] } = {}) {

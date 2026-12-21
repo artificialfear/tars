@@ -1,7 +1,7 @@
 # Changelog
 
-## Report card fixes (worker 2.45.1, app 2.50.1, 2026-12-21)
-- A short answer to a briefing is logged more reliably, a rehearsal note keeps its piece, and "what does fourth block need to work on"
+## Report card fixes (worker 2.45.2, app 2.50.2, 2026-12-21)
+- "Just Kevin" after "Did you see or talk to anyone today?" is logged in Ember right away, without asking how. A rehearsal note keeps its piece, and "what does fourth block need to work on"
   is answered from your notes.
 
 ## Picking up where you left off (worker 2.45.0, app 2.50.0, 2026-12-21)

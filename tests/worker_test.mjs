@@ -1888,6 +1888,17 @@ env.HA_TOKEN = "tok";
   const two = fx('<remember>Mat\'s flutes need to breathe before measure 12</remember><note text="Flutes: breathe before measure 12"/>Noted.', "flutes need to breathe together before measure 12"); check(two.length === 1 && two[0].text === "Flutes: breathe before measure 12", "2.45.1: one remark, one note");
   check(/FROM YOUR REHEARSAL NOTES[\s\S]*Low brass/.test(B.noteCue("what does fourth block need to work on", ns)) && !/Trumpets/.test(B.noteCue("what does fourth block need to work on", ns)) && !B.noteCue("who needs to work on pass-offs in fourth block", ns) && !B.noteCue("what do I need to work on today", ns), "2.45.1: his notes are put in front of him");
   check(/It asked: "Did you see anyone today\?"/.test(B.briefCue("Rain at 4. Did you see anyone today?")) && B.briefCue("Rain tomorrow.") === "", "2.45.1: the briefing's question goes with his answer");
+  {      // names alone, after the briefing's question (2.45.2)
+    const Q = "Rain at 4. Did you see or talk to anyone today?", P = ["Mom", "Kevin", "Chris", "Chris White"], ba = (t, q = Q) => B.briefAnswer(t, q, P);
+    check(ba("just Kevin") === '<saw who="Kevin" how="other"/>Kevin. Logged.' && /who="Mom, Chris White" how="call"/.test(ba("I called mom and Chris White")) && /how="visit"/.test(ba("yeah, saw Kevin today")), "2.45.2: names are logged: " + ba("just Kevin"));
+    check(!ba("no") && !ba("nobody") && !ba("Kevin hates rain") && !ba("I didn't see Kevin") && !ba("I'm calling Kevin later") && !ba("what's Kevin's number") && !ba("Dave") && !ba("Kevin", "Did you find a case?") && !ba("Kevin", "Pack an umbrella."), "2.45.2: and nothing else is");
+    const h0 = store.get("hearth"); store.set("hearth", JSON.stringify({ v: 1, people: [{ id: "kevin", name: "Kevin", days: 14 }], spouse: null, log: [], seen: {} }));
+    store.delete("ctx:warm"); store.set("convo", JSON.stringify([{ role: "assistant", device: "briefing", at: iso(60000), text: Q }]));
+    r = await call("/context"); check(r.j.people.join() === "Kevin", "2.45.2: the phone gets the names with the briefing");
+    globalThis.askSent.length = 0; r = await call("/ask", { text: "just Kevin", device: "watch" });
+    check(r.j.text === "Kevin. Logged." && globalThis.askSent.length === 0 && JSON.parse(store.get("hearth")).log.length === 1, "2.45.2: logged in Ember without asking Claude: " + r.j.text);
+    if (h0) store.set("hearth", h0); else store.delete("hearth"); store.delete("convo"); store.delete("ctx:warm");
+  }
   // the route, and flags
   r = await call("/diary", { drop: "k1" }); check(r.j.ok && r.j.loose.length === 0, "2.45: a loose end can be dropped");
   r = await call("/diary", { clear: true }); check(r.j.days.length === 0 && r.j.last, "2.45: and all of it cleared");

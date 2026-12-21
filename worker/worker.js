@@ -75,7 +75,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.45.1";
+const VERSION = "2.45.2";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -532,7 +532,7 @@ export default {
           const past = pastText(env, tz, diary, crew ? crew.convo || [] : [], { mood: crew ? crewText(crew, loc).mood : "", phone: true });
           const tone = crew && crewText(crew, loc);
           return json({ ok: true, ...(tone ? { notes: tone.notes, noteList: crew.notes.filter((n) => !n.done), mood: tone.mood, running: tone.running, block: crew.block ? crew.block.block : "" } : {}), timers: [alarmsText(alarms, tz), placesText(places)].filter(Boolean).join("\n"), timerItems: alarms.filter((a) => a.kind === "timer" && a.at > Date.now()), routines: routines ? routinesText(routines) : null, routineList: routines || [], location: loc ? locationText(loc) : null, zone: loc ? loc.zone : null, band, crawl,
-            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, ...(env.KV ? past : {}), cooking: cookText(cook), hearth: !!(await getHearth(env).catch(() => null)) });
+            phones: phones.map((p) => p.name), youtube, hub, house, vinyl, ...(env.KV ? past : {}), cooking: cookText(cook), ...(await getHearth(env).catch(() => null).then((h) => ({ hearth: !!h, ...(past.brief ? { people: emberNames(h) } : {}) }))) });
         }
         // Ember (worker 2.42): Mat's people. GET = the board; POST {setup} | {log:{who,how,at}} | {undo:id|true} | {person} | {remove:id} | {spouse}.
         case "/hearth": {
@@ -1381,6 +1381,7 @@ function pastText(env, tz, diary, convo, { mood = "", phone = false } = {}) {
   const b = brain.openBrief(convo, now);
   return { recentDays: brain.diaryText(diary, today), loose: brain.looseText(diary, offer), earlier: brain.earlierText(old, (at) => clock12(fmtWall(toWall(new Date(at), tz)))), brief: b && !talk.some((t) => t.role === "user" && t.at > b.at) ? { text: b.text, at: b.at } : null };
 }
+const emberNames = (h) => ((h && h.people) || []).map((p) => String(p.name || "")).filter(Boolean);
 // The nightly write-up: one small Claude call for each finished day with conversation in it (usually one).
 async function nightLog(env, tz) {
   const [convo, roster, hearth] = await Promise.all([kvGet(env, "convo", []), rosterNames(env), getHearth(env).catch(() => null)]);
@@ -1473,7 +1474,7 @@ async function scoreRun(env, { from = 0, n = 6, ids, device = "watch", model: ti
       calendar: cal, memory: WORLD.memory, lightsText: lights.text, timers: WORLD.timers,
       routines: "", location: WORLD.location, phones: WORLD.phones, ...worldCrew(c, now, before) });
     const t0 = Date.now();
-    const quick = brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, cooking: !!c.cooking, house: true, device });
+    const quick = (before.length > 1 && before[before.length - 2].text === brain.BRIEF_NOTE && brain.briefAnswer(c.q, last.text, ["Kevin", "Jon", "Mom"])) || brain.reflex({ text: c.q, prev, events: refs, home: WORLD.home, refs: lights.refs, roster: WORLD.roster, patterns: true, cooking: !!c.cooking, house: true, device });
     if (quick) return { ...grade(c, quick, 0, device), reply: quick, ms: Date.now() - t0 };
     const u = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
     const messages = [...before.map((t) => ({ role: t.role, content: t.text })), { role: "user", content: status + "\n\n" + c.q }];
@@ -1655,7 +1656,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const sentencer = emit ? new brain.Sentencer(out, { early: true }) : null;
   // His last answer, if it's under 5 minutes old: what "yes", "Casey too" and "close it" are about.
   const lastTurn = recent[recent.length - 1], prev = lastTurn && lastTurn.role === "assistant" && Date.now() - Date.parse(lastTurn.at) < 5 * 60000 ? lastTurn : null;
-  const quick = brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, cooking: !!cook, house: !!slow.house, device: "watch" });
+  const people = briefAsk && slow.hearth ? emberNames(await getHearth(env).catch(() => null)) : [];
+  const quick = (people.length && brain.briefAnswer(userText, newest.text, people)) || brain.reflex({ text: userText, prev, events: calWrite ? calRefs : {}, home: homeOn ? home : null, refs: lights.refs, roster: hub ? slow.roster : [], patterns: !!band, cooking: !!cook, house: !!slow.house, device: "watch" });
   if (quick && sentencer) sentencer.push(quick);
   let reply = quick || await run(sentencer ? (p) => sentencer.push(p) : null), fromMail = false, looked = false;
   mark("claude");
