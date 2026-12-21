@@ -1,5 +1,15 @@
 # Changelog
 
+## Picking up where you left off (worker 2.45.0, app 2.50.0, 2026-12-21)
+- TARS remembers the last five days. Each night at 4:07 AM he writes a few lines about the day, so "how'd that go?" works tomorrow.
+  A day with no conversation costs nothing. Students, health, money, passwords and Emily's dates or gifts stay out of it.
+- He also knows what you two said earlier today, on the watch and the phone. The watch used to forget after 15 minutes.
+- You can answer his briefings. "Just Kevin" after "Did you see anyone today?" works for three hours, from either device.
+- Loose ends: things you said you'd do or were waiting on. He asks about one, once, at most one a day: in a briefing or when you start
+  talking. Not in class, on a concert day or after 10 PM, and never as a separate notification.
+- "Forget what I said about…" clears the log too.
+- Saying "yes" to a question that only mentions the garage door opener can't open the garage.
+
 ## Audit fixes (worker 2.44.2, app 2.49.1, 2026-12-21)
 - The phone's TARS now gets all of his instructions. The uplink was cutting them at 20,000 characters, so his rules for lights, the
   garage, the Hub, Ember and briefings never arrived (the watch wasn't affected).

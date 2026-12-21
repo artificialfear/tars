@@ -39,13 +39,17 @@ export async function bumpScore(env, kind, { put }) {
 // A moment worth bringing back. Never one with a student's name in it, and at most two a day.
 export async function addBit(env, text, { roster = [], put }) {
   const t = clean(text, 160); if (t.length < 8) return { ok: false, why: "too short" };
-  const words = new Set(t.toLowerCase().replace(/[^a-z' ]/g, " ").split(/\s+/).map((w) => w.replace(/'s$/, "")));
-  if (roster.some((n) => { const p = String(n).toLowerCase().split(/\s+/); return p.length > 1 && (t.toLowerCase().includes(String(n).toLowerCase()) || (words.has(p[0]) && !NOT_STUDENT.has(p[0])) || words.has(p[p.length - 1])); })) return { ok: false, why: "names a student" };
+  if (namesStudent(t, roster)) return { ok: false, why: "names a student" };
   const r = await getRunning(env), bits = r.bits || [], now = Date.now();
   if (bits.some((b) => mentions(t, b.text))) return { ok: false, why: "already kept" };
   if (bits.filter((b) => now - Date.parse(b.at) < 86400000).length >= 2) return { ok: false, why: "enough for today" };
   r.bits = bits.concat({ id: Math.random().toString(36).slice(2, 7), at: new Date(now).toISOString(), text: t }).slice(-MAX_BITS);
   await put(env, "running", JSON.stringify(r));
   return { ok: true, text: t };
+}
+// Does this text name a student? known: first names of Mat's own people, even if a student shares one.
+export function namesStudent(text, roster = [], known = []) {
+  const t = String(text || "").toLowerCase(), words = new Set(t.replace(/[^a-z' ]/g, " ").split(/\s+/).map((w) => w.replace(/'s$/, ""))), mine = new Set([...NOT_STUDENT, ...known.map((n) => String(n).toLowerCase())]);
+  return roster.some((n) => { const p = String(n).toLowerCase().split(/\s+/); return p.length > 1 && (t.includes(p.join(" ")) || (words.has(p[0]) && !mine.has(p[0])) || (words.has(p[p.length - 1]) && !mine.has(p[p.length - 1]))); });
 }
 const NOT_STUDENT = new Set(["mat", "emily", "tars"]);      // his own household, even if a student shares the name

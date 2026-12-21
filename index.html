@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.49.1";
+const VERSION = "2.50.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2128,7 +2128,7 @@ const phoneTimers = {
   },
 };
 // Timers, routines TARS made, and where Mat is (worker 2.13): one call, every 30 s at most.
-const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [], crew: null, house: null, vinyl: false, cooking: "" };
+const ctxCache = { at: 0, timers: "", routines: null, location: null, routineList: [], phones: [], crew: null, house: null, vinyl: false, cooking: "", past: null };
 async function refreshCtx() {
   try {
     const r = await api("/context"); if (!r.ok) return;
@@ -2140,6 +2140,7 @@ async function refreshCtx() {
     ctxCache.vinyl = !!j.vinyl; ctxCache.cooking = j.cooking || "";      // the Vinyl Vault; the recipe that's open (2.43)
     ctxCache.house = Array.isArray(j.house) ? j.house : null;      // what the Home Hub tracks (2.42)
     ctxCache.crew = j.notes !== undefined ? { notes: j.notes, list: j.noteList || [], mood: j.mood || "", running: j.running || "", block: j.block || "" } : null;      // rehearsal notes, his tone, the running score (2.41)
+    ctxCache.past = j.loose !== undefined ? { days: j.recentDays || "", loose: j.loose || "", earlier: j.earlier || "", brief: j.brief || null } : null;      // the last days, loose ends, earlier today, his last briefing (2.50)
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
     if (j.hub !== undefined) feat.hub = !!j.hub;
@@ -2231,7 +2232,7 @@ function systemPrompt() {
   const text = B.systemPrompt({
     device: "phone", home: feat.home, calWrite, memory: feat.memory, gmail: feat.gmail, search: cfg.search, band: feat.band, routines: feat.routines,
     crawl: feat.crawl, places: feat.timers && feat.home, phones: feat.home && ctxCache.phones.length > 0, youtube: feat.youtube, hub: feat.hub,
-    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew, house: ctxCache.house, vinyl: ctxCache.vinyl, cook: feat.timers, hearth: !!feat.hearth,
+    notes: !!ctxCache.crew, patterns: feat.band && !!ctxCache.crew, running: !!ctxCache.crew, house: ctxCache.house, vinyl: ctxCache.vinyl, cook: feat.timers, hearth: !!feat.hearth, diary: !!ctxCache.past,
     roster: hubNames, calendars: feat.calendars, autoMemory: cfg.autoMemory,
   });
   return [{ type: "text", text, cache_control: { type: "ephemeral" } }];
@@ -2264,6 +2265,14 @@ function liveContext(userText = "") {
     items.running = "RUNNING JOKES\n" + crew.running;
     items.cooking = "COOKING\n" + (ctxCache.cooking || "Nothing right now.");
     items.mood = "MOOD\n" + (crew.mood || "Nothing special: your usual self.");
+  }
+  const past = ctxCache.past;
+  if (past) {
+    items.days = "RECENT DAYS\n" + (past.days || "Nothing written down.");
+    items.loose = "LOOSE ENDS\n" + (past.loose || "None.");
+    // Only when he has no conversation of his own yet: after that it's all in the conversation, and it would change every turn.
+    if (past.earlier && !("earlier" in lastSent)) items.earlier = "EARLIER TODAY (already handled)\n" + past.earlier;
+    else if (!("earlier" in lastSent)) lastSent.earlier = "";
   }
   const parts = [`[STATUS ${now}]`, "NOW\n" + nowLine];
   for (const k of Object.keys(items)) {
@@ -2450,11 +2459,19 @@ function briefingCard(b) {
   openLog();
   $("log").scrollTop = $("log").scrollHeight;
 }
+// A briefing goes into the conversation once, so what he says next can answer it (2.50).
+let briefHeard = "";
+function hearBrief(b) {
+  if (!b || !b.text || !B || b.text === briefHeard || Date.now() - Date.parse(b.at) > B.BRIEF_MS) return;
+  if (history.length && history[history.length - 1].role === "user") return;
+  briefHeard = b.text;
+  history.push({ role: "user", content: B.BRIEF_NOTE }, { role: "assistant", content: b.text });
+}
 async function showLatestBriefing() {
   if (!uplinkReady()) return;
   try {
     const r = await api("/briefing"); const j = await r.json();
-    if (r.ok && j.text) briefingCard(j); else logSys("No briefing yet today.");
+    if (r.ok && j.text) { briefingCard(j); hearBrief(j); } else logSys("No briefing yet today.");
   } catch (e) { logSys("Couldn't load the briefing: " + e.message); }
 }
 if ("serviceWorker" in navigator) {
@@ -2647,6 +2664,7 @@ async function ask(userText, opts = {}) {
   await freshContext();
   const prev = opts.mailData ? null : lastAnswer();
   pendingAsk = null;
+  if (!opts.mailData && ctxCache.past) hearBrief(ctxCache.past.brief);
   // What the code can answer exactly goes first; everything else goes to TARS (reflex() in brain.js).
   const quick = opts.said ? opts.said : opts.mailData ? null : B.reflex({ text: userText, prev, home: feat.home ? homeCache : null, refs: homeRefs, roster: feat.hub ? hubNames : [], patterns: feat.band && !!ctxCache.crew, cooking: !!ctxCache.cooking, house: !!ctxCache.house, device: "phone" });
   history.push({ role: "user", content: opts.mailData ? [{ type: "text", text: opts.mailData }]
@@ -3462,7 +3480,7 @@ $("briefNow").onclick = async () => {
   try {
     const r = await api("/briefing", { method: "POST", body: JSON.stringify({ kind: new Date().getHours() >= 17 ? "evening" : "morning", settings }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
-    $("briefOut").textContent = ""; $("settings").close(); briefingCard(j); stopSpeaking(); speakLong(j.text);
+    $("briefOut").textContent = ""; $("settings").close(); briefingCard(j); stopSpeaking(); speakLong(j.text); hearBrief(j);
   } catch (e) { $("briefOut").textContent = "Failed: " + e.message; reportProblem("briefing", e.message); }
 };
 function renderMemList() {
