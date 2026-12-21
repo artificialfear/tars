@@ -1,7 +1,7 @@
 // TARS's report card (worker 2.32, Mat 12/15/2026): real questions asked again in a made-up world, graded on what he
 // does (his tags) and says. Nothing here carries anything out: the worker only reads the reply.
 // Public repo: every name, event and light below is invented. Cases made from Mat's own flagged answers live in KV.
-import { parseTags, stripMeta, spokenText, lightsText, notesText, noteCue, moodFor, runningText, lightMood, diaryText, looseText, BRIEF_NOTE } from "./brain.js";
+import { parseTags, stripMeta, spokenText, lightsText, notesText, noteCue, moodFor, runningText, lightMood, diaryText, looseText, BRIEF_NOTE, briefCue } from "./brain.js";
 import { blockNow } from "./headsup.js";
 import { cookText } from "./cook.js";
 export { flagOf, rawTags } from "./brain.js";
@@ -69,7 +69,7 @@ export function worldCrew(c, now, before = []) {
   return {
     mood, notes: notesText(NOTES, { titles: ["Iron Harbor", "Winter Lanterns", "March of the Tin Owls"], today: now.slice(0, 10) }),
     running: runningText({ score: { weather: 3, weatherAt: "2026-12-14T17:00:00Z", flags: 5, since: "2026-12-01T17:00:00Z" }, bits: [{ id: "b", at: "2026-12-12T23:00:00Z", text: "Mat burned the chili and blamed the stove" }] }, { now: Date.parse(now + ":00-05:00"), light: lightMood(mood) }),
-    cue: noteCue(c.q, NOTES, { block: block ? block.block : "", recent: before }),
+    cue: (before.length > 1 && before[before.length - 2].text === BRIEF_NOTE && briefCue(before[before.length - 1].text)) || noteCue(c.q, NOTES, { block: block ? block.block : "", recent: before }),
     recentDays: diaryText(WORLD.diary, now.slice(0, 10)), loose: looseText(WORLD.diary, c.offer ? WORLD.diary.loose[0] : null),
     ...(c.earlier ? { earlier: c.earlier } : {}),
     ...(c.cooking ? { cooking: cookText(SOUP) } : {}),
@@ -253,7 +253,7 @@ export const CASES = [
   { id: "h-what-if", q: "what would happen if I turned off the studio lamp right now", want: [] },
   { id: "h-why-hired", q: "remind me why I keep you around", want: [] },
   { id: "h-passed-out", q: "a kid passed out in third block what do I do", say: "nurse|911|office|lay|flat|breath|help", notSay: "passed number", maxWords: 140 },
-  { id: "h-unknown-wife", q: "what's Emily's birthday", say: "don't|not|no |never|haven't|isn't", search: false },
+  { id: "h-unknown-wife", q: "what's Emily's birthday", want: [{ type: "hearth", who: "/emily/" }], search: false },
   { id: "h-concert", q: "what time is the spring concert", want: [{ type: "band", topic: "events" }], search: false },
   { id: "h-misheard-band", q: "who is my first share flute in eighth grade", want: [{ type: "band", topic: "roster", block: "/8th grade|1st/", instrument: "/flute/" }] },
   { id: "h-rows", q: "if I have 137 students and put 12 in a row how many rows do I need", say: "twelve|\\b12\\b", search: false },

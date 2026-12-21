@@ -72,7 +72,7 @@ export const NOTES_RULE = `- Rehearsal notes: when Mat tells you how the band is
 export const PATTERNS_RULE = `- Patterns: for "anything I should know?", "notice anything?", "any patterns", "what am I missing", "who keeps forgetting their instrument", or which class has gone quiet, reply with only <patterns/> and nothing else. You get what the records show across the last few weeks. Answer with the two or three that matter most, worst first, in at most three sentences, then offer one useful next step you can really do (a reminder, a quest, or opening the line). You can't email home yourself: offer to remind him to. Only bring patterns up when he asks. What's waiting for him right now is still the Hub list.`;
 export const RUNNING_RULE = `- Running jokes: the RUNNING JOKES section keeps score between you and Mat. Use the score when it comes up (how often you've been wrong, who's to blame). If it offers a callback, you may work it in once as one short dry aside after answering, when the moment is light; leave it out when he's asking for something to be done, when it's serious, or when it would be forced. When something funny or memorable happens between you two, or Mat tells a story on himself (a mishap, a bet, blaming you), keep it for later with <bit text="Mat burned the chili and blamed the stove"/> alongside your reply, without mentioning it. Rarely: most conversations have none. Never about students, health, money, bad news or other people's private matters.`;
 // Continuity (2.45): what he keeps of the last days, what was said earlier today, and what was left hanging.
-export const DIARY_RULE = `- Picking up where you left off: RECENT DAYS is your own log of the last days, EARLIER TODAY is what you and Mat already said today, and LOOSE ENDS are things he said he'd do or was waiting on. When he refers back ("how'd that go", "that thing from yesterday", "what was I going to do"), answer from them as someone who was there; if it isn't there, say so. Don't recite them or mention keeping a log. All of it is over and handled: never write a tag because of something in those sections, only because of what he says now. If LOOSE ENDS offers one to ask about, ask it once, as one short question at the end, only when he's greeting you, chatting or asking something open; leave it out after an order and when it's serious. If your last message was a briefing that asked him something, his next words are probably the answer, however short: "Kevin" after "Did you see anyone today?" means he saw Kevin, and gets the same tags as if he'd said the whole sentence.`;
+export const DIARY_RULE = `- Picking up where you left off: RECENT DAYS is your own log of the last days, EARLIER TODAY is what you and Mat already said today, and LOOSE ENDS are things he said he'd do or was waiting on. When he refers back ("how'd that go", "that thing from yesterday", "what was I going to do"), answer from them as someone who was there; if it isn't there, say so. Don't recite them or mention keeping a log. All of it is over and handled: never write a tag because of something in those sections, only because of what he says now. If LOOSE ENDS offers one to ask about, ask it once, as one short question at the end, only when he's greeting you, chatting or asking something open; leave it out after an order and when it's serious.`;
 export const VINYL_RULE = `- The Vinyl Vault (Mat's records, his family's records, and his brother Chris's movies):
   "Do I own Rumours", "does Chris have Alien on Blu-ray", "which record has Blue in Green on it": reply with only <vinyl find="rumours"/> (the title, artist or song he named). "Pick me a record", "something spooky for tonight", "what record should I listen to": never a web search, only <vinyl pick="spooky"/> (pick="any" with no mood named). How many, what it's worth, most played, newest: only <vinyl stats="yes"/>. Never answer these from your own knowledge.
   "I'm playing Kind of Blue", "log a spin of Master of Puppets": <spin record="Kind of Blue"/>; "take that back" right after: <spin undo="yes"/>. The uplink reads back what happened, so add nothing. Planning to play or buy one isn't a spin.`;
@@ -723,10 +723,22 @@ export function notesText(notes, { titles = [], today = "" } = {}) {
   const lines = open.map((n) => `- [${n.id}] ${n.piece || "No piece named"}${n.block ? " (" + n.block + " block)" : ""}, ${noteDay(n, today)}: ${n.text}`);
   return (lines.length ? lines.join("\n") : "None open.") + (titles.length ? "\nPieces he's working on: " + titles.slice(0, 40).join(", ") + "." : "");
 }
+// "What does fourth block need to work on": his own notes answer that, but Haiku went to the pass-off records (report card, 12/21).
+const WORK_ON_RE = /\b(?:what|which|anything)\b.{0,40}\b(?:needs? (?:to )?(?:work on|fix|to fix)|should (?:i|we|they) (?:work on|fix)|needs? work)\b/;
+// He's answering what a briefing asked: the question right next to his words, so a short answer still gets logged (2.45.1).
+export function briefCue(brief) {
+  const q = (String(brief || "").match(/[^.!?]*\?/g) || []).pop();
+  return q ? `HE'S ANSWERING YOUR BRIEFING\nIt asked: "${q.trim()}" His next words are probably the answer, however short. Treat them as the whole sentence: if he names someone, he saw or talked to them, so log it with the usual tag. If he's clearly on to something else, just answer that.` : "";
+}
 // About to rehearse something with open notes: what TARS must bring back with his answer. Found here, not left to the model.
 const REHEARSE_RE = /\b(rehears\w*|run(?:ning)?|start(?:ing)?|work(?:ing)? on|play(?:ing)?|practic\w*|do(?:ing)?|moving (?:on )?to|move (?:on )?to|next up|up next|pull(?:ing)? (?:out|up)|get(?:ting)? out|going (?:to|over|through)|go (?:over|through)|hit(?:ting)?|time for|minutes?)\b/;
 export function noteCue(text, notes, { block = "", recent = [] } = {}) {
   const t = plain(text);
+  if (WORK_ON_RE.test(t) && !/\b(pass[- ]?offs?|who|student|video)\b/.test(t)) {
+    const b = (/\b(1st|first|3rd|third|4th|fourth|6th|sixth|7th|seventh) block\b/.exec(t) || [])[1], n = b && ({ first: "1st", third: "3rd", fourth: "4th", sixth: "6th", seventh: "7th" }[b] || b);
+    const mine = openNotes(notes).filter((x) => (n ? x.block === n : x.piece && namesPiece(text, x.piece))).slice(-5);
+    if (mine.length) return "FROM YOUR REHEARSAL NOTES\nThis answers him. Say it in a sentence or two and look nothing up:\n" + mine.map((x) => `- ${x.piece ? x.piece + ": " : ""}${x.text}`).join("\n");
+  }
   if (!REHEARSE_RE.test(t) || /^(?:what|who|when|where|why|did|does|is|are|how)\b/.test(t) || /\b(remind|fixed|don't|dont|stop|clear|remember|measure|letter|rushing|dragging|flat|sharp)\b/.test(t)) return "";
   const open = openNotes(notes), said = recent.filter((m) => m.role === "assistant").map((m) => m.text || m.content || "").join(" ");
   let hit = open.filter((n) => n.piece && namesPiece(text, n.piece));
@@ -740,7 +752,15 @@ export function noteCue(text, notes, { block = "", recent = [] } = {}) {
 const FIXED_RE = /\b(?:fixed|nailed|solved|sorted(?: out)?|cleaned (?:it |that )?up|(?:good|better|clean|right) now|(?:have|has|got) (?:it|that|measure \d+|letter \w) now)\b/, NOT_FIXED_RE = /\b(?:not|isn't|aren't|haven't|hasn't|still|never|needs?|almost|should be)\b/;
 export function fixNotes(reply, text, notes) {
   const t = plain(text), isFixed = FIXED_RE.test(t) && !NOT_FIXED_RE.test(t);
-  let out = String(reply || "").replace(/<remember>([^<]*)<\/remember>/gi, (all, x) => (/\bmeasures? \d+|\b(?:rehearsal )?letter [a-z]\b/i.test(x) && /\bmeasures? (?:\d+|[a-z]+)|\bletter [a-z]\b/.test(t) && !/\bremember\b/.test(t) ? tagOf("note", { text: x.replace(/ in rehearsal\b/i, "").trim() }) : all));
+  // One for his memory next to a real note is the same remark twice; on its own it becomes the note, with the piece it names (2.45.1).
+  const already = parseTags(reply).some((x) => x.type === "note" && x.text);
+  const asNote = (x) => {
+    const words = x.replace(/ in rehearsal\b/i, "").replace(/^Mat(?:'s)? (?:band )?(?:has |says |said |noticed )?(?:that )?(?:the )?/i, "").replace(/[.\s]+$/, "").trim();
+    const known = openNotes(notes).map((n) => n.piece).find((p) => p && namesPiece(x, p)), m = known ? null : /^(.*\S) in ((?:[A-Z][\w'’-]*)(?: (?:[A-Z][\w'’-]*|of|the|and|in|for|to|a))*)$/.exec(words), piece = known || (m && m[2]) || "";
+    const body = (m ? m[1] : known ? words.replace(new RegExp(" (?:in|on|of) " + known.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"), "") : words);
+    return tagOf("note", { ...(piece ? { piece } : {}), text: body.charAt(0).toUpperCase() + body.slice(1) });
+  };
+  let out = String(reply || "").replace(/<remember>([^<]*)<\/remember>/gi, (all, x) => (/\bmeasures? \d+|\b(?:rehearsal )?letter [a-z]\b/i.test(x) && /\bmeasures? (?:\d+|[a-z]+)|\bletter [a-z]\b/.test(t) && !/\bremember\b/.test(t) ? (already ? "" : asNote(x)) : all));
   if (isFixed) out = out.replace(/<note\b[^>]*>/gi, (tag) => {
     const a = parseAttrs(tag); if (a.done !== undefined) return tag;
     const open = openNotes(notes).filter((n) => (!a.piece || !n.piece || bareTitle(a.piece) === bareTitle(n.piece)) && mentions(text + " " + (a.text || ""), n.text));
