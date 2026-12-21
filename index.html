@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.48.0";
+const VERSION = "2.49.0";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -3808,11 +3808,20 @@ const panel = {
       .sort((a, b) => (a === cfg.panelRoom ? -1 : b === cfg.panelRoom ? 1 : a.localeCompare(b)));
     rooms.innerHTML = "";
     const cols = document.createElement("div"); cols.className = "room-cols";
+    const roomCards = new Map();
     for (const area of areas) {
       const card = this.roomCard(area, lights.filter((x) => (x.area || "Other") === area), { cls: area === cfg.panelRoom ? "featured" : "" });
+      roomCards.set(area.toLowerCase(), card);
       (area === cfg.panelRoom ? rooms : cols).appendChild(card);
     }
-    for (const d of homeCache.doors || []) cols.appendChild(this.doorCard(d));   // garage before outlets (outlets stay last)
+    // Garage doors (2.49): a door whose area already has a room (the Garage light) joins that room's tiles,
+    // so Garage shows once; otherwise it gets a card of its own, before Outlets (outlets stay last).
+    for (const d of homeCache.doors || []) {
+      const room = roomCards.get(String(d.area || "Garage").toLowerCase());
+      const grid = room && room.querySelector(".tiles");
+      if (grid) grid.appendChild(this.doorCard(d, true));
+      else cols.appendChild(this.doorCard(d));
+    }
     const outlets = isLightsOnly() ? [] : homeCache.lights.filter(isOutlet);
     if (outlets.length) cols.appendChild(this.roomCard("Outlets", outlets, { cls: "outlets", noPower: true,
       note: "Never switched with a room or all the lights. Computer and audio outlets need a second tap to turn off." }));
@@ -3828,7 +3837,8 @@ const panel = {
     if (d.state === "open") { const t = Date.parse(d.since || ""), mins = Number.isFinite(t) ? Math.floor((Date.now() - t) / 60000) : 0; return mins >= 1 ? "OPEN · " + (mins < 60 ? mins + " MIN" : Math.floor(mins / 60) + " H " + (mins % 60) + " MIN") : "OPEN"; }
     return String(d.state || "").toUpperCase();
   },
-  doorCard(d) {
+  // inRoom: return just the tile, for a room card that already exists; its state then shows on the tile itself.
+  doorCard(d, inRoom) {
     const card = document.createElement("div"); card.className = "room door-room";
     const head = document.createElement("div"); head.className = "room-head";
     const h = document.createElement("h4"); h.textContent = d.area || "Garage";
@@ -3842,19 +3852,21 @@ const panel = {
     t.dataset.id = d.id; t.style.setProperty("--tint", isOpen ? "var(--danger)" : "var(--accent)");
     t.setAttribute("role", "button"); t.tabIndex = offline || moving ? -1 : 0;
     const action = isOpen ? "close" : "open";
+    const idle = (inRoom ? word + " · " : "") + "HOLD TO " + action.toUpperCase();
     t.setAttribute("aria-label", d.name + ", " + word.toLowerCase() + ". Hold to " + action + ".");
     const fill = document.createElement("div"); fill.className = "fill"; fill.style.width = "0%";
     const dot = document.createElement("span"); dot.className = "dot";
     const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = /garage/i.test(d.name) ? "Garage Door" : d.name;
     const val = document.createElement("span"); val.className = "val";
-    val.textContent = offline ? "OFFLINE" : moving ? word : "HOLD TO " + action.toUpperCase();
+    val.textContent = offline ? "OFFLINE" : moving ? word : idle;
     const txt = document.createElement("span"); txt.className = "txt"; txt.append(nm, val);
     t.append(fill, dot, txt); grid.appendChild(t); card.appendChild(grid);
-    if (offline || moving) return card;
+    const out = inRoom ? t : card;
+    if (offline || moving) return out;
     const HOLD = 1000; let raf = 0, t0 = 0;
     const stop = (done) => {
       cancelAnimationFrame(raf); raf = 0; t.classList.remove("holding"); this.holding = false;
-      if (!done) { fill.style.width = "0%"; val.textContent = "HOLD TO " + action.toUpperCase(); }
+      if (!done) { fill.style.width = "0%"; val.textContent = idle; }
     };
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / HOLD); fill.style.width = (k * 100) + "%";
@@ -3872,7 +3884,7 @@ const panel = {
     t.addEventListener("contextmenu", (e) => e.preventDefault());
     t.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat && !raf) { e.preventDefault(); start(); } });
     t.addEventListener("keyup", (e) => { if ((e.key === "Enter" || e.key === " ") && raf) stop(false); });
-    return card;
+    return out;
   },
   async moveDoor(d, action) {
     this.doorMoving[d.id] = { action, until: Date.now() + 45000 }; this.render();
