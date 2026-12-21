@@ -76,6 +76,14 @@ try:
         page.mouse.move(bb["x"] + 30, bb["y"] + bb["height"] / 2); page.mouse.down(); page.wait_for_timeout(1300); page.mouse.up(); page.wait_for_timeout(400)
         check(posts[n:] == [{"door": "cover.garage_garage_door_garage_door", "action": "open"}] and "OPENING" in page.locator(".door-room .cnt").inner_text(), "a one-second hold opens the garage: %s" % posts[n:])
         page.evaluate("panel.doorMoving = {}; panel.render()")
+        # 2.49: when the house has a Garage room (the garage light), the door joins it, so Garage shows once.
+        page.evaluate("""homeCache.lights.push({ id: 'switch.garage_motion_light', name: 'Garage Motion Light', area: 'Garage', on: true, dimmable: false, color: false, available: true }); panel.render()""")
+        page.wait_for_timeout(200)
+        heads = page.locator(".room h4").all_inner_texts()
+        merged = page.locator(".room:not(.door-room) .tile.door")
+        check([h.upper() for h in heads].count("GARAGE") == 1 and page.locator(".door-room").count() == 0 and merged.count() == 1 and "CLOSED · HOLD TO OPEN" in merged.inner_text(), "garage door joins the Garage room: %s" % heads)
+        page.screenshot(path=str(SHOTS / "20c-panel-garage-room.png"), full_page=True)
+        page.evaluate("homeCache.lights = homeCache.lights.filter(l => l.area !== 'Garage'); panel.render()")
         order = [x.strip().upper() for x in page.locator(".scene-btn .nm").all_inner_texts()]
         check(order == ["IT'S SHOWTIME", "INTERMISSION", "MOVIE OVER", "BASEMENT DEFAULT", "LATE NIGHT VINYL", "RIP AND TEAR"], "scene buttons in Mat's order: %s" % order)
         check(page.locator(".tile[data-id='light.lower_movie_screen']").evaluate("t => t.style.getPropertyValue('--tint')") == "rgb(255,0,0)", "tile tinted with the light's current color")

@@ -1,5 +1,9 @@
 # Changelog
 
+## One Garage room (app 2.49.0, 2026-12-20)
+- House Lights showed Garage twice (the garage light's room and the door's card). The door now joins the Garage room as a tile
+  ("Garage Door · CLOSED · HOLD TO OPEN"); a door with no matching room still gets its own card.
+
 ## Garage tile fix (watch build 56, 2026-12-20)
 - The tile no longer keeps showing "open" after the door was closed elsewhere: opening the garage screen updates it, and an open door is re-checked every minute.
 
