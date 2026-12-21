@@ -3,7 +3,7 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
-## Continuity (12/21/2026): uplink 2.45.1 · phone 2.50.1 · no watch install
+## Continuity (12/21/2026): uplink 2.45.2 · phone 2.50.2 · no watch install
 Mat asked how to make TARS feel like a real assistant at no extra cost; chose the nightly log, answerable briefings and loose ends.
 - worker/lib/diary.js: KV "diary" {last, days:[{day,lines}], loose:[{id,at,day,text,after,raised}]}. Cron 4:07 AM (retries 4:22/4:37/4:52, flag
   "sent:diary") → nightLog() → one forced-tool Haiku call per finished day (4 AM to 4 AM, at most 3 to catch up). Kept 7 days (5 shown), loose ends 14.
@@ -16,6 +16,8 @@ Mat asked how to make TARS feel like a real assistant at no extra cost; chose th
 - Report card: 5 new questions (h-days-refer, h-loose-ask, h-loose-order, h-earlier, h-brief-answer); its world now has a diary and Ember on.
   First run on real Haiku (2.45.0): watch 151/160, phone 148/160. 2.45.1 fixed what it showed, in code: briefCue() (his answer to a briefing),
   noteCue() for "what does X need to work on", fixNotes() keeps the piece. h-unknown-wife now expects the Ember lookup.
+  2.45.1 scored watch 152, phone 153 of 160. 2.45.2: briefAnswer() logs bare names after the briefing's question (Haiku failed it 5 of 8 even when
+  retried). The case's world has Kevin, Jon and Mom.
 - No screen for the log in Settings yet.
 
 ## Audit after the Claude 5.6 release (12/21/2026): uplink 2.44.2 · phone 2.49.1

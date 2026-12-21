@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.50.1";
+const VERSION = "2.50.2";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2140,7 +2140,7 @@ async function refreshCtx() {
     ctxCache.vinyl = !!j.vinyl; ctxCache.cooking = j.cooking || "";      // the Vinyl Vault; the recipe that's open (2.43)
     ctxCache.house = Array.isArray(j.house) ? j.house : null;      // what the Home Hub tracks (2.42)
     ctxCache.crew = j.notes !== undefined ? { notes: j.notes, list: j.noteList || [], mood: j.mood || "", running: j.running || "", block: j.block || "" } : null;      // rehearsal notes, his tone, the running score (2.41)
-    ctxCache.past = j.loose !== undefined ? { days: j.recentDays || "", loose: j.loose || "", earlier: j.earlier || "", brief: j.brief || null } : null;      // the last days, loose ends, earlier today, his last briefing (2.50)
+    ctxCache.past = j.loose !== undefined ? { days: j.recentDays || "", loose: j.loose || "", earlier: j.earlier || "", brief: j.brief || null, people: j.people || [] } : null;      // the last days, loose ends, earlier today, his last briefing (2.50)
     if (Array.isArray(j.phones)) ctxCache.phones = j.phones;           // phones TARS can send a note to (2.32)
     if (j.youtube !== undefined) feat.youtube = !!j.youtube;
     if (j.hub !== undefined) feat.hub = !!j.hub;
@@ -2667,7 +2667,8 @@ async function ask(userText, opts = {}) {
   pendingAsk = null;
   if (!opts.mailData && ctxCache.past) hearBrief(ctxCache.past.brief);
   // What the code can answer exactly goes first; everything else goes to TARS (reflex() in brain.js).
-  const quick = opts.said ? opts.said : opts.mailData ? null : B.reflex({ text: userText, prev, home: feat.home ? homeCache : null, refs: homeRefs, roster: feat.hub ? hubNames : [], patterns: feat.band && !!ctxCache.crew, cooking: !!ctxCache.cooking, house: !!ctxCache.house, device: "phone" });
+  const lastSaid = history[history.length - 1], toBrief = !opts.mailData && feat.hearth && ctxCache.past && briefHeard && lastSaid && lastSaid.content === briefHeard;
+  const quick = opts.said ? opts.said : opts.mailData ? null : (toBrief && B.briefAnswer(userText, briefHeard, ctxCache.past.people)) || B.reflex({ text: userText, prev, home: feat.home ? homeCache : null, refs: homeRefs, roster: feat.hub ? hubNames : [], patterns: feat.band && !!ctxCache.crew, cooking: !!ctxCache.cooking, house: !!ctxCache.house, device: "phone" });
   history.push({ role: "user", content: opts.mailData ? [{ type: "text", text: opts.mailData }]
     : [{ type: "text", text: liveContext(userText) }, { type: "text", text: userText }] });
   const bodyEl = addMsg("tars", "TARS", "");
