@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.50.0";
+const VERSION = "2.50.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2278,7 +2278,8 @@ function liveContext(userText = "") {
   for (const k of Object.keys(items)) {
     if (items[k] && lastSent[k] !== items[k]) { parts.push(items[k]); lastSent[k] = items[k]; }
   }
-  const cue = crew ? B.noteCue(userText, crew.list, { block: crew.block, recent: history.slice(-8).filter((m) => typeof m.content === "string") }) : "";
+  const heard = history[history.length - 1], answering = past && briefHeard && heard && heard.content === briefHeard;      // a briefing was the last thing said
+  const cue = answering ? B.briefCue(briefHeard) : crew ? B.noteCue(userText, crew.list, { block: crew.block, recent: history.slice(-8).filter((m) => typeof m.content === "string") }) : "";
   if (cue) parts.push(cue);
   parts.push("[END STATUS]");
   return parts.join("\n\n");

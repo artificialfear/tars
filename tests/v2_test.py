@@ -550,7 +550,7 @@ try:
           ctxCache.past = { days: "- Yesterday: Mat burned the pancakes.", loose: "- Mat was going to price a trumpet case", earlier: "- 7:12 AM, Mat: I left my lunch at home", brief: { text: "Rain tomorrow. Did you see anyone today?", at } }; }""", now)
         state["replies"].append(["Kevin. Logged."]); page.evaluate("handleUtterance('just Kevin')"); page.wait_for_timeout(1500)
         m = state["chat"][-1]["messages"]; st = m[-1]["content"][0]["text"]
-        check(len(m) == 3 and "anyone today" in m[1]["content"] and m[2]["content"][1]["text"] == "just Kevin", "phone: his answer lands on the briefing's question")
+        check(len(m) == 3 and "anyone today" in m[1]["content"] and m[2]["content"][1]["text"] == "just Kevin" and "ANSWERING YOUR BRIEFING" in st, "phone: his answer lands on the briefing's question")
         check(all(x in st for x in ("RECENT DAYS\n- Yesterday: Mat burned", "LOOSE ENDS\n- Mat was going", "EARLIER TODAY (already handled)")) and "RECENT DAYS is your own log" in state["chat"][-1]["system"][0]["text"], "phone: he knows the last days, loose ends and earlier today")
         page.evaluate("ctxCache.past.earlier += '\\n- 8:00 PM, Mat: just Kevin'")
         state["replies"].append(["Any time."]); page.evaluate("handleUtterance('thanks')"); page.wait_for_timeout(1500)

@@ -1,5 +1,9 @@
 # Changelog
 
+## Report card fixes (worker 2.45.1, app 2.50.1, 2026-12-21)
+- A short answer to a briefing is logged more reliably, a rehearsal note keeps its piece, and "what does fourth block need to work on"
+  is answered from your notes.
+
 ## Picking up where you left off (worker 2.45.0, app 2.50.0, 2026-12-21)
 - TARS remembers the last five days. Each night at 4:07 AM he writes a few lines about the day, so "how'd that go?" works tomorrow.
   A day with no conversation costs nothing. Students, health, money, passwords and Emily's dates or gifts stay out of it.

@@ -1625,7 +1625,7 @@ env.HA_TOKEN = "tok";
   store.delete("convo"); store.delete("hub:show"); store.delete("rehearsal");
 
   const FN = (r, t) => B.fixNotes(r, t, notes);
-  check(FN('<note piece="Star Taker" text="Trumpets fixed measure 24"/>Clean.', "the trumpets fixed measure 24 in Star Taker") === '<note done="n1"/>Clean.' && /text=/.test(FN('<note piece="Star Taker" text="Trumpets still not fixed at 24"/>', "trumpets still haven't fixed measure 24")) && FN("<remember>Flutes breathe together before measure 12 in rehearsal.</remember>Noted.", "flutes need to breathe together before measure 12") === '<note text="Flutes breathe together before measure 12."/>Noted.' && /<remember>/.test(FN("<remember>Mat hates cilantro</remember>", "I hate cilantro")), "2.37.1: a fix closes the note, and a measure is a note, not a memory");
+  check(FN('<note piece="Star Taker" text="Trumpets fixed measure 24"/>Clean.', "the trumpets fixed measure 24 in Star Taker") === '<note done="n1"/>Clean.' && /text=/.test(FN('<note piece="Star Taker" text="Trumpets still not fixed at 24"/>', "trumpets still haven't fixed measure 24")) && FN("<remember>Flutes breathe together before measure 12 in rehearsal.</remember>Noted.", "flutes need to breathe together before measure 12") === '<note text="Flutes breathe together before measure 12"/>Noted.' && /<remember>/.test(FN("<remember>Mat hates cilantro</remember>", "I hate cilantro")), "2.37.1: a fix closes the note, and a measure is a note, not a memory");
   check(FN('<note piece="Star Taker" text="Trumpets: measure 24 rushing is fixed"/><note done="n1"/>', "the trumpets fixed measure 24") === '<note done="n1"/>', "2.37.1: closed once");
   check(B.noWhatIf('Dark. <lights ref="l6" power="off"/>', "what would happen if I turned off the studio lamp") === "Dark. " && /lights/.test(B.noWhatIf('<lights ref="l6"/>', "turn off the lamp")), "2.37.1: what-if isn't an order");
   const G = (r, t, p) => B.guardTell(r, t, p), TL = '<tell who="Emily" text="I will be late."/>';
@@ -1866,8 +1866,9 @@ env.HA_TOKEN = "tok";
   check(/End with one short question about this[^"]*"[^"]*trumpet case/.test(JSON.stringify(globalThis.askSent[0].system).replace(/\\"/g, '"')) && JSON.parse(store.get("convo")).at(-1).device === "briefing", "2.45: the briefing asks one, and joins the conversation");
   r = await call("/context"); check(/anyone today/.test(r.j.brief.text) && /pancakes/.test(r.j.recentDays) && typeof r.j.earlier === "string", "2.45: the phone gets it all too");
   a = await ask("just Kevin", "Logged."); let m = a.sent.messages;
-  check(m.length === 3 && m[0].content === B.BRIEF_NOTE && /anyone today/.test(m[1].content) && /just Kevin$/.test(m[2].content), "2.45: his answer lands on the briefing's question");
+  check(m.length === 3 && m[0].content === B.BRIEF_NOTE && /anyone today/.test(m[1].content) && /HE'S ANSWERING YOUR BRIEFING/.test(a.status) && /just Kevin$/.test(m[2].content), "2.45: his answer lands on the briefing's question");
   a = await ask("thanks", "Any time."); m = a.sent.messages;
+  check(!/ANSWERING YOUR BRIEFING/.test(a.status), "2.45.1: only the first thing he says");
   check(m.length === 5 && m.every((x, i) => x.role === (i % 2 ? "assistant" : "user")) && /anyone today/.test(m[1].content) && m[2].content === "just Kevin", "2.45: and stays in order after");
   r = await call("/context"); check(r.j.brief === null, "2.45: an answered briefing isn't handed out again");
   const old = JSON.parse(store.get("convo")).map((x) => ({ ...x, at: new Date(Date.parse(x.at) - 4 * H).toISOString() })); store.set("convo", JSON.stringify(old));
@@ -1879,6 +1880,14 @@ env.HA_TOKEN = "tok";
     a = await ask("what did I forget", "Lunch."); check(/EARLIER TODAY \(already handled\)\n- \d+:\d\d [AP]M, Mat: I left my lunch at home\n- [^\n]*you: Tragic\.\n/.test(a.status) && a.sent.messages.length === 1, "2.45: earlier today, with no tags in it");
   }
   r = await call("/memory", { action: "forget", text: "pancakes" }); check(r.j.removed !== 0 && !/pancakes/.test(store.get("diary")), "2.45: forget from the phone reaches the log");
+  // what the report card found (2.45.1)
+  const ns = [{ id: "n1", piece: "Iron Harbor", block: "3rd", text: "Trumpets rushing at measure 24" }, { id: "n2", piece: "Winter Lanterns", block: "4th", text: "Low brass late on the key change" }];
+  const fx = (rep, q) => B.parseTags(B.fixNotes(rep, q, ns)), one = fx("<remember>Mat's band has trumpets rushing at measure 40 in Iron Harbor</remember>Noted.", "trumpets are rushing at measure 40 in Iron Harbor");
+  check(one.length === 1 && one[0].type === "note" && one[0].piece === "Iron Harbor" && one[0].text === "Trumpets rushing at measure 40", "2.45.1: a note sent to memory keeps its piece: " + JSON.stringify(one));
+  const nw = fx("<remember>Mat's flutes are flat at measure 8 in March of the Owls.</remember>", "flutes are flat at measure 8 in march of the owls"); check(nw[0].piece === "March of the Owls" && nw[0].text === "Flutes are flat at measure 8", "2.45.1: a new piece too: " + JSON.stringify(nw));
+  const two = fx('<remember>Mat\'s flutes need to breathe before measure 12</remember><note text="Flutes: breathe before measure 12"/>Noted.', "flutes need to breathe together before measure 12"); check(two.length === 1 && two[0].text === "Flutes: breathe before measure 12", "2.45.1: one remark, one note");
+  check(/FROM YOUR REHEARSAL NOTES[\s\S]*Low brass/.test(B.noteCue("what does fourth block need to work on", ns)) && !/Trumpets/.test(B.noteCue("what does fourth block need to work on", ns)) && !B.noteCue("who needs to work on pass-offs in fourth block", ns) && !B.noteCue("what do I need to work on today", ns), "2.45.1: his notes are put in front of him");
+  check(/It asked: "Did you see anyone today\?"/.test(B.briefCue("Rain at 4. Did you see anyone today?")) && B.briefCue("Rain tomorrow.") === "", "2.45.1: the briefing's question goes with his answer");
   // the route, and flags
   r = await call("/diary", { drop: "k1" }); check(r.j.ok && r.j.loose.length === 0, "2.45: a loose end can be dropped");
   r = await call("/diary", { clear: true }); check(r.j.days.length === 0 && r.j.last, "2.45: and all of it cleared");

@@ -75,7 +75,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.45.0";
+const VERSION = "2.45.1";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1580,11 +1580,12 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   const system = askSystem(env, slow, homeOn, body.device || "watch");
   const crew = env.KV ? await crewParts(env, tz, slow).catch((e) => { log("crew", e.message); return null; }) : null;
   const tone = crew ? crewText({ ...crew, convo }, loc) : {};
-  const past = env.KV ? pastText(env, tz, diary, convo || [], { mood: tone.mood }) : {};
+  const past = env.KV ? pastText(env, tz, diary, convo || [], { mood: tone.mood }) : {}, newest = (convo || [])[(convo || []).length - 1];
+  const briefAsk = newest && brain.openBrief([newest]) ? brain.briefCue(newest.text) : "";
   const status = brain.statusBlock({
     recentDays: past.recentDays, loose: past.loose, earlier: past.earlier,
     notes: tone.notes, mood: tone.mood, running: tone.running, cooking: cookText(cook),
-    cue: crew ? brain.noteCue(userText, crew.notes, { block: crew.block ? crew.block.block : "", recent: (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 60 * 60000) }) : "",
+    cue: briefAsk || (crew ? brain.noteCue(userText, crew.notes, { block: crew.block ? crew.block.block : "", recent: (convo || []).filter((t) => Date.now() - Date.parse(t.at) < 60 * 60000) }) : ""),
     nowText, nowLine, persona: body.persona || persona, dateKey: dateKey(today, 8, smallHours(fmtWall(nowWall))), weather,
     calendar: cal.configured === false ? "Not linked yet." : briefingCalendar(cal.events || [], today, calWrite ? calRefs : null, smallHours(fmtWall(nowWall))),
     memory, lightsText: homeOn ? lights.text : undefined,
