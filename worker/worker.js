@@ -73,7 +73,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.44.1";
+const VERSION = "2.44.2";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -977,15 +977,18 @@ async function spendTotal(env, month) {
   return (await kvGet(env, "spend:total", { usd: 0 })).usd || 0;
 }
 
+// The phone's prompt passed 20,000 characters (the old cap) around 2.39, so its last rules (lights, garage, Hub, Ember) never
+// reached Claude. tests/worker_test.mjs checks that the full prompt fits.
+export const SYSTEM_MAX = 80000;
 function cleanSystem(sys) {
   if (Array.isArray(sys)) {
     return sys.filter((b) => b && b.type === "text").slice(0, 4).map((b) => {
-      const out = { type: "text", text: String(b.text || "").slice(0, 20000) };
+      const out = { type: "text", text: String(b.text || "").slice(0, SYSTEM_MAX) };
       if (b.cache_control) out.cache_control = { type: "ephemeral" };
       return out;
     });
   }
-  return String(sys || "").slice(0, 20000);
+  return String(sys || "").slice(0, SYSTEM_MAX);
 }
 
 /* ------------------------------------------------------------------ voice */
@@ -1765,6 +1768,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   }
   const held = fromMail ? { plan: "" } : brain.guardTell(reply, userText, prev && prev.text, (who) => !!phoneFor(phones, who));
   if (held.plan) { reply = held.reply; extra.push(held.ask); plan = { tags: held.plan, say: held.ask }; act("plan", true, "message waiting for a yes"); }
+  const shut = fromMail ? { plan: "" } : brain.guardDoor(reply, userText, prev && prev.text);
+  if (shut.plan) { reply = shut.reply; if (!plan) { extra.push(shut.ask); plan = { tags: shut.plan, say: shut.ask }; } act("plan", true, "garage waiting for a yes"); log("ask", "held back: garage door, he didn't ask for it"); }
   // He picked a record: the lights and the spin wait for a yes (worker 2.39).
   const tonight = crate && !plan ? brain.vinylPlan(reply, crate, homeOn ? home : null, lights.refs, await canSpin(env).catch(() => false)) : null;
   if (tonight) { plan = tonight; extra.push(tonight.say); act("plan", true, "lights and the spin, waiting for a yes"); }
@@ -1993,6 +1998,8 @@ async function askTars(body, env, origin, log, emit, voice, later = (ms, fn) => 
   if (fromMail && !plan && brain.wantsDoing(userText) && !brain.spokenText(reply)) extra.push("I found the email but couldn't work out what to add. Nothing was added.");
   // He can't say an event is gone unless it is (worker 2.35).
   if (delYes && !actions.some((a) => a.type === "cancel") && brain.claimsDeleted(brain.spokenText(reply))) { extra.push("Correction: nothing was deleted from the calendar. Tell me which event."); log("ask", "said deleted, deleted nothing"); }
+  // An empty answer (refused or cut off) isn't a yes: "Copy." would sound like something was done.
+  if (!reply.trim() && !actions.length && !extra.length) { extra.push("I came up empty on that one. Say it again."); log("ask", "empty answer from Claude"); }
   const text = [brain.stripMeta(brain.spokenText(reply)), ...extra].filter(Boolean).join(" ");
   // tail: what a streaming device still has to say (the unsaid end plus confirmations), or all of it.
   let tail;

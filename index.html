@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.49.0";
+const VERSION = "2.49.1";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -2712,7 +2712,11 @@ async function ask(userText, opts = {}) {
     });
     pending = pending.replace(/<lights\b([^>]*)\/?>/gi, (_, attrs) => { homeTag({ ...parseAttrs(attrs), said: userText || "", before: prev ? prev.text : "" }); return ""; });
     pending = pending.replace(/<undo\s*\/?>/gi, () => { homeTag({ undo: true }); return ""; });
-    pending = pending.replace(/<door\b([^>]*)\/?>/gi, (_, attrs) => { doorTag(parseAttrs(attrs)); return ""; });
+    pending = pending.replace(/<door\b([^>]*)\/?>/gi, (tag, attrs) => {      // opens only if his own words were about it (2.49.1)
+      const held = B.guardDoor(tag, userText, prev ? prev.text : "");
+      if (held.plan) { if (!heldAsk) { heldAsk = { text: held.ask, plan: held.plan }; askAfterSpeech(held.ask); } } else doorTag(parseAttrs(attrs));
+      return "";
+    });
     pending = pending.replace(/<scene\b([^>]*)\/?>/gi, (_, attrs) => {
       const a = parseAttrs(attrs); const ref = a.ref || a.scene || "";
       const sid = homeRefs[String(ref).toLowerCase()];

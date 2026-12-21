@@ -540,7 +540,7 @@ export function reflex({ text, prev, events, home, refs, roster, patterns = fals
   if (house && asksDue(text)) return "<house/>";
   // Yes or no to a plan he made from an email.
   if (prev && prev.plan && (saidYes(text) || /^(?:(?:ok|okay|sure|please) )*(?:add|put|save) (?:it|them|that|them all|all of them)(?: (?:on|in|please|there|my|the|calendar))*$/.test(t))) return prev.plan;
-  if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<chore\b/.test(prev.plan) ? "Left as it was." : /^<timer\b/.test(prev.plan) ? "No timer." : /^<(?:scene|spin)\b/.test(prev.plan) ? "As you were." : "Dropped it. Nothing was added.";
+  if (prev && prev.plan && saidNo(text)) return /^<tell\b/.test(prev.plan) ? "Not sent." : /^<door\b/.test(prev.plan) ? "The door stays shut." : /^<chore\b/.test(prev.plan) ? "Left as it was." : /^<timer\b/.test(prev.plan) ? "No timer." : /^<(?:scene|spin)\b/.test(prev.plan) ? "As you were." : "Dropped it. Nothing was added.";
   // "Take that back", right after something was logged in the Home Hub or the Vinyl Vault.
   if (/^(?:(?:no|oh|wait|oops|actually|tars|sorry) )*(?:take (?:that|it) back|undo (?:that|it)|scratch that|never mind that|that was (?:a mistake|wrong one))(?: (?:please|tars))*$/.test(t)) {
     const l = parseTags(tags).filter((x) => x.type === "chore" || x.type === "spin").pop();
@@ -756,6 +756,22 @@ export function guardTell(reply, text, prevText, known = () => true) {
   const held = parseTags(reply).filter((x) => x.type === "tell" && tidy(x.who, 40) && tidy(x.text, 200) && known(x.who));
   if (!held.length) return { reply, ask: "", plan: "" };
   return { reply: String(reply).replace(/<tell\b[^>]*>/gi, ""), ask: held.map(tellQuestion).join(" "), plan: held.map((x) => tagOf("tell", { who: tidy(x.who, 40), text: tidy(x.text, 200) })).join("") };
+}
+// The garage opens only when Mat's own words are about it (12/21/2026). Web results, calendar invites and other outside text sit
+// in the same prompt, so a stray <door action="open"/> is held and asked about instead. Closing is never held.
+// → { reply, ask, plan }
+const DOOR_RE = /\b(garage|doors?|gates?)\b/;
+export function guardDoor(reply, text, prevText) {
+  const t = plain(text), followUp = saidYes(text) || /\b(open|raise|lift)\b.{0,20}\b(it|that|one|up)\b/.test(t);
+  const asked = DOOR_RE.test(t) || (followUp && DOOR_RE.test(plain(prevText)));
+  let plan = "";
+  const out = String(reply || "").replace(/<door\b[^>]*>/gi, (tag) => {
+    const a = parseAttrs(tag);
+    if (asked || !/^open/i.test(a.action || "")) return tag;
+    if (!plan) plan = tagOf("door", { ref: tidy(a.ref, 6), action: "open" });
+    return "";
+  });
+  return { reply: out, ask: plan ? "I haven't moved the garage door. Open the garage door?" : "", plan };
 }
 // "What would happen if I turned off the lamp?" is a question, not an order.
 // Moving through a recipe (worker 2.39): said with messy hands, so it's answered here, at once. null = something for Claude.
