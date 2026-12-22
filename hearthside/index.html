@@ -341,10 +341,14 @@ async function phoneSheet() {
           <li>+ › Variables › <b>Variable Clear</b> <code>%HSDir</code>, and another for <code>%HSStart</code>.</li>
           <li>Optional, for checking: + › Alert › <b>Flash</b>, Text <code>%http_data</code>. After each call it pops up what Ember said.</li>
         </ol></li>
-      <li>Texts: <b>Event › Phone › Received Text</b>. Task "HS Text": the same HTTP Request with body <code class="mono">{"kind":"text","who":"%SMSRN"}</code>.</li>
+      <li>Texts, including RCS chats: <b>Event › UI › Notification</b>, with <b>Owner Application</b> set to your Messages app. Allow notification access if it asks. Task "HS Text": the same HTTP Request with body <code class="mono">{"kind":"text","who":"%evtprm2"}</code> (the notification's title, normally the sender's name).
+        <ol class="steps">
+          <li>Set up <b>Received Text</b> before? Switch that profile off, or regular texts log twice. It can't see RCS chats at all.</li>
+          <li>Texts you send don't log: tap TEXTED on their card. A text that arrives while that conversation is open on your screen may be missed.</li>
+        </ol></li>
     </ol>
     <p class="sub">When Tasker asks for phone, contacts or call log permission, allow it. Tasker also needs to be left out of battery saving (Settings › Apps › Tasker › Battery › Unrestricted) or it may miss calls.</p>
-    <p class="sub">Test it: call someone on the list for over a minute, then pull Ember down to refresh. Unknown numbers and short calls are ignored.</p>`;
+    <p class="sub">Test it: call someone on the list for over a minute, then pull Ember down to refresh. For texts, have someone on the list text you with their conversation closed, then open this page again. Unknown numbers and short calls are ignored.</p>`;
   sheet.querySelector("[data-x]").onclick = closeSheet;
   veil.classList.add("open");
 }

@@ -89,8 +89,10 @@ Mat asked how to make TARS feel like a real assistant at no extra cost; chose th
 - Names: whoIs() — a two-word name must match in full ("Chris White"); a one-word name matches the first word of a contact ("Chris Graham"
   → Chris, his brother). Mat: "Chris" always means his brother. Contact names are in his phone, not here.
 - Tasker (Mat bought it 12/18): three profiles (Phone Ringing sets %HSDir=in; Phone Offhook sets %HSStart=%TIMES; Phone Idle POSTs
-  {kind, dir, in:%CNAME, out:%CONAME, start, end} to /hearth/tasker, then clears both) + Received Text {kind:"text", who:%SMSRN}. Steps are
-  in the page (PHONE SETUP). A variable Tasker doesn't have arrives as its own name ("%CNAME") and counts as empty. Not yet verified live.
+  {kind, dir, in:%CNAME, out:%CONAME, start, end} to /hearth/tasker, then clears both) + a text profile {kind:"text", who}. Steps are
+  in the page (PHONE SETUP). A variable Tasker doesn't have arrives as its own name ("%CNAME") and counts as empty. Calls and SMS reach
+  Ember (seen in hearth:phone 12/21). Received Text (%SMSRN) can't see RCS, so since 12/21 the steps use Event › UI › Notification on the
+  Messages app with who:%evtprm2; that version is not yet verified on Mat's phone.
 - Decisions (Mat): hearts + lanterns; fades Mom 7 days, brothers 14, friends 30; Emily date night every 14 days, surprise every 30; calls
   with Emily never count; Emily never spoken about unless he asks, nudges by notification only; tonight-with-friends isn't a date night.
 - Schedule: hearthSchedule() every cron minute: calendar scan at minutes%30==20 and 23:55; Emily nudge 12:00–12:30 (sent:hearth,

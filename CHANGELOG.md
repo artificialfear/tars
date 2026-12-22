@@ -1,5 +1,9 @@
 # Changelog
 
+## Ember: RCS texts (page only, 2026-12-21)
+- PHONE SETUP now uses Tasker's Notification event (Messages app, sender = %evtprm2) for texts. Received Text only sees SMS and MMS, so
+  Kevin's RCS chat never reached Ember. It also says to switch the old profile off, and that sent texts need a tap on TEXTED.
+
 ## Garage: "Door hasn't moved" (worker 2.45.3, app 2.50.3, next watch build, 2026-12-21)
 - When MyQ accepts an open but the door doesn't move, the watch buzzes after about 18 seconds, says "Door hasn't moved" and lets you hold
   to try again. It used to sit on OPENING with the button locked. House Lights says "HASN'T MOVED" too.
