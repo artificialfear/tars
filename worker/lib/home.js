@@ -26,7 +26,10 @@ const TEMPLATE = `{%- set ns = namespace(o=[]) -%}
 {%- set dr = namespace(o=[]) -%}
 {%- for s in states.cover -%}
 {%- if s.attributes.get("device_class") in ["garage", "gate"] -%}
-{%- set dr.o = dr.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "since": s.last_changed.isoformat()}] -%}
+{%- set dv = device_id(s.entity_id) -%}
+{%- set ct = (device_entities(dv) if dv else []) | select("match", "binary_sensor") | select("is_state_attr", "device_class", "garage_door") | list -%}
+{%- set c = states[ct[0]] if ct else none -%}
+{%- set dr.o = dr.o + [{"id": s.entity_id, "name": s.name, "area": area_name(s.entity_id) or "", "state": s.state, "since": s.last_changed.isoformat(), "contact": (c.state if c else none), "contactAt": (c.last_changed.isoformat() if c else none)}] -%}
 {%- endif -%}
 {%- endfor -%}
 {{ {"lights": ns.o, "scenes": sc.o, "doors": dr.o} | tojson }}`;
@@ -72,6 +75,15 @@ async function writeHandAt(env) {
   await env.KV.put("lights:handAt", String(now)).catch(() => {});
 }
 
+// MyQ says "opening" as soon as its cloud takes the command, moved or not, and keeps saying it for a minute (12/21/2026: the
+// opener never moved and the watch sat on OPENING). The door's own sensor goes on within 11–14 s of a real open, so when it still
+// reads closed after 18 s the door is closed, and stalled: true says why.
+export const DOOR_STALL_MS = 18000;
+export function realDoor(d, now = Date.now()) {
+  const stalled = d.state === "opening" && d.contact === "off" && now - Date.parse(d.since || "") >= DOOR_STALL_MS;
+  return { id: d.id, name: d.name, area: d.area, state: stalled ? "closed" : d.state, since: (stalled ? d.contactAt : d.since) || null, ...(stalled ? { stalled: true } : {}) };
+}
+
 export async function listHome(env) {
   const r = await ha(env, "/template", { template: TEMPLATE });
   const raw = JSON.parse(await r.text());
@@ -103,7 +115,7 @@ export async function listHome(env) {
     }))
     .sort((a, b) => (a.area + a.name).localeCompare(b.area + b.name));
   // Garage doors (covers with device_class garage or gate), e.g. the Genie opener through the MyQ integration.
-  const doors = (raw.doors || []).map((d) => ({ id: d.id, name: d.name, area: d.area, state: d.state, since: d.since || null }));
+  const doors = (raw.doors || []).map((d) => realDoor(d));
   return { lights, scenes, restorePending, activeScene, doors };
 }
 

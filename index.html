@@ -795,7 +795,7 @@
 
 <script>
 "use strict";
-const VERSION = "2.50.2";
+const VERSION = "2.50.3";
 // All TARS says when a routine starts a song: its name ("Rip and tear.").
 const songLine = (sc) => { const n = String(sc && sc.name || "Engaged").trim(); return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() + "."; };
 const DEFAULT_VOICE = "6a57e35f5c8244dbb5d012a3c434ec16";
@@ -3854,8 +3854,15 @@ const panel = {
   // Garage door (2.48): one hold-to-act button. Everyone with House Lights can use it (Mat's choice);
   // holding instead of tapping keeps a stray tap on the tablet from opening the house.
   doorMoving: {},
+  doorStuck: {},      // an open MyQ took but the door never made (2.50.3): says so and lets him try again
   doorWord(d) {
     const m = this.doorMoving[d.id];
+    if (m && m.action === "open" && d.state === "closed" && Date.now() - m.at >= 18000 && homeCache.at - m.at >= 18000) {
+      delete this.doorMoving[d.id]; this.doorStuck[d.id] = Date.now() + 60000;
+      reportProblem("home", "door: open sent, but it still reads closed");
+    }
+    if (d.state !== "closed") delete this.doorStuck[d.id];
+    if (!this.doorMoving[d.id] && this.doorStuck[d.id] > Date.now()) return "HASN'T MOVED";
     if (m && Date.now() < m.until && !(m.action === "open" ? d.state === "open" : d.state === "closed")) return m.action === "open" ? "OPENING…" : "CLOSING…";
     if (d.state === "unavailable" || d.state === "unknown") return "OFFLINE";
     if (d.state === "open") { const t = Date.parse(d.since || ""), mins = Number.isFinite(t) ? Math.floor((Date.now() - t) / 60000) : 0; return mins >= 1 ? "OPEN · " + (mins < 60 ? mins + " MIN" : Math.floor(mins / 60) + " H " + (mins % 60) + " MIN") : "OPEN"; }
@@ -3911,13 +3918,13 @@ const panel = {
     return out;
   },
   async moveDoor(d, action) {
-    this.doorMoving[d.id] = { action, until: Date.now() + 45000 }; this.render();
+    delete this.doorStuck[d.id]; this.doorMoving[d.id] = { action, at: Date.now(), until: Date.now() + 45000 }; this.render();
     try {
       const r = await api("/home", { method: "POST", body: JSON.stringify({ door: d.id, action }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
       // MyQ takes a while: look again a few times until the door has finished moving.
-      for (const ms of [4000, 12000, 25000, 40000]) setTimeout(() => { homeCache.at = 0; refreshHome(); }, ms);
+      for (const ms of [4000, 12000, 19000, 25000, 40000]) setTimeout(() => { homeCache.at = 0; refreshHome(); }, ms);
     } catch (e) {
       delete this.doorMoving[d.id];
       $("homeStat").textContent = "THE GARAGE DIDN'T ANSWER: " + e.message.toUpperCase();

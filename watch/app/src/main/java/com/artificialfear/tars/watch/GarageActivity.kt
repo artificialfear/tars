@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -27,6 +28,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,6 +45,7 @@ class GarageActivity : ComponentActivity() {
     private lateinit var icon: ImageView
     private var door: Door? = null
     private var busy = false
+    private var watching: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,43 +112,75 @@ class GarageActivity : ComponentActivity() {
         hold.label = if (open) "OPENING" else "CLOSING"; hold.invalidate()
         status.text = if (open) "OPENING…" else "CLOSING…"
         buzz(40)
-        lifecycleScope.launch {
+        // The screen stays on until the door has answered, or its timeout would end the check.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        watching?.cancel()      // a second try replaces the first one's late check
+        watching = lifecycleScope.launch {
             val up = Uplink(prefs)
             val sent = withContext(Dispatchers.IO) { runCatching { up.moveDoor(d.id, open) } }
             if (sent.isFailure) {
                 prefs.addMiss("garage " + (if (open) "open" else "close") + ": " + (sent.exceptionOrNull()?.message ?: "no answer"))
                 busy = false
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 show(d)
                 status.text = "✗ " + (sent.exceptionOrNull()?.message ?: "The garage didn't answer")
                 status.setTextColor(0xFFFF6B5E.toInt())
                 buzz(200)
                 return@launch
             }
-            // Watch the door until it reaches where it was sent (up to about 40 seconds).
+            // Watch the door until it reaches where it was sent (up to about 50 seconds). "opening" only means MyQ took
+            // the command: the uplink reports what the door's own sensor says once an open has had 18 seconds (2.45.3).
             val want = if (open) "open" else "closed"
+            val began = android.os.SystemClock.elapsedRealtime()
+            fun gone() = android.os.SystemClock.elapsedRealtime() - began
             var last: Door? = null
-            for (i in 0 until 14) {
-                delay(3_000)
+            var told = false
+            while (gone() < if (told) LATE_MS else WATCH_MS) {
+                delay(if (told) 4_000 else 2_500)
+                val asked = gone()
                 val now = withContext(Dispatchers.IO) { runCatching { up.doors() }.getOrNull() } ?: continue
                 Door.save(prefs, now)
                 val hit = now.firstOrNull { it.id == d.id } ?: continue
                 last = hit
                 if (hit.state == want) break
+                if (open && !told && hit.state == "closed" && asked >= STALL_MS) {
+                    // MyQ took it and the door never moved (12/21). Say so and let him try again; never resend by itself,
+                    // since a second command could stop a door he has just opened from the wall.
+                    told = true; busy = false
+                    prefs.addMiss("garage open: sent, but the door hasn't moved")
+                    withContext(Dispatchers.IO) { runCatching { up.postMisses() } }
+                    show(hit)
+                    status.text = "Door hasn't moved"; status.setTextColor(0xFFFF6B5E.toInt())
+                    hold.label = "HOLD TO\nTRY AGAIN"; hold.invalidate()
+                    GarageTileService.refresh(this@GarageActivity)
+                    buzz(400)
+                }
             }
             busy = false
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             GarageTileService.refresh(this@GarageActivity)
             if (last?.state == want) {
                 buzz(80)
+                show(last)
+                hold.isEnabled = false
                 status.text = if (open) "✓ OPEN" else "✓ CLOSED"
                 status.setTextColor(0xFFEFEFEF.toInt())
                 hold.label = "✓"; hold.invalidate()
                 delay(1_500); finish()
-            } else {
-                prefs.addMiss("garage " + (if (open) "open" else "close") + ": sent, but the door still reads " + (last?.state ?: "unknown"))
-                show(last ?: d)
-                status.text = "Still " + (last?.state ?: "moving") + ". Check the door."
+            } else if (!told) {
+                val state = last?.state
+                prefs.addMiss("garage " + (if (open) "open" else "close") + ": sent, but the door still reads " + (state ?: "unknown"))
+                // Unlocked even if MyQ still says it's moving: he can see the door, and it isn't where he sent it.
+                show(last?.let { if (it.moving) it.copy(state = if (open) "closed" else "open") else it } ?: d)
+                status.text = if (last == null) "No answer. Check the door." else "Not " + want + " yet. Check the door."
             }
         }
+    }
+
+    private companion object {
+        const val STALL_MS = 18_000L      // a real open shows on the door's sensor in 11 to 14 s
+        const val WATCH_MS = 50_000L
+        const val LATE_MS = 75_000L       // after "hasn't moved", keep looking in case it was only late
     }
 
     private fun buzz(ms: Long) {
