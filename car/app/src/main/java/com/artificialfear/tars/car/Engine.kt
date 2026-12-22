@@ -85,7 +85,7 @@ class Engine(private val context: Context, private val onTitle: (id: String, tit
         }
         save(Store.Item(clip.id, "", title, a.text, System.currentTimeMillis()))
         if (!started) speak(clip, clip.id, a.text)
-        else if (a.whole) store.saveAudio(clip.id, clip.copy())
+        else if (a.whole) keep(clip.id, clip)
         else onTitle(clip.id, "Cut off. Use Replay to hear it all.")
     }
 
@@ -98,10 +98,12 @@ class Engine(private val context: Context, private val onTitle: (id: String, tit
     private fun speak(clip: Clip, saveAs: String, text: String) {
         uplink.speech(text) { b, n -> clip.add(b, n) }
         if (clip.bytes == 0) throw UplinkError("No voice came back")
-        store.saveAudio(saveAs, clip.copy())
+        keep(saveAs, clip)
     }
 
-    private fun save(item: Store.Item) { store.add(item); onSaved() }
+    // A full phone mustn't cost him the answer: he still says it, it just isn't kept.
+    private fun save(item: Store.Item) { runCatching { store.add(item); onSaved() } }
+    private fun keep(id: String, clip: Clip) { runCatching { store.saveAudio(id, clip.copy()) } }
 
     private fun fail(clip: Clip, e: Exception) {
         onTitle(clip.id, if (e is NoSignal) "No signal. Try again in a minute." else e.message ?: "Something went wrong")
@@ -121,7 +123,8 @@ class Engine(private val context: Context, private val onTitle: (id: String, tit
 
 /** A few fixed lines in his voice, saved at setup so they play with no signal. */
 class Lines(context: Context, private val uplink: Uplink) {
-    private val dir = java.io.File(context.filesDir, "lines").apply { mkdirs() }
+    private val root = java.io.File(context.filesDir, "lines")
+    private val dir get() = root.apply { mkdirs() }
     private fun file(name: String) = java.io.File(dir, "$name.mp3")
 
     fun fetch() {
@@ -134,7 +137,7 @@ class Lines(context: Context, private val uplink: Uplink) {
     }
     fun play(name: String, clip: Clip): Boolean {
         if (!file(name).exists()) runCatching { fetch() }
-        val f = file(name).takeIf { it.exists() } ?: return if (clip.bytes > 0) true else false
+        val f = file(name).takeIf { it.exists() } ?: return false
         clip.add(f.readBytes())
         return true
     }

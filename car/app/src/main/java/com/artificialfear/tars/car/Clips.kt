@@ -77,8 +77,9 @@ class ClipDataSource(private val find: (String) -> Clip?) : BaseDataSource(true)
 class Store(context: Context) {
     data class Item(val id: String, val key: String, val title: String, val text: String, val at: Long)
 
-    private val dir = File(context.filesDir, "said").apply { mkdirs() }
-    private val index = File(dir, "index.json")
+    private val root = File(context.filesDir, "said")
+    private val dir get() = root.apply { mkdirs() }
+    private val index = File(root, "index.json")
     private fun file(id: String) = File(dir, "$id.aud")
 
     @Synchronized fun list(): List<Item> = runCatching {
