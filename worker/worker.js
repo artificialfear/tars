@@ -75,7 +75,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.45.3";
+const VERSION = "2.46.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -1401,7 +1401,10 @@ async function noteOpts(env, tz) {
   return { today: c.ymd, block: c.block ? c.block.block : "", titles: (show && show.pieces) || [] };
 }
 
+// "car" (the Android Auto app, 2.46) has no screen or settings either, so it gets the watch's instructions, word for
+// word, which also shares the watch's prompt cache. Its timers and songs are its own: those check for "watch".
 function askSystem(env, slow, homeOn, device) {
+  if (device === "car") device = "watch";
   const calWrite = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
   return brain.systemPrompt({ home: homeOn && !!slow.home, calWrite, memory: !!env.KV, gmail: slow.gmail, search: true, band: slow.band,
     routines: homeOn && !!slow.routines, crawl: slow.crawl, places: homeOn && !!env.KV,
