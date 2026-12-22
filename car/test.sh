@@ -1,0 +1,17 @@
+#!/bin/bash
+# Runs on the CI emulator: the MediaBrowser tests, then a look at the setup screen of the real (release) APK.
+mkdir -p car-test
+A=car/app/build/outputs/apk
+adb install -r $A/debug/app-debug.apk && adb install -r $A/androidTest/debug/app-debug-androidTest.apk || exit 1
+adb logcat -c
+adb shell am instrument -w com.artificialfear.tars.car.test/androidx.test.runner.AndroidJUnitRunner | tee car-test/result.txt
+adb logcat -d > car-test/logcat.txt
+grep -q "^OK (" car-test/result.txt; ok=$?
+[ $ok = 0 ] || grep -E "AndroidRuntime|ExoPlayer|MediaSession|TestRunner|tars" car-test/logcat.txt | tail -80
+adb uninstall com.artificialfear.tars.car.test; adb uninstall com.artificialfear.tars.car
+adb install -r $A/release/app-release.apk || exit 1
+adb shell am start -W -n com.artificialfear.tars.car/.SetupActivity
+sleep 4
+adb exec-out screencap -p > car-test/setup.png
+adb shell pidof com.artificialfear.tars.car || { echo "The app closed on launch"; adb logcat -d -b crash | tail -40; exit 1; }
+exit $ok

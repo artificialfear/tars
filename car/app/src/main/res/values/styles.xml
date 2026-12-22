@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tars" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:colorAccent">#EF9F27</item>
+        <item name="android:colorPrimary">#EF9F27</item>
+    </style>
+    <style name="Tars.Listen">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">#CC000000</item>
+    </style>
+</resources>

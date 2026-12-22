@@ -448,6 +448,14 @@ env.HA_TOKEN = "tok";
   r = await call("/ask", { text: "add dentist" });
   check(calls.filter((c) => c.url.includes("googleapis.com/calendar") && c.opts.method === "POST").length === before + 1 && /^Dentist, \w+ at 3 PM\. It's on the calendar\.$/.test(r.j.text), "ask: event added and read back");
 
+  // the Android Auto app (2.46): the watch's instructions, but its timers are pushed to the phone instead of left to the watch
+  globalThis.askReplies = ['<timer minutes="10" label="pasta"/>Ten minutes.'];
+  r = await call("/ask", { text: "set a ten minute timer for pasta", device: "car" });
+  const carAsk = globalThis.askSent.pop(), carTimer = (await KV.get("alarms", "json")).find((a) => a.kind === "timer");
+  check(carAsk.system[0].text === sentAsk.system[0].text, "ask: the car shares the watch's instructions (and its prompt cache)");
+  check(carTimer && carTimer.device === "car", "ask: a timer set in the car isn't left for the watch to ring");
+  store.delete("alarms");
+
   // scene by ref; outlets dropped from a group
   globalThis.askReplies = ['<scene ref="s1"/>Showtime.'];
   haCalls.length = 0; r = await call("/ask", { text: "showtime" });
