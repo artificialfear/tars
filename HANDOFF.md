@@ -3,6 +3,15 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## Android Auto app (12/22/2026): uplink 2.46.0 · car app first version (Mat must install it) · phone unchanged
+- Mat chose a media-app TARS for Android Auto: Now tab, Replay, voice requests, plus a test Talk button. Code in car/ (Kotlin, Media3 1.4.1), built and
+  emulator-tested by .github/workflows/car.yml, published on release car-latest. Details and install steps: car/README.md.
+- Device name is "car": askSystem() gives it the watch's prompt, but alarms and songs treat it as not-the-watch (a "watch" timer is never pushed).
+- NOT tested in a real car or on Mat's phone. Open: does Talk work in the car (GET /logs, kind "car": which way it listened and how it ended);
+  how Google hears "on TARS"; does the listening screen open with the phone locked. If Talk fails, drop it and keep the voice requests.
+- Not built (second version, after it works in his car): School and Home tabs, Tell me more, Mark done. Skip does nothing: one item plays at a time.
+- The phone's own log shows turns from the watch but not from the car (index.html imports device "watch" only).
+
 ## Garage stall (12/21/2026): uplink 2.45.3 · phone 2.50.3 · watch build after 56 (Mat must install it)
 - 6:50 PM: the watch's open reached HA and MyQ took it, but the door only read open 21 s later (6 good opens: 11 to 14 s) and Mat had used the
   wall button. Also likely 12/19 22:37 UTC. The MyQ integration (bvdcode) shows "opening" for up to 60 s once the cloud accepts, moved or not.
@@ -329,7 +338,7 @@ the full report card on both devices. 4) Ideas not chosen yet: hot tub log, savi
 - `scene.late_night_vinyl` "Late Night Vinyl": basement corner + floor lamps off, Couch Lights (light.h619z) red 10%, Godzilla (light.h612f) purple 10%, Batman Bookshelf (light.light_bar) blue 10%, Door Into Garage switch off; Arcade untouched. Prompt "record cue" maps record talk to a scene with vinyl/record in its name.
 
 ## Testing
-`node tests/hearth_test.mjs` and `python3 tests/hearth_page_test.py` (Hearthside), `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), `python3 tests/voice_test.py` (conversation mode and wake word), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
+`car/test.sh` (Android Auto app, runs on GitHub), `node tests/hearth_test.mjs` and `python3 tests/hearth_page_test.py` (Hearthside), `node tests/worker_test.mjs` (worker routes with fake Google/Claude/Fish/KV, push encryption, cron), `node tests/calendar_test.mjs` (iCal parsing), `python3 tests/v2_test.py` (v2 page features incl. a mocked live-voice WebSocket), `python3 tests/panel_test.py` (panel mode: tiles, drag-to-dim, color drawer, Stand Down, layouts), `python3 tests/voice_test.py` (conversation mode and wake word), and `python3 tests/smoke.py`: Playwright with mocked Worker routes and a tone MP3 fixture. It covers setup, the voice-library build, local commands, tag parsing, sentence chunking (abbreviations, decimals), history, theme, and mobile. Screenshots go to `tests/shots/` (gitignored).
 
 ## Decisions (Mat)
 - Option B (custom web app) over ElevenLabs Agents. Version 1 = conversation + settings dials, push-to-talk.

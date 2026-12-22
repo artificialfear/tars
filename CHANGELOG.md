@@ -1,5 +1,12 @@
 # Changelog
 
+## TARS in the car (worker 2.46.0, car app first version, 2026-12-22)
+- A TARS app for Android Auto: his icon on the car screen, with your briefings, what needs you today, your next event, the weather and a
+  Replay tab, in his own voice. Install steps are in car/README.md.
+- "Play my briefing on TARS" works by voice, and so does "Play <any question> on TARS".
+- Talk to TARS is a test: tap, wait for the beep, speak.
+- A timer set in the car rings on your phone.
+
 ## Ember: RCS texts (page only, 2026-12-21)
 - PHONE SETUP now uses Tasker's Notification event (Messages app, sender = %evtprm2) for texts. Received Text only sees SMS and MMS, so
   Kevin's RCS chat never reached Ember. It also says to switch the old profile off, and that sent texts need a tap on TEXTED.
