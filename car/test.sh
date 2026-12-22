@@ -4,9 +4,13 @@ mkdir -p car-test
 A=car/app/build/outputs/apk
 adb install -r $A/debug/app-debug.apk && adb install -r $A/androidTest/debug/app-debug-androidTest.apk || exit 1
 adb logcat -c
-adb shell am instrument -w com.artificialfear.tars.car.test/androidx.test.runner.AndroidJUnitRunner | tee car-test/result.txt
+adb shell am instrument -w -e class com.artificialfear.tars.car.CarTest com.artificialfear.tars.car.test/androidx.test.runner.AndroidJUnitRunner | tee car-test/result.txt
+adb shell pm grant com.artificialfear.tars.car android.permission.RECORD_AUDIO
+adb shell appops set com.artificialfear.tars.car SYSTEM_ALERT_WINDOW allow
+adb shell am instrument -w -e class com.artificialfear.tars.car.TalkTest com.artificialfear.tars.car.test/androidx.test.runner.AndroidJUnitRunner | tee car-test/talk.txt
 adb logcat -d > car-test/logcat.txt
-grep -q "^OK (" car-test/result.txt; ok=$?
+grep "TALK way" car-test/logcat.txt
+grep -q "^OK (" car-test/result.txt && grep -q "^OK (" car-test/talk.txt; ok=$?
 [ $ok = 0 ] || grep -E "AndroidRuntime|ExoPlayer|MediaSession|TestRunner|tars" car-test/logcat.txt | tail -80
 adb uninstall com.artificialfear.tars.car.test; adb uninstall com.artificialfear.tars.car
 adb install -r $A/release/app-release.apk || exit 1
