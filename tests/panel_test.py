@@ -75,7 +75,13 @@ try:
         check(len(posts) == n, "letting go early sends nothing")
         page.mouse.move(bb["x"] + 30, bb["y"] + bb["height"] / 2); page.mouse.down(); page.wait_for_timeout(1300); page.mouse.up(); page.wait_for_timeout(400)
         check(posts[n:] == [{"door": "cover.garage_garage_door_garage_door", "action": "open"}] and "OPENING" in page.locator(".door-room .cnt").inner_text(), "a one-second hold opens the garage: %s" % posts[n:])
-        page.evaluate("panel.doorMoving = {}; panel.render()")
+        # 2.50.3: MyQ took the open but the door never moved: say so and let him hold again
+        page.evaluate("Object.values(panel.doorMoving)[0].at -= 20000; homeCache.at = Date.now(); panel.render()")
+        check("HASN'T MOVED" in page.locator(".door-room .cnt").inner_text() and "HOLD TO OPEN" in G.inner_text(), "a stalled open says so and unlocks")
+        page.evaluate("homeCache.doors[0].state = 'open'; panel.render()")
+        check("OPEN" in page.locator(".door-room .cnt").inner_text() and "HOLD TO CLOSE" in G.inner_text(), "and clears if it opens late")
+        page.evaluate("homeCache.doors[0].state = 'closed'")
+        page.evaluate("panel.doorMoving = {}; panel.doorStuck = {}; panel.render()")
         # 2.49: when the house has a Garage room (the garage light), the door joins it, so Garage shows once.
         page.evaluate("""homeCache.lights.push({ id: 'switch.garage_motion_light', name: 'Garage Motion Light', area: 'Garage', on: true, dimmable: false, color: false, available: true }); panel.render()""")
         page.wait_for_timeout(200)

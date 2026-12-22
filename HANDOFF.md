@@ -3,6 +3,13 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## Garage stall (12/21/2026): uplink 2.45.3 · phone 2.50.3 · watch build after 56 (Mat must install it)
+- 6:50 PM: the watch's open reached HA and MyQ took it, but the door only read open 21 s later (6 good opens: 11 to 14 s) and Mat had used the
+  wall button. Also likely 12/19 22:37 UTC. The MyQ integration (bvdcode) shows "opening" for up to 60 s once the cloud accepts, moved or not.
+- home.js realDoor(): cover "opening" + the device's garage_door binary_sensor "off" for 18 s → state "closed", stalled: true. GarageActivity:
+  STALL_MS message + unlock, watches on to 75 s in case it's late, keeps the screen on. No automatic resend (a second command could stop a
+  door just opened from the wall). Panel: doorStuck. MyQ losing commands isn't fixable here.
+
 ## Continuity (12/21/2026): uplink 2.45.2 · phone 2.50.2 · no watch install
 Mat asked how to make TARS feel like a real assistant at no extra cost; chose the nightly log, answerable briefings and loose ends.
 - worker/lib/diary.js: KV "diary" {last, days:[{day,lines}], loose:[{id,at,day,text,after,raised}]}. Cron 4:07 AM (retries 4:22/4:37/4:52, flag

@@ -470,6 +470,14 @@ env.HA_TOKEN = "tok";
   r = await call("/ask", { text: "is the garage open" }); const st2 = globalThis.askSent.pop();
   check(/Garage Door \(Garage\): open for 25 minutes/.test(st2.messages[st2.messages.length - 1].content), "ask: open door says for how long");
   garageState = "closed";
+  // 12/21: MyQ's "opening" isn't the door's (2.45.3)
+  {
+    const { realDoor } = await import("../worker/lib/home.js"), T = Date.now(), ago = (ms) => new Date(T - ms).toISOString();
+    const D = (state, contact, ms) => realDoor({ id: "cover.g", name: "G", area: "Garage", state, since: ago(ms), contact, contactAt: ago(3600000) }, T);
+    check(D("opening", "off", 5000).state === "opening" && !D("opening", "off", 5000).stalled, "2.45.3: an open gets time to start");
+    const st = D("opening", "off", 19000); check(st.state === "closed" && st.stalled && st.since === ago(3600000) && !("contact" in st), "2.45.3: still closed after 18 s is closed, since it last was");
+    check(D("opening", "on", 19000).state === "opening" && D("opening", null, 19000).state === "opening" && D("closing", "on", 40000).state === "closing" && D("open", "on", 40000).state === "open" && D("opening", "unavailable", 19000).state === "opening", "2.45.3: nothing else changes");
+  }
   // 12/21: a door tag he didn't ask for (e.g. from a web page or an invite) is held; a yes opens it; closing isn't held.
   globalThis.askReplies = ['Sunny. <door ref="d1" action="open"/>'];
   haCalls.length = 0; r = await call("/ask", { text: "what's the weather" });

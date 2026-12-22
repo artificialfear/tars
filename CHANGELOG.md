@@ -1,5 +1,10 @@
 # Changelog
 
+## Garage: "Door hasn't moved" (worker 2.45.3, app 2.50.3, next watch build, 2026-12-21)
+- When MyQ accepts an open but the door doesn't move, the watch buzzes after about 18 seconds, says "Door hasn't moved" and lets you hold
+  to try again. It used to sit on OPENING with the button locked. House Lights says "HASN'T MOVED" too.
+- TARS never sends the command again by himself.
+
 ## Report card fixes (worker 2.45.2, app 2.50.2, 2026-12-21)
 - "Just Kevin" after "Did you see or talk to anyone today?" is logged in Ember right away, without asking how. A rehearsal note keeps its piece, and "what does fourth block need to work on"
   is answered from your notes.
