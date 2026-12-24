@@ -11,4 +11,10 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">#CC000000</item>
     </style>
+    <!-- Android Auto takes his amber from here where it uses an app's color. -->
+    <style name="CarTheme">
+        <item name="android:colorPrimary">#854F0B</item>
+        <item name="android:colorPrimaryDark">#633806</item>
+        <item name="android:colorAccent">#EF9F27</item>
+    </style>
 </resources>

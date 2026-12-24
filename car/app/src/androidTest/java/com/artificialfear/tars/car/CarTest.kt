@@ -37,6 +37,10 @@ class CarTest {
     private val seen = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile private var cut = false          // drop /ask partway
     @Volatile private var liveVoice = true
+    @Volatile private var door = "closed"
+    @Volatile private var away = "false"
+    @Volatile private var works = true         // the opener does what it's told
+    @Volatile private var doorDown = false
     private lateinit var browser: MediaBrowserCompat
     private lateinit var car: MediaControllerCompat
 
@@ -50,6 +54,7 @@ class CarTest {
 
     @Before fun start() {
         java.io.File(context.filesDir, "said").deleteRecursively()
+        Engine.stallMs = 4_000; Engine.pollMs = 400
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!; val body = request.body.readUtf8()
@@ -57,6 +62,11 @@ class CarTest {
                 fun json(s: String) = MockResponse().setBody(s)
                 if (request.getHeader("X-Access-Code") != "good") return MockResponse().setResponseCode(401)
                 return when {
+                    path == "/car" -> json("""{"ok":true,"weather":{"temp":64,"code":3,"day":true,"text":"overcast","high":70},"next":{"title":"Reminder: Dentist","start":"${LocalDate.now().plusDays(1)}T14:30"},""" +
+                        (if (doorDown) """"door":null""" else """"door":{"id":"cover.g","state":"$door","since":"${java.time.OffsetDateTime.now().minusMinutes(125)}"}""") + ""","away":$away,"briefing":"morning"}""")
+                    path == "/hub/needs" -> json("""{"ok":true,"text":"Needs Mat (3):\n- a"}""")
+                    path == "/home" -> { val open = JSONObject(body).getString("action") == "open"; if (works) door = if (open) "opening" else "closing"
+                        if (works) java.util.Timer().schedule(object : java.util.TimerTask() { override fun run() { door = if (open) "open" else "closed" } }, 1500); json("{}") }
                     path == "/briefing" && request.method == "GET" -> json("""{"text":"Seventy degrees. Two events.","kind":"morning","at":"T1","date":"${LocalDate.now()}"}""")
                     path == "/briefing" -> json("""{"text":"Tomorrow is quiet.","kind":"evening","at":"T2","date":"${LocalDate.now()}"}""")
                     path == "/tts" -> MockResponse().setBody(mp3(80))
@@ -107,16 +117,133 @@ class CarTest {
     private fun state() = car.playbackState?.state
     private fun playing() = state() == PlaybackStateCompat.STATE_PLAYING
     private fun ended() = state() == PlaybackStateCompat.STATE_STOPPED || state() == PlaybackStateCompat.STATE_PAUSED || state() == PlaybackStateCompat.STATE_NONE
-    private fun count(p: String) = seen.count { it.first == p }
+    private fun count(p: String) = seen.count { it.first == p && !(p == "POST /tts" && JSONObject(it.second).optString("text") in Lines.TEXT.values) }
     private fun play(id: String) = inst.runOnMainSync { car.transportControls.playFromMediaId(id, null) }
     private fun say(q: String) = inst.runOnMainSync { car.transportControls.playFromSearch(q, null) }
 
     @Test fun tabsAndRows() {
-        assertEquals(listOf("Now", "Replay"), rows(browser.root).map { it.description.title.toString() })
+        assertEquals(listOf("Now", "Garage", "Replay"), rows(browser.root).map { it.description.title.toString() })
         val now = rows("now")
         assertEquals(6, now.size)
         assertTrue(now.all { it.isPlayable && it.description.iconUri != null })
-        assertEquals("nothing is asked by looking", 0, seen.size)
+        assertEquals("nothing is asked by looking", 0, count("POST /ask") + count("POST /briefing") + count("POST /home"))
+    }
+
+    /** Reads a tab until it says what's wanted (it fills in after the first look). */
+    private fun rowsWhen(id: String, ok: (List<MediaBrowserCompat.MediaItem>) -> Boolean): List<MediaBrowserCompat.MediaItem> {
+        var r = rows(id)
+        val end = System.currentTimeMillis() + 20_000
+        while (!ok(r)) { if (System.currentTimeMillis() > end) throw AssertionError("$id stayed ${r.map { it.description.title }}"); Thread.sleep(300); r = rows(id) }
+        return r
+    }
+    private fun names(r: List<MediaBrowserCompat.MediaItem>) = r.map { it.description.title.toString() }
+    private fun waitTitle(t: String) = until("title $t") { title() == t }
+
+    @Test fun tilesShowRealThings() {
+        val r = rowsWhen("now") { l -> l.any { it.description.title == "Dentist" } && l.any { it.description.iconUri.toString().endsWith("/hub/0/t3") } }
+        assertEquals("Tomorrow at 2:30 PM", r.first { it.mediaId == "next" }.description.subtitle.toString())
+        assertEquals("Overcast", r.first { it.mediaId == "weather" }.description.title.toString())
+        assertEquals("Ready to play", r.first { it.mediaId == "morning" }.description.subtitle.toString())
+        assertEquals(6, r.size)
+        for (i in r) {
+            val b = context.contentResolver.openInputStream(i.description.iconUri!!).use { android.graphics.BitmapFactory.decodeStream(it) }
+            assertEquals(400, b.width)
+            val colors = HashSet<Int>(); for (x in 0 until 400 step 5) for (y in 0 until 400 step 5) colors.add(b.getPixel(x, y))
+            assertTrue("${i.mediaId} has a picture", colors.size > 2)
+        }
+        assertFalse("no search button", browser.extras?.getBoolean("android.media.browse.SEARCH_SUPPORTED", false) ?: false)
+    }
+
+    @Test fun garageOpensAndSaysSo() {
+        val r = rowsWhen("garage") { it.size == 2 }
+        assertEquals(listOf("Garage is closed", "Open the garage"), names(r))
+        assertEquals("For 2 h 5 min", r[0].description.subtitle.toString())
+        play("garage:open")
+        waitTitle("Opening the garage"); waitTitle("Garage is open")
+        until("he says it") { playing() }
+        assertEquals(1, count("POST /home"))
+        assertEquals("open", JSONObject(seen.first { it.first == "POST /home" }.second).getString("action"))
+        assertEquals("Close the garage", names(rowsWhen("garage") { it.size == 2 && names(it)[1] != "Open the garage" })[1])
+        until("ended") { ended() }
+        // Say it again, and the car's play button, only repeat his words.
+        inst.runOnMainSync { car.transportControls.sendCustomAction(CarService.AGAIN, null) }
+        until("again") { playing() }
+        inst.runOnMainSync { car.transportControls.skipToPrevious() }
+        Thread.sleep(1500)
+        assertEquals("the door was only told once", 1, count("POST /home"))
+        assertTrue("not kept for replay", rows("replay").isEmpty())
+    }
+
+    @Test fun garageTwoTapsSendOne() {
+        play("garage:open"); Thread.sleep(500); play("garage:open"); Thread.sleep(2500)
+        assertEquals(1, count("POST /home"))
+    }
+
+    @Test fun garageAwayAsksFirst() {
+        away = "true"
+        val r = rowsWhen("garage") { it.size == 2 }
+        assertEquals("Open anyway", r[1].description.title.toString())
+        assertTrue(r[1].isBrowsable && !r[1].isPlayable)
+        assertEquals(listOf("Yes, open the garage"), names(rows(r[1].mediaId!!)))
+        play("garage:open")              // an old screen from before he left
+        waitTitle("Away from home: not opened")
+        assertEquals(0, count("POST /home"))
+        play("garage:sure")
+        waitTitle("Garage is open")
+        assertEquals(1, count("POST /home"))
+    }
+
+    @Test fun garageUnknownPlaceAsksFirstAndClosingNever() {
+        away = "null"
+        assertEquals("Open anyway", names(rowsWhen("garage") { it.size == 2 })[1])
+        door = "open"; away = "true"
+        play("garage:close")
+        waitTitle("Garage is closed")
+        assertEquals("close", JSONObject(seen.first { it.first == "POST /home" }.second).getString("action"))
+    }
+
+    @Test fun garageStuckIsSaidNotRetried() {
+        works = false
+        play("garage:open")
+        waitTitle("Door hasn't moved")
+        until("he says it") { playing() }
+        assertEquals(1, count("POST /home"))
+    }
+
+    @Test fun garageAlreadyOpenSendsNothing() {
+        door = "open"
+        play("garage:open")
+        waitTitle("Garage is open")
+        assertEquals(0, count("POST /home"))
+    }
+
+    @Test fun garageOutOfSight() {
+        doorDown = true
+        assertEquals(1, rowsWhen("garage") { names(it)[0] == "Can't see the garage" }.size)
+        play("garage:open")
+        waitTitle("Can't see the garage")
+        assertEquals(0, count("POST /home"))
+    }
+
+    @Test fun musicGetsTheSpeakersBack() {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val heard = CopyOnWriteArrayList<Int>()
+        val music = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+            .setOnAudioFocusChangeListener({ heard.add(it) }, android.os.Handler(context.mainLooper)).build()
+        audio.requestAudioFocus(music)
+        play("morning")
+        until("playing") { playing() }
+        until("music asked to wait") { heard.contains(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
+        until("music told to go on") { heard.lastOrNull() == android.media.AudioManager.AUDIOFOCUS_GAIN }
+        assertFalse("never told to stop for good", heard.contains(android.media.AudioManager.AUDIOFOCUS_LOSS))
+        audio.abandonAudioFocusRequest(music)
+    }
+
+    @Test fun anItemFromBeforeDoesNothing() {
+        play("0123456789abcdef")
+        Thread.sleep(2000)
+        assertEquals(0, count("POST /briefing") + count("POST /ask") + count("POST /home"))
     }
 
     @Test fun briefingUsesTodaysThenReplaysFree() {
