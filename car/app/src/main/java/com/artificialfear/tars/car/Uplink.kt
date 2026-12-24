@@ -25,6 +25,10 @@ class Prefs(context: Context) {
     var lastTalk: String
         get() = p.getString("lastTalk", "") ?: ""
         set(v) = p.edit().putString("lastTalk", v).apply()
+    /** How many row buttons the car allows ("custom browse actions"): -1 until a car has connected, 0 if none. */
+    var rowButtons: Int
+        get() = p.getInt("rowButtons", -1)
+        set(v) = p.edit().putInt("rowButtons", v).apply()
     val ready get() = code.isNotBlank()
 }
 

@@ -8,10 +8,12 @@ import android.os.Process
 import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.annotation.OptIn
+import androidx.media.utils.MediaConstants
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -39,6 +41,10 @@ class CarService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaLibrarySession
     private lateinit var focus: Focus
+    /** Speaks the garage lines when a row button moved the door: outside the session, so the car never opens the player. */
+    private lateinit var aside: ExoPlayer
+    private lateinit var asideFocus: Focus
+    private val quiet = HashSet<String>()      // clips that only turn the music down
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
@@ -54,13 +60,17 @@ class CarService : MediaLibraryService() {
             .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(0) {
                 override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
             })
-        player = ExoPlayer.Builder(this, source)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
+        fun make(usage: Int) = ExoPlayer.Builder(this, source)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        focus = Focus(this, player)
+        player = make(C.USAGE_MEDIA)
+        focus = Focus(this, player) { player.currentMediaItem?.mediaId in quiet }
         player.addListener(focus)
+        aside = make(C.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        asideFocus = Focus(this, aside) { true }
+        aside.addListener(asideFocus)
         session = MediaLibrarySession.Builder(this, player, Library())
             .setCustomLayout(listOf(button("Talk to TARS", R.drawable.ic_talk, TALK), button("Say it again", R.drawable.ic_again, AGAIN)))
             .build()
@@ -71,7 +81,7 @@ class CarService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
-        session.release(); focus.drop(); player.release(); engine.close()
+        session.release(); focus.drop(); asideFocus.drop(); player.release(); aside.release(); engine.close()
         super.onDestroy()
     }
 
@@ -83,15 +93,18 @@ class CarService : MediaLibraryService() {
     private fun folder(id: String, title: String, icon: Uri? = null, sub: String? = null) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
         .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(icon).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).setExtras(LISTS).build()).build()
 
-    private fun row(id: String, title: String, sub: String, art: Uri) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
-        .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(art).setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
+    /** button: a row button for cars that show them; the others ignore it. */
+    private fun row(id: String, title: String, sub: String, art: Uri, button: String? = null) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
+        .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(art).setIsBrowsable(false).setIsPlayable(true)
+        .setExtras(button?.let { Bundle().apply { putStringArrayList(MediaConstants.DESCRIPTION_EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ID_LIST, arrayListOf(it)) } })
+        .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
 
     private fun children(id: String): List<MediaItem>? = when (id) {
         // Names only: tab icons make the bar taller, and the sixth row of Now would slide off his screen.
         ROOT -> listOf(folder(NOW, "Now"), folder(GARAGE, "Garage"), folder(REPLAY, "Replay"))
         NOW -> if (!engine.prefs.ready) NOT_SET_UP else tiles()
         GARAGE -> if (!engine.prefs.ready) NOT_SET_UP else garage()
-        ANYWAY -> listOf(row("garage:sure", "Yes, open the garage", "You're away from home", Art.tile("up", hot = true)))
+        ANYWAY -> listOf(row("garage:sure", "Yes, open the garage", "You're away from home", Art.tile("up", hot = true), GARAGE_SURE))
         REPLAY -> engine.store.list().map { row("said:" + it.id, it.title, DateUtils.getRelativeTimeSpanString(it.at).toString(), Art.tile(iconOf(it.title))) }
         "setup" -> emptyList()
         else -> null
@@ -124,7 +137,8 @@ class CarService : MediaLibraryService() {
         val fresh = engine.infoAt > 0 && SystemClock.elapsedRealtime() - engine.infoAt < 5 * 60_000
         val d = engine.info?.door.takeIf { fresh }
         if (d == null || d.offline) return listOf(row("garage:state", if (engine.infoAt == 0L) "Checking the garage…" else "Can't see the garage", "Tap to check again", Art.tile("garage_offline")))
-        val state = row("garage:state", "Garage is " + d.state, d.forText(), Art.tile(if (d.state == "closed") "garage_closed" else "garage_open"))
+        val state = row("garage:state", "Garage is " + d.state, d.forText(), Art.tile(if (d.state == "closed") "garage_closed" else "garage_open"),
+            when { d.state == "open" -> GARAGE_CLOSE; d.state == "closed" && engine.info?.away == false -> GARAGE_OPEN; else -> null })
         val act = when {
             d.moving -> null
             d.state == "open" -> row("garage:close", "Close the garage", "TARS tells you when it's shut", Art.tile("down"))
@@ -158,6 +172,7 @@ class CarService : MediaLibraryService() {
     /** Starts the work and gives the player something to read as it comes in. */
     private fun playable(want: Want, title: String): MediaItem {
         val id = engine.start(want)
+        if (want is Want.Garage || want is Want.GarageState) quiet.add(id)
         return MediaItem.Builder().setMediaId(id).setUri("tars://clip/$id").setMediaMetadata(meta(title, when (want) {
             is Want.Garage, is Want.GarageState -> "garage_closed"; is Want.Talk -> "talk"
             is Want.Ask -> NOW_ROWS.find { it.want == want }?.icon ?: "said"; else -> iconOf(title)
@@ -172,13 +187,23 @@ class CarService : MediaLibraryService() {
         if (now.mediaMetadata.title == title) return
         player.replaceMediaItem(at, now.buildUpon().setMediaMetadata(now.mediaMetadata.buildUpon().setTitle(title).build()).build())
     }
-    private fun indexOf(id: String) = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == id } ?: -1
+    private fun indexOf(id: String, p: Player = player) = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it).mediaId == id } ?: -1
 
     /** Queues [id] after [after]. The player may not have [after] yet (it's being handed over), so it looks again shortly. */
     private fun follow(after: String, id: String, title: String, tries: Int) {
-        val at = indexOf(after)
-        if (at >= 0) player.addMediaItem(at + 1, MediaItem.Builder().setMediaId(id).setUri("tars://clip/$id").setMediaMetadata(meta(title, "garage_closed")).build())
+        quiet.add(id)
+        val where = if (indexOf(after, aside) >= 0) aside else player
+        val at = indexOf(after, where)
+        if (at >= 0) where.addMediaItem(at + 1, MediaItem.Builder().setMediaId(id).setUri("tars://clip/$id").setMediaMetadata(meta(title, "garage_closed")).build())
         else if (tries > 0) main.postDelayed({ follow(after, id, title, tries - 1) }, 50)
+    }
+
+    /** A row button: moves the door, says so over the music, and leaves the screen alone. */
+    private fun garageButton(want: Want.Garage): SessionResult {
+        aside.setMediaItem(playable(want, "Garage")); aside.prepare(); aside.play()
+        return SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
+            putString(MediaConstants.EXTRAS_KEY_CUSTOM_BROWSER_ACTION_RESULT_MESSAGE, if (want.open) "Opening the garage" else "Closing the garage")
+        })
     }
 
     private fun playNow(item: MediaItem) { player.setMediaItem(item); player.prepare(); player.play() }
@@ -192,12 +217,26 @@ class CarService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 // No search page: it's an empty box, and its button sits over the last tile. "Play … on TARS" doesn't use it.
                 .remove(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH).remove(SessionCommand.COMMAND_CODE_LIBRARY_GET_SEARCH_RESULT)
+                .add(SessionCommand(GARAGE_OPEN, Bundle.EMPTY)).add(SessionCommand(GARAGE_CLOSE, Bundle.EMPTY)).add(SessionCommand(GARAGE_SURE, Bundle.EMPTY))
                 .add(SessionCommand(TALK, Bundle.EMPTY)).add(SessionCommand(AGAIN, Bundle.EMPTY)).build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
         }
 
-        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?) =
-            Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "TARS"), LibraryParams.Builder().setExtras(LISTS).build()))
+        override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
+            // Only Android Auto's own word counts here, so the setup screen can say whether his car has row buttons.
+            if (browser.packageName == "com.google.android.projection.gearhead")
+                engine.prefs.rowButtons = params?.extras?.getInt(MediaConstants.BROWSER_ROOT_HINTS_KEY_CUSTOM_BROWSER_ACTION_LIMIT, 0) ?: 0
+            val extras = Bundle(LISTS).apply {
+                putParcelableArrayList(MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ROOT_LIST, arrayListOf(
+                    rowButton(GARAGE_OPEN, "Open", "t_up"), rowButton(GARAGE_CLOSE, "Close", "t_down"), rowButton(GARAGE_SURE, "Open", "t_up")))
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "TARS"), LibraryParams.Builder().setExtras(extras).build()))
+        }
+        private fun rowButton(id: String, label: String, icon: String) = Bundle().apply {
+            putString(MediaConstants.EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ID, id)
+            putString(MediaConstants.EXTRAS_KEY_CUSTOM_BROWSER_ACTION_LABEL, label)
+            putString(MediaConstants.EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ICON_URI, res(icon).toString())
+        }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             if (parentId == NOW) engine.refresh(60_000) else if (parentId == GARAGE) engine.refresh(10_000)
@@ -221,6 +260,9 @@ class CarService : MediaLibraryService() {
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
             when (command.customAction) {
+                GARAGE_OPEN -> return Futures.immediateFuture(garageButton(Want.Garage(true)))
+                GARAGE_SURE -> return Futures.immediateFuture(garageButton(Want.Garage(true, sure = true)))
+                GARAGE_CLOSE -> return Futures.immediateFuture(garageButton(Want.Garage(false)))
                 TALK -> playNow(playable(Want.Talk, "Listening…"))
                 AGAIN -> if (player.currentMediaItem != null) { player.seekToDefaultPosition(); player.prepare(); player.play() }
                 else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
@@ -234,6 +276,8 @@ class CarService : MediaLibraryService() {
     companion object {
         const val ROOT = "root"; const val NOW = "now"; const val REPLAY = "replay"; const val GARAGE = "garage"; const val ANYWAY = "garage:anyway"
         const val TALK = "com.artificialfear.tars.car.TALK"; const val AGAIN = "com.artificialfear.tars.car.AGAIN"
+        const val GARAGE_OPEN = "com.artificialfear.tars.car.GARAGE_OPEN"; const val GARAGE_CLOSE = "com.artificialfear.tars.car.GARAGE_CLOSE"
+        const val GARAGE_SURE = "com.artificialfear.tars.car.GARAGE_SURE"
         val NOW_ROWS = listOf(
             Row("talk", "Talk to TARS", "Tap, wait for the beep, speak", Want.Talk),
             Row("morning", "Morning briefing", "Today, start to finish", Want.Brief("morning")),

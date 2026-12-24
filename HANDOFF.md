@@ -13,6 +13,10 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 - Focus.kt replaces ExoPlayer's focus handling (it always takes the speakers for good). NOT tested in his car: music resuming, tiles per row, amber accent.
 - Same day, after his photos of build 8: grid tiles were 4 across with cut-off labels and the second row off the screen (Android Auto picks the size),
   so Now is a list, and the tabs have no icons so all six rows should fit. The Garage tab works on his real door (he closed it from the car).
+- Garage and music: Android Auto opens the player for any tapped playable row, so that can't be avoided there. The garage clips are "quiet" (Focus: MAY_DUCK
+  only while a line plays). A custom browse action on the state row moves the door through `aside`, a second player outside the session. Google documents
+  those for Android Automotive only; prefs.rowButtons (shown in setup) is the limit Android Auto reports. If it's 0 in Mat's car, drop the buttons.
+  Never move the door from onGetChildren (a "page" that acts when opened): a prefetch or refresh could open it.
 - Not built: School and Home tabs, Tell me more, Mark done.
 
 ## Android Auto app (12/22/2026): uplink 2.46.0 · car app first version (Mat must install it) · phone unchanged

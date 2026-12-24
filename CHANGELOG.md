@@ -3,6 +3,8 @@
 ## The Now tab is a list again (car app build after 8, 2026-12-24)
 - The tiles were too big in Mat's car, and Android Auto sets their size. It's a list now, with an icon on each row and the temperature, Hub count
   and next event in the titles.
+- The garage doesn't pause your music any more: it plays on while the door moves and is only turned down while TARS says a line.
+- The garage row has a button that skips the player screen, on cars that show such buttons. The setup screen says whether yours does.
 
 ## The car screen, redone (worker 2.47.0, car app build after 4, 2026-12-24)
 - The Now tab is tiles with real information: the temperature, your next event's time, and how many things need you in the Hub.
