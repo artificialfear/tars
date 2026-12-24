@@ -11,6 +11,8 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
   then a second playlist item says how it ended. Clips are replayed as bytes, so Say it again and the system bringing an item back can't move the door.
   "Open the garage" by Talk goes through /ask as on the watch, with no away check.
 - Focus.kt replaces ExoPlayer's focus handling (it always takes the speakers for good). NOT tested in his car: music resuming, tiles per row, amber accent.
+- Same day, after his photos of build 8: grid tiles were 4 across with cut-off labels and the second row off the screen (Android Auto picks the size),
+  so Now is a list, and the tabs have no icons so all six rows should fit. The Garage tab works on his real door (he closed it from the car).
 - Not built: School and Home tabs, Tell me more, Mark done.
 
 ## Android Auto app (12/22/2026): uplink 2.46.0 · car app first version (Mat must install it) · phone unchanged

@@ -1,5 +1,9 @@
 # Changelog
 
+## The Now tab is a list again (car app build after 8, 2026-12-24)
+- The tiles were too big in Mat's car, and Android Auto sets their size. It's a list now, with an icon on each row and the temperature, Hub count
+  and next event in the titles.
+
 ## The car screen, redone (worker 2.47.0, car app build after 4, 2026-12-24)
 - The Now tab is tiles with real information: the temperature, your next event's time, and how many things need you in the Hub.
 - A Garage tab: see the door, open it or close it. Away from home, opening asks first. TARS says when it's done or if it hasn't moved.

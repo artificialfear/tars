@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -18,7 +17,7 @@ import java.util.Locale
 
 /**
  * The pictures on the car screen, drawn when the car asks for them. Everything drawn is in the address itself
- * (content://…/tile/<icon>/<hot>/<text>), so there's nothing private to read here, and a changed number is a new picture.
+ * (content://…/tile/<icon>/<hot>), so there's nothing private to read here.
  */
 object Art {
     const val AUTHORITY = "com.artificialfear.tars.car.art"
@@ -28,15 +27,15 @@ object Art {
     private const val LIGHT = 0xFFFAEEDA.toInt()
     private const val SLAB = 0xFF3A3D45.toInt()
 
-    fun tile(icon: String, text: String = "", hot: Boolean = false): Uri = uri("tile", icon, hot, text)
-    fun player(icon: String): Uri = uri("player", icon, false, "")
-    private fun uri(kind: String, icon: String, hot: Boolean, text: String): Uri =
-        Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(kind).appendPath(icon).appendPath(if (hot) "1" else "0").appendPath("t" + text.take(6)).build()
+    fun tile(icon: String, hot: Boolean = false): Uri = uri("tile", icon, hot)
+    fun player(icon: String): Uri = uri("player", icon, false)
+    private fun uri(kind: String, icon: String, hot: Boolean): Uri =
+        Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(kind).appendPath(icon).appendPath(if (hot) "1" else "0").build()
 
     fun draw(context: Context, uri: Uri): Bitmap? {
         val p = uri.pathSegments
-        if (p.size != 4 || !p[1].matches(Regex("[a-z_]{1,20}"))) return null
-        return if (p[0] == "player") player(context, p[1]) else tile(context, p[1], p[2] == "1", p[3].drop(1).take(6))
+        if (p.size != 3 || !p[1].matches(Regex("[a-z_]{1,20}"))) return null
+        return if (p[0] == "player") player(context, p[1]) else tile(context, p[1], p[2] == "1")
     }
 
     private fun icon(context: Context, c: Canvas, name: String, cx: Float, cy: Float, size: Float, color: Int) {
@@ -48,18 +47,13 @@ object Art {
         d.draw(c)
     }
 
-    private fun tile(context: Context, name: String, hot: Boolean, text: String): Bitmap {
+    private fun tile(context: Context, name: String, hot: Boolean): Bitmap {
         val s = 400
         val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.drawColor(if (hot) HOT else BACK)
-        val ink = if (hot) LIGHT else AMBER
-        if (text.isEmpty()) { icon(context, c, name, 200f, 200f, 210f, ink); return b }
-        icon(context, c, name, 200f, 122f, 130f, ink)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIGHT; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); textSize = 150f }
-        val w = paint.measureText(text)
-        if (w > 350) paint.textSize *= 350 / w
-        c.drawText(text, 200f, 280f - (paint.ascent() + paint.descent()) / 2, paint)
+        // Large in the frame: a list shows this at about a quarter of an inch.
+        icon(context, c, name, 200f, 200f, 290f, if (hot) LIGHT else AMBER)
         return b
     }
 
@@ -95,9 +89,9 @@ class ArtProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 }
 
-/** Times and weather, worded for a tile. */
+/** Times, weather and counts, worded for a row. */
 object Say {
-    fun time(t: LocalDateTime): String = t.format(DateTimeFormatter.ofPattern("h:mm", Locale.US))
+    fun waiting(n: Int?): String? = when (n) { null -> null; 0 -> "Nothing needs you today"; 1 -> "1 thing needs you today"; else -> "$n things need you today" }
     fun day(t: LocalDateTime, now: LocalDateTime): String {
         val d: LocalDate = t.toLocalDate()
         val name = when (d) {
