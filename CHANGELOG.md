@@ -1,5 +1,11 @@
 # Changelog
 
+## The car screen, redone (worker 2.47.0, car app build after 4, 2026-12-24)
+- The Now tab is tiles with real information: the temperature, your next event's time, and how many things need you in the Hub.
+- A Garage tab: see the door, open it or close it. Away from home, opening asks first. TARS says when it's done or if it hasn't moved.
+- Your music picks up again when TARS finishes, if the music app allows it.
+- New player artwork, and the search button is gone.
+
 ## TARS in the car (worker 2.46.0, car app first version, 2026-12-22)
 - A TARS app for Android Auto: his icon on the car screen, with your briefings, what needs you today, your next event, the weather and a
   Replay tab, in his own voice. Install steps are in car/README.md.
