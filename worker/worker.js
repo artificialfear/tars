@@ -60,7 +60,7 @@ import { blockNow, blockStarting, noSchool, remindersIn, headsUpMessage } from "
 import * as brain from "./lib/brain.js";
 import { gmailReady, searchMail, readMail } from "./lib/gmail.js";
 import { listAlarms, addAlarm, cancelAlarms, takeDue, alarmsText, alarmMessage, wallToUtc, leftText, dropReminder } from "./lib/alarms.js";
-import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, locationText, km } from "./lib/routines.js";
+import { saveRoutine, deleteRoutine, routineSummaries, routinesText, whereIsMat, homeSpot, locationText, km } from "./lib/routines.js";
 import { listNotes, addNote, doneNote, getRunning, bumpScore, addBit, namesStudent } from "./lib/notes.js";
 import { vinylReady, canSpin, vinylLookup, spin, pingVault, validVaultUrl, dropVault } from "./lib/vinyl.js";
 import { getCook, startCook, stepCook, cookText } from "./lib/cook.js";
@@ -75,7 +75,7 @@ import { crawlKeyed, crawlFindUid, addCrawlQuest, validUid, crawlFailLine, crawl
 import { getHearth, putHearth, cleanSetup, board as hearthBoard, logContact, undoLast, whoIs, fromCalendar, hearthText, dimmest, spouseNudge, birthdaysSoon, birthdayLine, KINDS as HEARTH_KINDS } from "./lib/hearth.js";
 import { DEFAULT_MAIL_WATCH, geocode, driveMinutes, leaveCandidates, leaveDecision, leaveMessage, mailMessage, welcomeMessage } from "./lib/proactive.js";
 
-const VERSION = "2.46.0";
+const VERSION = "2.47.0";
 const { dayLabel, dateKey, smallHours, clock12, timeWords, flagOf, rawTags } = brain;   // shared with the phone since 2.34
 export { dateKey };
 const VOICE_STYLE = "steady-1";
@@ -768,6 +768,9 @@ export default {
           } catch (e) { log("home", e.message); return json({ error: e.message }, 502); }
         }
 
+        // What the Android Auto tiles show (2.47): no Claude, so opening TARS in the car costs nothing.
+        case "/car": return json(await carTiles(env, tz, log));
+
         case "/briefing": {
           if (request.method === "POST") {
             const b = await makeBriefing(env, body.kind === "evening" ? "evening" : "morning", body.settings);
@@ -1263,6 +1266,39 @@ async function weatherFor(env, days) {
     lines.push(`${d.time[i]}: ${wmo(d.weather_code[i])}, high ${Math.round(d.temperature_2m_max[i])}, low ${Math.round(d.temperature_2m_min[i])}, ${d.precipitation_probability_max[i]}% chance of rain`);
   }
   return `Savannah weather (°F). Now ${Math.round(j.current.temperature_2m)} and ${wmo(j.current.weather_code)}.\n` + lines.join("\n");
+}
+
+// Weather now, the next timed event, the garage, whether Mat is near home, and whether today's briefing is written.
+// Each part is null when it can't be read, so one slow service doesn't empty the screen. away is null when unknown.
+const NEAR_KM = 1;
+async function carTiles(env, tz, log) {
+  const homeOn = homeReady(env), nowWall = fmtWall(toWall(new Date(), tz)), today = nowWall.slice(0, 10);
+  const miss = (what) => (e) => { log("car", what + ": " + e.message); return null; };
+  const [weather, cal, home, loc, base, brief] = await Promise.all([
+    weatherNow(env).catch(miss("weather")),
+    readAllCalendars(env, tz, 7).catch(miss("calendar")),
+    homeOn ? listHome(env).catch(miss("home")) : null,
+    homeOn ? whereIsMat(env).catch(miss("location")) : null,
+    homeOn ? homeSpot(env).catch(() => null) : null,
+    env.KV ? kvGet(env, "briefing:latest", null).catch(() => null) : null,
+  ]);
+  const next = ((cal && cal.events) || []).filter((e) => !e.allDay && String(e.start) > nowWall).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
+  let away = null;
+  if (loc && loc.zone && !/^(unknown|unavailable)$/i.test(loc.zone)) {
+    const spot = base && Number.isFinite(loc.lat) && Number.isFinite(loc.lon) ? km(loc, base) : null;
+    away = loc.zone.toLowerCase() !== "home" && !(spot !== null && spot <= NEAR_KM);
+  }
+  return { ok: true, weather, next: next ? { title: String(next.title || "").slice(0, 80), start: String(next.start).slice(0, 16) } : null,
+    door: (home && home.doors && home.doors[0]) || null, away, briefing: brief && brief.date === today ? brief.kind : "" };
+}
+async function weatherNow(env) {
+  const q = new URLSearchParams({ latitude: SAVANNAH.lat, longitude: SAVANNAH.lon, timezone: tzOf(env), forecast_days: "1",
+    current: "temperature_2m,weather_code,is_day", temperature_unit: "fahrenheit", daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max" });
+  const r = await fetch("https://api.open-meteo.com/v1/forecast?" + q);
+  if (!r.ok) throw new Error("Open-Meteo " + r.status);
+  const j = await r.json(), d = j.daily || {}, one = (k) => (d[k] && Number.isFinite(d[k][0]) ? Math.round(d[k][0]) : null);
+  return { temp: Math.round(j.current.temperature_2m), code: j.current.weather_code, day: j.current.is_day !== 0, text: wmo(j.current.weather_code),
+    high: one("temperature_2m_max"), low: one("temperature_2m_min"), rain: one("precipitation_probability_max") };
 }
 
 function wmo(c) {

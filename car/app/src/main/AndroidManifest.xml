@@ -24,6 +24,14 @@
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data android:name="com.google.android.gms.car.notification.SmallIcon" android:resource="@drawable/ic_tars" />
 
+        <meta-data android:name="com.google.android.gms.car.application.theme" android:resource="@style/CarTheme" />
+
+        <!-- Tile and player pictures. Open to the car's app; the pictures hold only what their address says. -->
+        <provider
+            android:name=".ArtProvider"
+            android:authorities="com.artificialfear.tars.car.art"
+            android:exported="true" />
+
         <service
             android:name=".CarService"
             android:exported="true"

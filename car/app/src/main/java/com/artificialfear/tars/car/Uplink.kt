@@ -7,6 +7,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
 
 const val DEFAULT_UPLINK = "https://tars-uplink.mathew-t-graham.workers.dev"
 
@@ -30,6 +32,40 @@ class UplinkError(message: String) : IOException(message)
 
 /** Never connected, so nothing was sent: safe to try again. */
 class NoSignal(cause: Throwable) : IOException("No signal", cause)
+
+data class Weather(val temp: Int, val code: Int, val day: Boolean, val text: String, val high: Int?)
+data class Next(val title: String, val start: LocalDateTime)
+
+/** state: open, closed, opening, closing, unavailable, unknown. */
+data class Door(val id: String, val state: String, val since: Long?) {
+    val offline get() = state !in setOf("open", "closed", "opening", "closing")
+    val moving get() = state == "opening" || state == "closing"
+    fun forText(now: Long = System.currentTimeMillis()): String {
+        val m = ((now - (since ?: return "")) / 60_000).toInt()
+        return when {
+            m < 1 -> "Just now"
+            m < 60 -> "For $m min"
+            m < 48 * 60 -> "For ${m / 60} h" + if (m % 60 > 0) " ${m % 60} min" else ""
+            else -> "For ${m / 1440} days"
+        }
+    }
+}
+
+/** GET /car. away is null when TARS doesn't know where Mat is. briefing: which of today's briefings is the newest, or "". */
+data class Info(val weather: Weather?, val next: Next?, val door: Door?, val away: Boolean?, val briefing: String) {
+    companion object {
+        fun of(j: JSONObject): Info {
+            fun num(o: JSONObject, k: String) = if (o.isNull(k)) null else o.optInt(k)
+            return Info(
+                j.optJSONObject("weather")?.let { Weather(it.optInt("temp"), it.optInt("code"), it.optBoolean("day", true), it.optString("text"), num(it, "high")) },
+                j.optJSONObject("next")?.let { n -> runCatching { Next(n.optString("title"), LocalDateTime.parse(n.optString("start"))) }.getOrNull() },
+                j.optJSONObject("door")?.let { d -> Door(d.optString("id"), d.optString("state"), runCatching { OffsetDateTime.parse(d.optString("since")).toInstant().toEpochMilli() }.getOrNull()) },
+                if (j.isNull("away")) null else j.optBoolean("away"),
+                j.optString("briefing"),
+            )
+        }
+    }
+}
 
 data class Briefing(val text: String, val kind: String, val at: String, val date: String)
 
@@ -87,6 +123,15 @@ class Uplink(private val prefs: Prefs) {
     private fun briefing(j: JSONObject) = Briefing(j.optString("text"), j.optString("kind"), j.optString("at"), j.optString("date"))
     fun latestBriefing() = briefing(json("/briefing"))
     fun newBriefing(kind: String) = briefing(json("/briefing", JSONObject().put("kind", kind), 60_000))
+
+    /** What the tiles show. */
+    fun car(): Info = Info.of(json("/car", null, 15_000))
+
+    /** How many things are waiting in the Raven Band Hub, or null if the Hub isn't saying. Slow: it's an Apps Script. */
+    fun hubCount(): Int? = Regex("Needs Mat \\((\\d+)\\)").find(json("/hub/needs").optString("text"))?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Sent once, never retried after connecting: a second command could stop a moving door. */
+    fun moveDoor(id: String, open: Boolean) { json("/home", JSONObject().put("door", id).put("action", if (open) "open" else "close"), 20_000) }
 
     fun log(detail: String) { json("/log", JSONObject().put("kind", "car").put("detail", detail.take(300))) }
 

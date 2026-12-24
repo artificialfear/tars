@@ -456,6 +456,21 @@ env.HA_TOKEN = "tok";
   check(carTimer && carTimer.device === "car", "ask: a timer set in the car isn't left for the watch to ring");
   store.delete("alarms");
 
+  // the car's tiles (2.47): one read, no Claude; each part stands on its own
+  {
+    const ha0 = env.HA.fetch, askedBefore = globalThis.askSent.length;
+    const at = (state, lat, lon) => { env.HA.fetch = async (u, o) => u.endsWith("/api/states/person.mat") ? new Response(JSON.stringify({ state, attributes: { latitude: lat, longitude: lon } }))
+      : u.endsWith("/api/states/zone.home") ? new Response(JSON.stringify({ state: "1", attributes: { latitude: 32.08, longitude: -81.09 } })) : ha0(u, o); };
+    at("not_home", 32.3, -81.3); r = await call("/car");
+    check(r.j.weather.temp === 61 && r.j.weather.code === 3 && r.j.weather.high === 70 && r.j.door.id === "cover.garage_door" && r.j.door.state === "closed" && r.j.away === true, "car: weather, door, away: " + JSON.stringify(r.j));
+    check(!r.j.next || (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(r.j.next.start) && r.j.next.title), "car: next timed event");
+    at("not_home", 32.083, -81.093); r = await call("/car"); check(r.j.away === false, "car: around the corner counts as home");
+    at("home", 32.3, -81.3); r = await call("/car"); check(r.j.away === false, "car: home is home");
+    at("unknown", null, null); r = await call("/car"); check(r.j.away === null, "car: location unknown is said so");
+    env.HA.fetch = async () => { throw new Error("down"); }; r = await call("/car"); check(r.j.ok && r.j.door === null && r.j.away === null && r.j.weather.temp === 61, "car: the house being down leaves the rest");
+    env.HA.fetch = ha0; check(globalThis.askSent.length === askedBefore, "car: Claude isn't asked");
+  }
+
   // scene by ref; outlets dropped from a group
   globalThis.askReplies = ['<scene ref="s1"/>Showtime.'];
   haCalls.length = 0; r = await call("/ask", { text: "showtime" });

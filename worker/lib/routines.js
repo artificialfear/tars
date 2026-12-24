@@ -147,6 +147,10 @@ export async function whereIsMat(env) {
   const a = s.attributes || {};
   return { zone: String(s.state || "unknown"), lat: a.latitude, lon: a.longitude, since: s.last_changed };
 }
+export async function homeSpot(env) {
+  const a = ((await (await ha(env, "/states/zone.home")).json()).attributes) || {};
+  return Number.isFinite(a.latitude) && Number.isFinite(a.longitude) ? { lat: a.latitude, lon: a.longitude } : null;
+}
 export function locationText(loc) {
   if (!loc || !loc.zone || loc.zone === "unknown") return "Unknown right now.";
   const z = loc.zone.toLowerCase();
