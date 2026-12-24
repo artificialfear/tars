@@ -2,7 +2,7 @@
 
 TARS as a media app: his icon on the car screen, three tabs, and his own voice through the car speakers.
 
-- **Now:** tiles for Talk to TARS, Morning briefing, What needs me today (how many), the next event (its time), the weather (the
+- **Now:** a list: Talk to TARS, Morning briefing, What needs me today (how many), the next event (its time), the weather (the
   temperature) and Evening wrap-up. The numbers come from the uplink's `/car` and `/hub/needs`, read when the tab opens; no Claude.
 - **Garage:** how the door is and for how long, and one button to open or close it. More than 1 km from home, or when TARS can't tell,
   opening goes through an "Open anyway" page first. He says when it's done, or that the door hasn't moved. Nothing is sent twice.

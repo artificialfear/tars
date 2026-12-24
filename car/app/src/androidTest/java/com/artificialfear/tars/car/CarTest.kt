@@ -139,12 +139,13 @@ class CarTest {
     private fun names(r: List<MediaBrowserCompat.MediaItem>) = r.map { it.description.title.toString() }
     private fun waitTitle(t: String) = until("title $t") { title() == t }
 
-    @Test fun tilesShowRealThings() {
-        val r = rowsWhen("now") { l -> l.any { it.description.title == "Dentist" } && l.any { it.description.iconUri.toString().endsWith("/hub/0/t3") } }
+    @Test fun rowsShowRealThings() {
+        val r = rowsWhen("now") { l -> l.any { it.description.title == "Dentist" } && l.any { it.description.title == "3 things need you today" } }
         assertEquals("Tomorrow at 2:30 PM", r.first { it.mediaId == "next" }.description.subtitle.toString())
-        assertEquals("Overcast", r.first { it.mediaId == "weather" }.description.title.toString())
+        assertEquals("64° and overcast", r.first { it.mediaId == "weather" }.description.title.toString())
         assertEquals("Ready to play", r.first { it.mediaId == "morning" }.description.subtitle.toString())
-        assertEquals(6, r.size)
+        assertEquals(listOf("talk", "morning", "needs", "next", "weather", "evening"), r.map { it.mediaId })
+        assertEquals("Now is a list", 1, browser.extras?.getInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT"))
         for (i in r) {
             val b = context.contentResolver.openInputStream(i.description.iconUri!!).use { android.graphics.BitmapFactory.decodeStream(it) }
             assertEquals(400, b.width)

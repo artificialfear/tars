@@ -80,14 +80,15 @@ class CarService : MediaLibraryService() {
 
     private fun res(name: String): Uri = Uri.parse("android.resource://$packageName/drawable/$name")
 
-    private fun folder(id: String, title: String, icon: Uri? = null, sub: String? = null, style: Bundle = LISTS) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
-        .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(icon).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).setExtras(style).build()).build()
+    private fun folder(id: String, title: String, icon: Uri? = null, sub: String? = null) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
+        .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(icon).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).setExtras(LISTS).build()).build()
 
     private fun row(id: String, title: String, sub: String, art: Uri) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
         .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(art).setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
 
     private fun children(id: String): List<MediaItem>? = when (id) {
-        ROOT -> listOf(folder(NOW, "Now", res("t_now"), style = GRID), folder(GARAGE, "Garage", res("t_garage")), folder(REPLAY, "Replay", res("t_replay")))
+        // Names only: tab icons make the bar taller, and the sixth row of Now would slide off his screen.
+        ROOT -> listOf(folder(NOW, "Now"), folder(GARAGE, "Garage"), folder(REPLAY, "Replay"))
         NOW -> if (!engine.prefs.ready) NOT_SET_UP else tiles()
         GARAGE -> if (!engine.prefs.ready) NOT_SET_UP else garage()
         ANYWAY -> listOf(row("garage:sure", "Yes, open the garage", "You're away from home", Art.tile("up", hot = true)))
@@ -97,7 +98,7 @@ class CarService : MediaLibraryService() {
     }
     private val NOT_SET_UP get() = listOf(folder("setup", "Open TARS Car on your phone to finish setup"))
 
-    /** The Now tab. Always the same order, so each tile keeps its place. */
+    /** The Now tab: a list, since Android Auto sets the size of tiles and they were too big. Always in the same order. */
     private fun tiles(): List<MediaItem> {
         val i = engine.info
         val now = LocalDateTime.now()
@@ -108,11 +109,11 @@ class CarService : MediaLibraryService() {
             when (it.id) {
                 "talk" -> row(it.id, it.title, it.sub, Art.tile("talk", hot = true))
                 "morning" -> row(it.id, it.title, if (i?.briefing == "morning") "Ready to play" else it.sub, Art.tile("sunrise"))
-                "next" -> if (next != null) row(it.id, next.title.removePrefix("Reminder: "), Say.day(next.start, now), Art.tile("calendar", Say.time(next.start)))
+                "next" -> if (next != null) row(it.id, next.title.removePrefix("Reminder: "), Say.day(next.start, now), Art.tile("calendar"))
                     else row(it.id, it.title, if (looked) "Nothing this week" else it.sub, Art.tile("calendar"))
-                "weather" -> if (w != null) row(it.id, w.text.replaceFirstChar { c -> c.uppercase() }, if (w.high != null) "High of ${w.high}" else it.sub, Art.tile(Say.sky(w), "${w.temp}°"))
+                "weather" -> if (w != null) row(it.id, "${w.temp}° and ${w.text}", if (w.high != null) "High of ${w.high}" else it.sub, Art.tile(Say.sky(w)))
                     else row(it.id, it.title, it.sub, Art.tile("partly"))
-                "needs" -> row(it.id, it.title, it.sub, Art.tile("hub", engine.hub?.toString().orEmpty()))
+                "needs" -> row(it.id, Say.waiting(engine.hub) ?: it.title, it.sub, Art.tile("hub"))
                 else -> row(it.id, it.title, if (i?.briefing == "evening") "Ready to play" else it.sub, Art.tile("evening"))
             }
         }
@@ -245,10 +246,6 @@ class CarService : MediaLibraryService() {
         val LISTS = Bundle().apply {
             putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
             putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
-        }
-        val GRID = Bundle().apply {
-            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
-            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
         }
         val KNOWN = setOf(
             "com.google.android.projection.gearhead",          // Android Auto
