@@ -1,8 +1,11 @@
 # TARS for Android Auto
 
-TARS as a media app: his icon on the car screen, two tabs, and his own voice through the car speakers.
+TARS as a media app: his icon on the car screen, three tabs, and his own voice through the car speakers.
 
-- **Now:** Talk to TARS (a test), Morning briefing, What needs me today, Next event, Weather, Evening wrap-up.
+- **Now:** tiles for Talk to TARS, Morning briefing, What needs me today (how many), the next event (its time), the weather (the
+  temperature) and Evening wrap-up. The numbers come from the uplink's `/car` and `/hub/needs`, read when the tab opens; no Claude.
+- **Garage:** how the door is and for how long, and one button to open or close it. More than 1 km from home, or when TARS can't tell,
+  opening goes through an "Open anyway" page first. He says when it's done, or that the door hasn't moved. Nothing is sent twice.
 - **Replay:** the last 12 things he said. Replays are saved on the phone and cost nothing.
 - **By voice:** "Play my briefing on TARS", or "Play what's on my calendar tomorrow on TARS": anything that isn't a briefing
   is asked as a question.
@@ -30,6 +33,8 @@ To update, download and open the new file; it installs over the old one.
 - `CarService`: a Media3 MediaLibraryService. Only Android Auto, Google's assistants, the system and this app can connect.
 - `Engine` gets the words (`/briefing` or `/ask`, device "car") and his voice into a `Clip`; the player reads the clip. Replaying,
   restarting or losing the connection never asks TARS a second time.
+- `Art`: draws the tiles and player pictures on request; each picture's address holds everything in it. Icons: Tabler (MIT) and the watch's garage logo.
+- `Focus`: borrows the speakers, so music resumes when he's done.
 - `Listen`: Android silences the mic for apps that aren't on screen, so Talk opens `ListenActivity` on the phone for a few seconds
   (needs "Appear on top"). It uses the phone's mic, not the car's. Results go to the problem log as kind "car".
 - `car/test.sh` runs on the CI emulator: a MediaBrowser drives the app as Android Auto does, against a pretend uplink.

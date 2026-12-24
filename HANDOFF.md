@@ -3,6 +3,16 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## Car screen, second version (12/24/2026): uplink 2.47.0 · car build after 4 (Mat must install it)
+- Mat tested the first version in his car 12/24: tiles, briefing and Talk all work; "Hey Google" doesn't (his phone's problem, he's not worried).
+- GET /car (worker.js carTiles): {weather, next, door, away, briefing}, no Claude. away = person.mat not "home" and over NEAR_KM (1) from zone.home; null when
+  unknown. The app treats null like away for opening. Home Assistant's location can lag while driving, so "Open anyway" may show in the driveway.
+- Garage in Engine.garage(): reads the door again, refuses if already there / away / moving / a command went out under stallMs (20 s) ago, sends once,
+  then a second playlist item says how it ended. Clips are replayed as bytes, so Say it again and the system bringing an item back can't move the door.
+  "Open the garage" by Talk goes through /ask as on the watch, with no away check.
+- Focus.kt replaces ExoPlayer's focus handling (it always takes the speakers for good). NOT tested in his car: music resuming, tiles per row, amber accent.
+- Not built: School and Home tabs, Tell me more, Mark done.
+
 ## Android Auto app (12/22/2026): uplink 2.46.0 · car app first version (Mat must install it) · phone unchanged
 - Mat chose a media-app TARS for Android Auto: Now tab, Replay, voice requests, plus a test Talk button. Code in car/ (Kotlin, Media3 1.4.1), built and
   emulator-tested by .github/workflows/car.yml, published on release car-latest. Details and install steps: car/README.md.

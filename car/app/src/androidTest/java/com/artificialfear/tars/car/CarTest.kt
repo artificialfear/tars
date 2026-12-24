@@ -155,7 +155,7 @@ class CarTest {
     }
 
     @Test fun garageOpensAndSaysSo() {
-        val r = rowsWhen("garage") { it.size == 2 }
+        val r = rowsWhen("garage") { names(it) == listOf("Garage is closed", "Open the garage") }
         assertEquals(listOf("Garage is closed", "Open the garage"), names(r))
         assertEquals("For 2 h 5 min", r[0].description.subtitle.toString())
         play("garage:open")
@@ -181,7 +181,7 @@ class CarTest {
 
     @Test fun garageAwayAsksFirst() {
         away = "true"
-        val r = rowsWhen("garage") { it.size == 2 }
+        val r = rowsWhen("garage") { it.size == 2 && names(it)[1] == "Open anyway" }
         assertEquals("Open anyway", r[1].description.title.toString())
         assertTrue(r[1].isBrowsable && !r[1].isPlayable)
         assertEquals(listOf("Yes, open the garage"), names(rows(r[1].mediaId!!)))
@@ -195,7 +195,7 @@ class CarTest {
 
     @Test fun garageUnknownPlaceAsksFirstAndClosingNever() {
         away = "null"
-        assertEquals("Open anyway", names(rowsWhen("garage") { it.size == 2 })[1])
+        rowsWhen("garage") { it.size == 2 && names(it)[1] == "Open anyway" && it[1].description.subtitle.toString().contains("can't tell") }
         door = "open"; away = "true"
         play("garage:close")
         waitTitle("Garage is closed")
