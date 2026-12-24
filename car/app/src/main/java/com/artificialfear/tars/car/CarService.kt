@@ -81,7 +81,7 @@ class CarService : MediaLibraryService() {
     private fun res(name: String): Uri = Uri.parse("android.resource://$packageName/drawable/$name")
 
     private fun folder(id: String, title: String, icon: Uri? = null, sub: String? = null, style: Bundle = LISTS) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
-        .setTitle(title).setSubtitle(sub).setArtworkUri(icon).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).setExtras(style).build()).build()
+        .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(icon).setIsBrowsable(true).setIsPlayable(false).setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED).setExtras(style).build()).build()
 
     private fun row(id: String, title: String, sub: String, art: Uri) = MediaItem.Builder().setMediaId(id).setMediaMetadata(MediaMetadata.Builder()
         .setTitle(title).setSubtitle(sub).setArtist(sub).setArtworkUri(art).setIsBrowsable(false).setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE).build()).build()
