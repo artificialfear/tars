@@ -241,6 +241,53 @@ class CarTest {
         audio.abandonAudioFocusRequest(music)
     }
 
+    private fun listenAsMusic(run: (List<Int>) -> Unit) {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val heard = CopyOnWriteArrayList<Int>()
+        val music = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+            .setOnAudioFocusChangeListener({ heard.add(it) }, android.os.Handler(context.mainLooper)).build()
+        audio.requestAudioFocus(music)
+        try { run(heard) } finally { audio.abandonAudioFocusRequest(music) }
+    }
+    private fun neverPaused(heard: List<Int>) = assertTrue("music was never paused: $heard",
+        heard.none { it == android.media.AudioManager.AUDIOFOCUS_LOSS || it == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT })
+
+    @Test fun garageKeepsTheMusicGoing() = listenAsMusic { heard ->
+        play("garage:open")
+        waitTitle("Garage is open"); until("he says it") { playing() }; until("ended") { ended() }
+        neverPaused(heard)
+    }
+
+    @Test fun garageRowButtonLeavesThePlayerAlone() = listenAsMusic { heard ->
+        val r = rowsWhen("garage") { names(it) == listOf("Garage is closed", "Open the garage") }
+        assertEquals(listOf(CarService.GARAGE_OPEN), r[0].description.extras!!.getStringArrayList(androidx.media.utils.MediaConstants.DESCRIPTION_EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ID_LIST))
+        assertEquals(3, browser.extras!!.getParcelableArrayList<Bundle>(androidx.media.utils.MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ROOT_LIST)!!.size)
+        val before = title()
+        var said = ""
+        val got = CountDownLatch(1)
+        inst.runOnMainSync {
+            browser.sendCustomAction(CarService.GARAGE_OPEN, Bundle(), object : MediaBrowserCompat.CustomActionCallback() {
+                override fun onResult(a: String?, e: Bundle?, res: Bundle?) { said = res?.getString(androidx.media.utils.MediaConstants.EXTRAS_KEY_CUSTOM_BROWSER_ACTION_RESULT_MESSAGE).orEmpty(); got.countDown() }
+            })
+        }
+        assertTrue(got.await(5, TimeUnit.SECONDS)); assertEquals("Opening the garage", said)
+        until("the door is told") { count("POST /home") == 1 }
+        rowsWhen("garage") { names(it)[0] == "Garage is open" }
+        Thread.sleep(1500)
+        assertFalse("the player never started", playing()); assertEquals(before, title())
+        assertEquals(1, count("POST /home"))
+        neverPaused(heard)
+    }
+
+    @Test fun garageRowButtonAwayDoesNothing() {
+        away = "true"
+        rowsWhen("garage") { it.size == 2 && names(it)[1] == "Open anyway" }.let { assertTrue(it[0].description.extras?.containsKey(androidx.media.utils.MediaConstants.DESCRIPTION_EXTRAS_KEY_CUSTOM_BROWSER_ACTION_ID_LIST) != true) }
+        inst.runOnMainSync { browser.sendCustomAction(CarService.GARAGE_OPEN, Bundle(), null) }
+        Thread.sleep(2000)
+        assertEquals(0, count("POST /home"))
+    }
+
     @Test fun anItemFromBeforeDoesNothing() {
         play("0123456789abcdef")
         Thread.sleep(2000)

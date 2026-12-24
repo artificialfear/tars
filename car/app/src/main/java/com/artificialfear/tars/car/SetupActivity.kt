@@ -102,7 +102,10 @@ class SetupActivity : ComponentActivity() {
         val m = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         mic.text = if (m) "MICROPHONE: ALLOWED" else "ALLOW MICROPHONE"
         top.text = if (Settings.canDrawOverlays(this)) "APPEAR ON TOP: ALLOWED" else "ALLOW APPEAR ON TOP"
-        talk.text = if (prefs.lastTalk.isBlank()) "" else "Last talk: " + prefs.lastTalk
+        talk.text = listOf(
+            if (prefs.lastTalk.isBlank()) "" else "Last talk: " + prefs.lastTalk,
+            when (prefs.rowButtons) { -1 -> ""; 0 -> "Garage button without the player: not supported by the car"; else -> "Garage button without the player: supported by the car" },
+        ).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     private fun save(code: String) {

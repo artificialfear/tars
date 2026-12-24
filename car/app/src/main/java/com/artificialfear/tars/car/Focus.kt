@@ -12,22 +12,31 @@ import androidx.media3.common.Player
  * Borrows the speakers instead of taking them, so music or a podcast picks up again when he's done. (The player's own
  * handling always takes them for good.) The player isn't paused while he's still listening or thinking: the speech
  * recognizer borrows the speakers then, and he simply asks for them back when he has something to say.
+ *
+ * [quiet] (the garage): music is only turned down while he says a line, and plays normally while the door moves.
  */
-class Focus(context: Context, private val player: Player) : Player.Listener, AudioManager.OnAudioFocusChangeListener {
+class Focus(context: Context, private val player: Player, private val quiet: () -> Boolean) : Player.Listener, AudioManager.OnAudioFocusChangeListener {
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+    private val borrow = request(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+    private val duck = request(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+    private var using = borrow
+    private fun request(gain: Int) = AudioFocusRequest.Builder(gain)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setOnAudioFocusChangeListener(this, Handler(Looper.getMainLooper())).build()
     private var have = false
     private var held = false       // paused by a call or a direction, to go on afterwards
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (!events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) return
-        val busy = player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY
+        if (!events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) return
+        val q = quiet()
+        val busy = player.playbackState == Player.STATE_READY || (player.playbackState == Player.STATE_BUFFERING && !q)
         if (player.playWhenReady && busy) {
             held = false
+            val want = if (q) duck else borrow
+            if (have && using !== want) drop()
             if (!have) {
-                have = audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                using = want
+                have = audio.requestAudioFocus(want) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
                 if (!have && player.playbackState == Player.STATE_READY) player.pause()     // on a call
             }
         } else if (!held) drop()
@@ -46,5 +55,5 @@ class Focus(context: Context, private val player: Player) : Player.Listener, Aud
         }
     }
 
-    fun drop() { held = false; have = false; audio.abandonAudioFocusRequest(request) }
+    fun drop() { held = false; have = false; audio.abandonAudioFocusRequest(using) }
 }
