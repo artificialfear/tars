@@ -51,6 +51,8 @@ class CarService : MediaLibraryService() {
         player = make(C.USAGE_MEDIA)
         focus = Focus(this, player) { player.currentMediaItem?.mediaId in quiet }
         player.addListener(focus)
+        player.addListener(object : Player.Listener { override fun onEvents(p: Player, e: Player.Events) {
+            android.util.Log.i("TARSDBG", "ev=" + (0 until e.size()).map { e.get(it) } + " st=${p.playbackState} pwr=${p.playWhenReady} n=${p.mediaItemCount} at=${p.currentMediaItemIndex} pos=${p.currentPosition} t=${p.mediaMetadata.title}") } })
         aside = make(C.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         asideFocus = Focus(this, aside) { true }
         aside.addListener(asideFocus)
@@ -174,6 +176,7 @@ class CarService : MediaLibraryService() {
 
     /** Queues [id] after [after]. The player may not have [after] yet (it's being handed over), so it looks again shortly. */
     private fun follow(after: String, id: String, title: String, tries: Int) {
+        android.util.Log.i("TARSDBG", "follow tries=$tries found=${indexOf(after)} st=${player.playbackState}")
         quiet.add(id)
         val where = if (indexOf(after, aside) >= 0) aside else player
         val at = indexOf(after, where)
