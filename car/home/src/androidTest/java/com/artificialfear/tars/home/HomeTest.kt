@@ -86,7 +86,7 @@ class HomeTest {
     private fun tap(d: androidx.car.app.model.OnClickDelegate) { ui { d.sendClick(object : OnDoneCallback {}) }; inst.waitForIdleSync() }
     private fun moves() = seen.filter { it.first == "POST /home" }.map { JSONObject(it.second).getString("action") }
     private fun pushed() = ui { car.getCarService(ScreenManager::class.java) as TestScreenManager }.screensPushed.filterIsInstance<OpenScreen>()
-    private fun question(): MessageTemplate { val q = pushed().last(); return ui { q.onGetTemplate() as MessageTemplate } }
+    private fun question(): MessageTemplate { val q = pushed().last(); return ui { if (q.lifecycle.currentState == Lifecycle.State.INITIALIZED) ScreenController(q).moveToState(Lifecycle.State.RESUMED); q.onGetTemplate() as MessageTemplate } }
 
     @Test fun tilesAreLiveAndKeepTheirTitles() {
         val before = tiles().map { it.title.toString() }
