@@ -137,7 +137,7 @@ class OpenScreen(car: CarContext, private val away: Boolean?, private val yes: (
         true -> "You're away from home. Open the garage anyway?"
         null -> "I can't tell if you're home. Open the garage anyway?"
     }).setTitle("Garage").setHeaderAction(Action.BACK)
-        .addAction(Action.Builder().setTitle("Open").setBackgroundColor(CarColor.PRIMARY).setOnClickListener { yes(); screenManager.pop() }.build())
-        .addAction(Action.Builder().setTitle("Not now").setOnClickListener { screenManager.pop() }.build())
+        .addAction(Action.Builder().setTitle("Open").setBackgroundColor(CarColor.PRIMARY).setOnClickListener { yes(); finish() }.build())
+        .addAction(Action.Builder().setTitle("Not now").setOnClickListener { finish() }.build())
         .build()
 }
