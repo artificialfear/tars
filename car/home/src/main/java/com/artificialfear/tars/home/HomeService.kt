@@ -78,7 +78,7 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
         items.addItem(tile("Morning", if (i?.briefing == "morning") "Briefing is ready" else "Briefing", "sunrise") { speak(Want.Brief("morning")) })
         items.addItem(tile("Evening", if (i?.briefing == "evening") "Wrap-up is ready" else "Wrap-up", "evening") { speak(Want.Brief("evening")) })
         val b = GridTemplate.Builder().setTitle("TARS").setHeaderAction(Action.APP_ICON).setSingleList(items.build())
-        if (carContext.carAppApiLevel >= 8) b.setItemSize(GridTemplate.ITEM_SIZE_SMALL)
+        if (runCatching { carContext.carAppApiLevel }.getOrDefault(1) >= 8) b.setItemSize(GridTemplate.ITEM_SIZE_SMALL)
         return b.build()
     }
 
