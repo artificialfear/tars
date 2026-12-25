@@ -19,7 +19,7 @@ import androidx.media3.common.Player
  *
  * [quiet] (the garage): music is only turned down while he says a line, and plays normally while the door moves.
  */
-class Focus(context: Context, private val player: Player, private val quiet: () -> Boolean, private val insist: Boolean = false) : Player.Listener, AudioManager.OnAudioFocusChangeListener {
+class Focus(context: Context, private val player: Player, private val insist: Boolean = false, private val quiet: () -> Boolean) : Player.Listener, AudioManager.OnAudioFocusChangeListener {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val borrow = request(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
     private val duck = request(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
