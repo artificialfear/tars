@@ -12,6 +12,15 @@ adb logcat -d > car-test/logcat.txt
 grep "TALK way" car-test/logcat.txt
 grep -q "^OK (" car-test/result.txt && grep -q "^OK (" car-test/talk.txt; ok=$?
 [ $ok = 0 ] || grep -E "AndroidRuntime|ExoPlayer|MediaSession|TestRunner|tars" car-test/logcat.txt | tail -80
+# TARS Home: the tiles, with Google's car test kit, then its setup screen.
+HA=car/home/build/outputs/apk
+adb install -r $HA/debug/home-debug.apk && adb install -r $HA/androidTest/debug/home-debug-androidTest.apk || exit 1
+adb logcat -c
+adb shell am instrument -w com.artificialfear.tars.home.test/androidx.test.runner.AndroidJUnitRunner | tee car-test/home.txt
+grep -q "^OK (" car-test/home.txt || { ok=1; adb logcat -d | grep -E "AndroidRuntime|TestRunner|tars" | tail -60; }
+adb shell am start -W -n com.artificialfear.tars.home/.SetupActivity
+sleep 3
+adb shell pidof com.artificialfear.tars.home || { echo "TARS Home closed on launch"; exit 1; }
 adb uninstall com.artificialfear.tars.car.test; adb uninstall com.artificialfear.tars.car
 adb install -r $A/release/app-release.apk || exit 1
 adb shell am start -W -n com.artificialfear.tars.car/.SetupActivity
