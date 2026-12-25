@@ -39,7 +39,7 @@ object Listen {
         val direct = appVisible || !Settings.canDrawOverlays(context)
         val way = if (appVisible) "app open" else if (direct) "background mic" else "listening screen"
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            throw Failed(way, "Allow the microphone in TARS Car on your phone")
+            throw Failed(way, "Allow the microphone in the TARS app on your phone")
         val f = CompletableFuture<String>()
         waiting?.cancel(true)
         waiting = f; screenOpened = false

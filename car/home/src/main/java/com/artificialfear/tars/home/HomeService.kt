@@ -28,10 +28,9 @@ import com.artificialfear.tars.car.Lines
 import com.artificialfear.tars.car.Say
 import com.artificialfear.tars.car.Speaker
 import com.artificialfear.tars.car.Want
-import com.artificialfear.tars.core.R
 import java.time.LocalDateTime
 
-/** TARS Home: a smart-home app for Android Auto. Six tiles that do things without opening a player. */
+/** TARS Home: a smart-home app for Android Auto. Seven tiles that do things without opening a player. */
 class HomeService : CarAppService() {
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
@@ -71,25 +70,26 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
         val i = engine.info
         val items = ItemList.Builder()
         items.addItem(garageTile())
+        items.addItem(tile("Talk", if (talking) "Listening" else "Tap, then speak", "talk") { talk() })
         items.addItem(tile("Weather", i?.weather?.let { Say.weatherTile(it) } ?: "Rest of today", i?.weather?.let { Say.sky(it) } ?: "partly") { ask("What's the weather for the rest of today?") })
-        items.addItem(tile("Next event", i?.next?.let { Say.eventTile(it, LocalDateTime.now()) } ?: if (i != null) "None this week" else "What's next", "calendar") {
+        items.addItem(tile("Next event", i?.next?.let { Say.eventTile(it, LocalDateTime.now()) } ?: if (i != null) "None this week" else "What's next", "calendar", i?.next?.start?.dayOfMonth?.toString()) {
             ask("What's my next event, and when do I need to leave for it?") })
-        items.addItem(tile("Raven Band", when (val n = engine.hub) { null -> "What needs me"; 0 -> "Nothing waiting"; 1 -> "1 needs you"; else -> "$n need you" }, "hub") { ask("What needs me today?") })
-        items.addItem(tile("Morning", if (i?.briefing == "morning") "Briefing is ready" else "Briefing", "sunrise") { speak(Want.Brief("morning")) })
+        items.addItem(tile("Raven Band", when (val n = engine.hub) { null -> "What needs me"; 0 -> "Nothing waiting"; 1 -> "1 needs you"; else -> "$n need you" }, "raven", engine.hub?.takeIf { it > 0 }?.toString()) { ask("What needs me today?") })
+        items.addItem(tile("Morning", if (i?.briefing == "morning") "Briefing is ready" else "Briefing", "morning") { speak(Want.Brief("morning")) })
         items.addItem(tile("Evening", if (i?.briefing == "evening") "Wrap-up is ready" else "Wrap-up", "evening") { speak(Want.Brief("evening")) })
         val b = GridTemplate.Builder().setTitle("TARS").setHeaderAction(Action.APP_ICON).setSingleList(items.build())
         if (runCatching { carContext.carAppApiLevel }.getOrDefault(1) >= 8) b.setItemSize(GridTemplate.ITEM_SIZE_SMALL)
         return b.build()
     }
 
-    private fun tile(title: String, text: String, icon: String, tap: () -> Unit) =
-        GridItem.Builder().setTitle(title).setText(text).setImage(picture(icon), GridItem.IMAGE_TYPE_ICON).setOnClickListener { tap() }.build()
+    /** mark: the number drawn on the picture (the calendar's day, how many things are waiting). */
+    private fun tile(title: String, text: String, icon: String, mark: String? = null, tap: () -> Unit) =
+        GridItem.Builder().setTitle(title).setText(text).setImage(picture(icon, mark), GridItem.IMAGE_TYPE_ICON).setOnClickListener { tap() }.build()
 
-    private fun picture(name: String): CarIcon {
-        val id = carContext.resources.getIdentifier("t_$name", "drawable", carContext.packageName)
-        val b = CarIcon.Builder(IconCompat.createWithResource(carContext, if (id != 0) id else R.drawable.t_said))
-        if (!name.startsWith("garage_")) b.setTint(CarColor.createCustom(AMBER, AMBER))
-        return b.build()
+    private val drawn = HashMap<String, CarIcon>()
+    private fun picture(name: String, mark: String?): CarIcon = drawn.getOrPut("$name/$mark") {
+        CarIcon.Builder(if (mark == null) IconCompat.createWithResource(carContext, Pictures.id(name))
+            else IconCompat.createWithBitmap(Pictures.marked(carContext.resources, name, mark))).build()
     }
 
     private fun garageTile(): GridItem {
@@ -113,6 +113,17 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
         speaker.say(id, overMusic = true)
         invalidate()
     }
+    private var talkId: String? = null
+    private val talking get() = talkId != null && !heard
+    private var heard = false
+    private fun talk() {
+        if (talking) return
+        heard = false
+        val id = engine.start(Want.Talk)
+        talkId = id
+        speaker.say(id, overMusic = false)
+        invalidate()
+    }
     private fun ask(q: String) = speak(Want.Ask(q))
     private fun speak(w: Want) {
         CarToast.makeText(carContext, "One moment", CarToast.LENGTH_SHORT).show()
@@ -123,8 +134,9 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
     private fun titled(id: String, title: String) {
         if (gone || title.isEmpty()) return
         val door = id in doorClips
+        if (id == talkId && title != "Listening…") { heard = true; invalidate() }
         if (door && title != Lines.TITLES[Lines.G_OPENING] && title != Lines.TITLES[Lines.G_CLOSING]) { doorBusy = false; invalidate() }
-        if (door || title.startsWith("No signal") || title.contains("rejected")) CarToast.makeText(carContext, title, CarToast.LENGTH_LONG).show()
+        if (door || id == talkId || title.startsWith("No signal") || title.contains("rejected")) CarToast.makeText(carContext, title, CarToast.LENGTH_LONG).show()
     }
 
     companion object { const val AMBER = 0xFFEF9F27.toInt() }

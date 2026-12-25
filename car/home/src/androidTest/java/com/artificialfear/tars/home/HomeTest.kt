@@ -115,6 +115,41 @@ class HomeTest {
         assertEquals("64°, some clouds", Say.weatherTile(com.artificialfear.tars.car.Weather(64, 2, true, "partly cloudy", null)))
     }
 
+    @Test fun louderButNeverOver() {
+        val rate = 24000
+        fun run(size: Float): Pair<Float, Int> {
+            val l = com.artificialfear.tars.car.Louder(4f)
+            var sum = 0.0; var peak = 0
+            for (i in 0 until rate) {
+                val v = l.next((Math.sin(i * 2 * Math.PI * 220 / rate) * size).toInt().toShort()).toInt()
+                if (i > rate / 2) { sum += v.toDouble() * v; peak = maxOf(peak, Math.abs(v)) }
+            }
+            return Math.sqrt(sum / (rate / 2)).toFloat() to peak
+        }
+        val quiet = run(3000f); val loud = run(30000f)
+        assertEquals("quiet speech is four times up", 3000 * 4 / Math.sqrt(2.0), quiet.first.toDouble(), 100.0)
+        assertTrue("loud peaks are held: ${loud.second}", loud.second in 28000..31000)
+    }
+
+    @Test fun picturesAreInColorAndNumbered() {
+        val res = ApplicationProvider.getApplicationContext<android.content.Context>().resources
+        for (n in listOf("garage_closed", "garage_open", "garage_offline", "talk", "sun", "moon", "partly", "cloud", "rain", "snow", "storm", "fog", "calendar", "raven", "morning", "evening")) {
+            val b = android.graphics.BitmapFactory.decodeResource(res, Pictures.id(n), android.graphics.BitmapFactory.Options().apply { inScaled = false })
+            assertEquals(n, 192, b.width)
+        }
+        fun px(m: String) = Pictures.marked(res, "calendar", m).let { b -> (0 until 192 * 192).count { b.getPixel(it % 192, it / 192) == 0xFF1B1D2A.toInt() } }
+        assertTrue("the day is drawn", px("29") > 300)
+        assertEquals("the raven's count is red", 0xFFE23B32.toInt(), Pictures.marked(res, "raven", "2").getPixel(148 - 28, 44))
+    }
+
+    @Test fun talkWithoutTheMicSaysWhy() {
+        assertEquals("Tap, then speak", tile("Talk").text.toString())
+        tap(tile("Talk").onClickDelegate!!)
+        until("back to normal") { tile("Talk").text.toString() == "Tap, then speak" }
+        assertTrue("nothing was asked", seen.none { it.first == "POST /ask" })
+        until("he says so") { ui { screen.speaker.player.currentPosition > 100 || screen.speaker.player.playbackState == androidx.media3.common.Player.STATE_ENDED } }
+    }
+
     @Test fun openingAsksThenOpensOnce() {
         until("door") { tile("Garage").text.toString().startsWith("Closed") }
         tap(tile("Garage").onClickDelegate!!)

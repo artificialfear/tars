@@ -5,4 +5,8 @@
         <item name="android:colorAccent">#EF9F27</item>
         <item name="android:colorPrimary">#EF9F27</item>
     </style>
+    <style name="TarsHome.Listen">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">#CC000000</item>
+    </style>
 </resources>
