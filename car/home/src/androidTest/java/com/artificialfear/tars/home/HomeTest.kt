@@ -13,7 +13,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.artificialfear.tars.car.Engine
+import com.artificialfear.tars.car.Door
+import com.artificialfear.tars.car.Next
 import com.artificialfear.tars.car.Prefs
+import com.artificialfear.tars.car.Say
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -92,9 +95,24 @@ class HomeTest {
         val before = tiles().map { it.title.toString() }
         until("real numbers") { tile("Weather").text.toString() == "64°, overcast" && tile("Raven Band").text.toString() == "3 need you" }
         assertEquals("titles never change", before, tiles().map { it.title.toString() })
-        assertEquals("Closed, for 2 h 5 min", tile("Garage").text.toString())
-        assertEquals("Dentist, Tomorrow at 2:30 PM", tile("Next event").text.toString())
+        assertEquals("Closed, 2 h", tile("Garage").text.toString())
+        assertEquals("Dentist, " + LocalDate.now().plusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.US)), tile("Next event").text.toString())
         assertTrue(moves().isEmpty())
+    }
+
+    @Test fun labelsFitTheTile() {
+        val now = java.time.LocalDateTime.of(2026, 12, 25, 10, 20)
+        fun e(t: String, at: java.time.LocalDateTime = now.plusDays(4)) = Say.eventTile(Next(t, at), now)
+        assertEquals("Renew car", e("Reminder: Renew car registration"))
+        assertEquals("Dentist, 2:30", e("Dentist", now.withHour(14).withMinute(30)))
+        assertEquals("Dinner", e("Dinner with the Hendersons"))
+        assertEquals("Professionaldev…", e("Professionaldevelopmentday"))
+        val names = listOf("Winter Concert Rehearsal", "PL", "Lunch and Learn planning", "All-State auditions: day 2", "Meeting - Applications Team")
+        for (n in names) assertTrue(e(n), e(n).length in 1..Say.TILE)
+        for (m in listOf(0L, 5, 59, 60, 660, 2879, 2880, 20000)) for (s in listOf("open", "closed"))
+            assertTrue(Say.doorTile(Door("x", s, 0), m * 60_000).length <= Say.TILE)
+        assertEquals("Closed, 11 h", Say.doorTile(Door("x", "closed", 0), 11 * 3_600_000L + 9))
+        assertEquals("64°, some clouds", Say.weatherTile(com.artificialfear.tars.car.Weather(64, 2, true, "partly cloudy", null)))
     }
 
     @Test fun openingAsksThenOpensOnce() {
@@ -106,7 +124,7 @@ class HomeTest {
         tap(yes.onClickDelegate!!)
         assertTrue("spinner", tile("Garage").isLoading)
         tap(yes.onClickDelegate!!)               // a second tap
-        until("open") { tile("Garage").text.toString().startsWith("Open,") && !tile("Garage").isLoading }
+        until("open") { tile("Garage").text.toString().startsWith("Open") && !tile("Garage").isLoading }
         assertEquals(listOf("open"), moves())
     }
 
@@ -127,7 +145,7 @@ class HomeTest {
 
     @Test fun closingIsOneTap() {
         door = "open"; ui { screen.engine.refresh(0) }
-        until("open") { tile("Garage").text.toString().startsWith("Open,") }
+        until("open") { tile("Garage").text.toString().startsWith("Open") }
         tap(tile("Garage").onClickDelegate!!)
         until("closed") { tile("Garage").text.toString().startsWith("Closed") && !tile("Garage").isLoading }
         assertEquals(listOf("close"), moves())
