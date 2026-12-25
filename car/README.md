@@ -38,3 +38,20 @@ To update, download and open the new file; it installs over the old one.
 - `Listen`: Android silences the mic for apps that aren't on screen, so Talk opens `ListenActivity` on the phone for a few seconds
   (needs "Appear on top"). It uses the phone's mic, not the car's. Results go to the problem log as kind "car".
 - `car/test.sh` runs on the CI emulator: a MediaBrowser drives the app as Android Auto does, against a pretend uplink.
+
+# TARS Home (the tiles)
+
+A second app, `car/home`: a smart-home app for Android Auto (Car App Library, category IOT). Six small tiles: Garage, Weather, Next event,
+Raven Band, Morning, Evening. Nothing opens a player. Closing the garage is one tap; opening asks first. TARS the media app stays as it is
+(Talk, Replay, "Play ... on TARS").
+
+Android Auto only shows this kind of app when it came from Google Play, so it goes on a private **internal test** there. Not public, no review.
+
+1. In Play Console: Create app, name **TARS Home**, App, Free.
+2. Upload key (once): two repository secrets on GitHub, `PLAY_KEYSTORE_B64` and `PLAY_KEYSTORE_PASS` (alias `upload`). Then GitHub builds
+   `tars-home.aab` on the `home-latest` release.
+3. Test and release > Testing > Internal testing: add your own Gmail as a tester, create a release, upload `tars-home.aab`, roll it out.
+4. Open the tester link on the phone, accept, install from Google Play.
+5. Open **TARS Home** on the phone, enter the full TARS access code, Save and check. Then connect to the car.
+
+Shared code (uplink, voice, garage, pictures) is in `car/core`.

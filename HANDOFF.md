@@ -3,6 +3,16 @@
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
 
+## TARS Home, the tile app (12/25/2026): car/home, NOT in Mat's hands yet
+- Mat doesn't like the list in the media app and the player popping up. He chose the Google Play route: a separate IOT app on a private internal test track.
+  He opens the developer account himself (US$25, ID check). Package com.artificialfear.tars.home: permanent once uploaded.
+- Waiting on: his account, then an upload key (secrets PLAY_KEYSTORE_B64, PLAY_KEYSTORE_PASS, alias upload). Without them CI tests the app but publishes nothing.
+- Play needs targetSdk 36 for new apps, so car/ moved to AGP 8.9.1, Gradle 8.11.1, Kotlin 2.0.21, compileSdk 36. The media app still targets 34.
+- Tile titles must never change: Android Auto counts a grid with new titles as a step and closes the app after five. Live text is the second line.
+- Opening is two taps everywhere (tile, then Open), closing is one. setItemSize SMALL needs Car API 8.
+- NOT tested: a real car. Since Android 15 an app off the phone's screen can be refused audio focus (Focus insist = true: speaks anyway, and presses pause/play around
+  briefings). Talk isn't in this app; the car's own mic (CarAudioRecord) is an option later.
+
 ## Car screen, second version (12/24/2026): uplink 2.47.0 · car build after 4 (Mat must install it)
 - Mat tested the first version in his car 12/24: tiles, briefing and Talk all work; "Hey Google" doesn't (his phone's problem, he's not worried).
 - GET /car (worker.js carTiles): {weather, next, door, away, briefing}, no Claude. away = person.mat not "home" and over NEAR_KM (1) from zone.home; null when
