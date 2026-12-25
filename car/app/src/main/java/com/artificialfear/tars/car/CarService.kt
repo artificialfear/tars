@@ -9,19 +9,12 @@ import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.annotation.OptIn
 import androidx.media.utils.MediaConstants
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import androidx.media3.extractor.ExtractorsFactory
-import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
@@ -54,17 +47,7 @@ class CarService : MediaLibraryService() {
         }, onFollow = { after, id, t -> main.post { follow(after, id, t, 40) } }, onInfo = {
             main.post { for (tab in listOf(NOW, GARAGE)) session.notifyChildrenChanged(tab, children(tab).orEmpty().size, null) }
         })
-        val source = DefaultMediaSourceFactory(DataSource.Factory { ClipDataSource(engine::clip) },
-            ExtractorsFactory { arrayOf(PcmExtractor(), Mp3Extractor(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)) })
-            // The engine does its own retrying; a failed clip has nothing more to give.
-            .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(0) {
-                override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
-            })
-        fun make(usage: Int) = ExoPlayer.Builder(this, source)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
+        fun make(usage: Int) = clipPlayer(this, usage, engine::clip)
         player = make(C.USAGE_MEDIA)
         focus = Focus(this, player) { player.currentMediaItem?.mediaId in quiet }
         player.addListener(focus)
@@ -75,7 +58,7 @@ class CarService : MediaLibraryService() {
             .setCustomLayout(listOf(button("Talk to TARS", R.drawable.ic_talk, TALK), button("Say it again", R.drawable.ic_again, AGAIN)))
             .build()
         engine.prepareLines()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_tars) })
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(com.artificialfear.tars.core.R.drawable.ic_tars) })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "tars-car"
-include(":app")
+include(":core", ":app", ":home")

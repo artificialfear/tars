@@ -1,0 +1,154 @@
+package com.artificialfear.tars.home
+
+import androidx.car.app.OnDoneCallback
+import androidx.car.app.model.GridItem
+import androidx.car.app.model.GridTemplate
+import androidx.car.app.model.MessageTemplate
+import androidx.car.app.testing.ScreenController
+import androidx.car.app.testing.TestCarContext
+import androidx.car.app.testing.TestScreenManager
+import androidx.car.app.ScreenManager
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.artificialfear.tars.car.Engine
+import com.artificialfear.tars.car.Prefs
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Builds and taps the car screens with Google's own test kit, against a pretend uplink. */
+@RunWith(AndroidJUnit4::class)
+class HomeTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val server = MockWebServer()
+    private val seen = CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile private var door = "closed"
+    @Volatile private var away = "false"
+    @Volatile private var works = true
+    private lateinit var car: TestCarContext
+    private lateinit var screen: HomeScreen
+    private lateinit var control: ScreenController
+
+    private fun <T> ui(f: () -> T): T { var r: Result<T>? = null; inst.runOnMainSync { r = runCatching(f) }; return r!!.getOrThrow() }
+
+    @Before fun start() {
+        Engine.stallMs = 4_000; Engine.pollMs = 400
+        val mp3 = ByteArray(417 * 40).also { for (i in 0 until 40) { it[i * 417] = 0xFF.toByte(); it[i * 417 + 1] = 0xFB.toByte(); it[i * 417 + 2] = 0x90.toByte(); it[i * 417 + 3] = 0xC0.toByte() } }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path!!; val body = request.body.readUtf8()
+                seen.add(request.method + " " + path to body)
+                return MockResponse().apply {
+                    when (path) {
+                        "/car" -> setBody("""{"ok":true,"weather":{"temp":64,"code":3,"day":true,"text":"overcast","high":70},"next":{"title":"Reminder: Dentist","start":"${LocalDate.now().plusDays(1)}T14:30"},"door":{"id":"cover.g","state":"$door","since":"${OffsetDateTime.now().minusMinutes(125)}"},"away":$away,"briefing":"morning"}""")
+                        "/hub/needs" -> setBody("""{"text":"Needs Mat (3):\n- a"}""")
+                        "/tts" -> setBody(okio.Buffer().write(mp3))
+                        "/briefing" -> setBody("""{"text":"Two events.","kind":"morning","at":"T1","date":"${LocalDate.now()}"}""")
+                        "/home" -> { val open = JSONObject(body).getString("action") == "open"
+                            if (works) { door = if (open) "opening" else "closing"
+                                java.util.Timer().schedule(object : java.util.TimerTask() { override fun run() { door = if (open) "open" else "closed" } }, 1500) }
+                            setBody("{}") }
+                        else -> setBody("{}")
+                    }
+                }
+            }
+        }
+        server.start()
+        Prefs(ApplicationProvider.getApplicationContext()).apply { uplink = "http://localhost:${server.port}"; code = "good" }
+        ui {
+            car = TestCarContext.createCarContext(ApplicationProvider.getApplicationContext())
+            screen = HomeScreen(car)
+            control = ScreenController(screen)
+            control.moveToState(Lifecycle.State.RESUMED)
+        }
+    }
+    @After fun stop() { ui { control.moveToState(Lifecycle.State.DESTROYED) }; Thread.sleep(300); server.shutdown() }
+
+    private fun tiles() = ui { (screen.onGetTemplate() as GridTemplate).singleList!!.items.map { it as GridItem } }
+    private fun tile(t: String) = tiles().first { it.title.toString() == t }
+    private fun until(what: String, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!ok()) { if (System.currentTimeMillis() > end) throw AssertionError("waited for $what; tiles=${tiles().map { "${it.title}: ${it.text}" }} seen=${seen.map { it.first }}"); Thread.sleep(100) }
+    }
+    private fun tap(d: androidx.car.app.model.OnClickDelegate) { ui { d.sendClick(object : OnDoneCallback {}) }; inst.waitForIdleSync() }
+    private fun moves() = seen.filter { it.first == "POST /home" }.map { JSONObject(it.second).getString("action") }
+    private fun pushed() = ui { car.getCarService(ScreenManager::class.java) as TestScreenManager }.screensPushed.filterIsInstance<OpenScreen>()
+    private fun question() = ui { pushed().last().onGetTemplate() as MessageTemplate }
+
+    @Test fun tilesAreLiveAndKeepTheirTitles() {
+        val before = tiles().map { it.title.toString() }
+        until("real numbers") { tile("Weather").text.toString() == "64°, overcast" && tile("Raven Band").text.toString() == "3 need you" }
+        assertEquals("titles never change", before, tiles().map { it.title.toString() })
+        assertEquals("Closed, for 2 h 5 min", tile("Garage").text.toString())
+        assertEquals("Dentist, Tomorrow at 2:30 PM", tile("Next event").text.toString())
+        assertTrue(moves().isEmpty())
+    }
+
+    @Test fun openingAsksThenOpensOnce() {
+        until("door") { tile("Garage").text.toString().startsWith("Closed") }
+        tap(tile("Garage").onClickDelegate!!)
+        assertTrue("a tap on the tile only asks", moves().isEmpty())
+        assertEquals("Open the garage?", question().message.toString())
+        val yes = question().actions[0]
+        tap(yes.onClickDelegate!!)
+        assertTrue("spinner", tile("Garage").isLoading)
+        tap(yes.onClickDelegate!!)               // a second tap
+        until("open") { tile("Garage").text.toString().startsWith("Open,") && !tile("Garage").isLoading }
+        assertEquals(listOf("open"), moves())
+    }
+
+    @Test fun notNowDoesNothing() {
+        until("door") { tile("Garage").text.toString().startsWith("Closed") }
+        tap(tile("Garage").onClickDelegate!!)
+        tap(question().actions[1].onClickDelegate!!)
+        Thread.sleep(800)
+        assertTrue(moves().isEmpty())
+    }
+
+    @Test fun awayIsSaid() {
+        away = "true"; ui { screen.engine.refresh(0) }
+        until("away") { screen.engine.info?.away == true }
+        tap(tile("Garage").onClickDelegate!!)
+        assertTrue(question().message.toString().startsWith("You're away from home"))
+    }
+
+    @Test fun closingIsOneTap() {
+        door = "open"; ui { screen.engine.refresh(0) }
+        until("open") { tile("Garage").text.toString().startsWith("Open,") }
+        tap(tile("Garage").onClickDelegate!!)
+        until("closed") { tile("Garage").text.toString().startsWith("Closed") && !tile("Garage").isLoading }
+        assertEquals(listOf("close"), moves())
+    }
+
+    @Test fun stuckDoorStopsTheSpinner() {
+        works = false
+        until("door") { tile("Garage").text.toString().startsWith("Closed") }
+        tap(tile("Garage").onClickDelegate!!); tap(question().actions[0].onClickDelegate!!)
+        assertTrue(tile("Garage").isLoading)
+        until("given up") { !tile("Garage").isLoading }
+        assertEquals(listOf("open"), moves())
+    }
+
+    @Test fun briefingPlays() {
+        tap(tile("Morning").onClickDelegate!!)
+        until("his voice") { ui { screen.speaker.player.currentPosition > 100 || screen.speaker.player.playbackState == androidx.media3.common.Player.STATE_ENDED } }
+    }
+
+    @Test fun withoutACodeItSaysSo() {
+        Prefs(ApplicationProvider.getApplicationContext()).code = ""
+        assertTrue(ui { screen.onGetTemplate() } is MessageTemplate)
+    }
+}
