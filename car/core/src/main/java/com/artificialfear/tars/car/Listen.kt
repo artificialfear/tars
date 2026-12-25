@@ -33,7 +33,7 @@ object Listen {
     private val main = Handler(Looper.getMainLooper())
     @Volatile var appVisible = false
     @Volatile internal var waiting: CompletableFuture<String>? = null
-    @Volatile internal var screenOpened = false
+    @Volatile var screenOpened = false
 
     fun hear(context: Context): Heard {
         val direct = appVisible || !Settings.canDrawOverlays(context)
