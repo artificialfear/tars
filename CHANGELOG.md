@@ -2,6 +2,10 @@
 
 ## TARS Home: labels that fit (2026-12-25)
 - The garage tile reads "Closed, 11 h", and long event names stop at a whole word. Tap Next event to hear all of it.
+- Every tile has its own colorful picture. The garage opens (with a car inside) and closes, the weather matches the sky, the calendar shows the day of your
+  next event, and the raven wears the number of things waiting.
+- A Talk tile. It needs the microphone and "Appear on top", both on TARS Home's setup screen.
+- TARS is much louder.
 
 ## The Now tab is a list again (car app build after 8, 2026-12-24)
 - The tiles were too big in Mat's car, and Android Auto sets their size. It's a list now, with an icon on each row and the temperature, Hub count

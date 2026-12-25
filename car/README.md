@@ -41,7 +41,7 @@ To update, download and open the new file; it installs over the old one.
 
 # TARS Home (the tiles)
 
-A second app, `car/home`: a smart-home app for Android Auto (Car App Library, category IOT). Six small tiles: Garage, Weather, Next event,
+A second app, `car/home`: a smart-home app for Android Auto (Car App Library, category IOT). Seven small tiles: Garage, Talk, Weather, Next event,
 Raven Band, Morning, Evening. Nothing opens a player. Closing the garage is one tap; opening asks first. TARS the media app stays as it is
 (Talk, Replay, "Play ... on TARS").
 

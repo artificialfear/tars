@@ -9,7 +9,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -18,14 +21,18 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 
 /** A player for tars://clip/<id>. */
 @OptIn(UnstableApi::class)
-fun clipPlayer(context: Context, usage: Int, find: (String) -> Clip?): ExoPlayer {
+fun clipPlayer(context: Context, usage: Int, find: (String) -> Clip?, gain: Float = 1f): ExoPlayer {
     val source = DefaultMediaSourceFactory(DataSource.Factory { ClipDataSource(find) },
         ExtractorsFactory { arrayOf(PcmExtractor(), Mp3Extractor(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)) })
         // The engine does its own retrying; a failed clip has nothing more to give.
         .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy(0) {
             override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
         })
-    return ExoPlayer.Builder(context, source)
+    val sound = object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context).setAudioProcessors(if (gain == 1f) emptyArray() else arrayOf(Louder(gain))).build()
+    }
+    return ExoPlayer.Builder(context, sound, source)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), false)
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -36,7 +43,7 @@ fun clipPlayer(context: Context, usage: Int, find: (String) -> Clip?): ExoPlayer
 class Speaker(context: Context, find: (String) -> Clip?) {
     private val main = Handler(Looper.getMainLooper())
     private val quiet = HashSet<String>()
-    val player = clipPlayer(context, C.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, find)
+    val player = clipPlayer(context, C.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, find, GAIN)
     private val focus = Focus(context, player, insist = true) { player.currentMediaItem?.mediaId in quiet }.also { player.addListener(it) }
     private var released = false
 
@@ -57,4 +64,7 @@ class Speaker(context: Context, find: (String) -> Clip?) {
     }
     fun stop() { player.stop(); player.clearMediaItems() }
     fun release() { released = true; focus.drop(); player.release() }
+
+    /** Mat asked for him to be much louder in the car (12/25): four times the signal, 12 dB. */
+    companion object { const val GAIN = 4f }
 }
