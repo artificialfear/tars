@@ -6,7 +6,9 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 ## TARS Home, the tile app (12/25/2026): car/home, NOT in Mat's hands yet
 - Mat doesn't like the list in the media app and the player popping up. He chose the Google Play route: a separate IOT app on a private internal test track.
   He opens the developer account himself (US$25, ID check). Package com.artificialfear.tars.home: permanent once uploaded.
-- Waiting on: his account, then an upload key (secrets PLAY_KEYSTORE_B64, PLAY_KEYSTORE_PASS, alias upload). Without them CI tests the app but publishes nothing.
+- 12/25: account open, upload key in the repo secrets (Mat has the file), first signed bundle is build 21 on release home-latest. He's uploading it to Internal testing.
+- Unexplained: run 51802533532 failed once in the MEDIA app's garageUnknownPlaceAsksFirstAndClosingNever (door closed, but the player sat idle and never said so).
+  Then 8 full repeats passed. If Mat ever hears "Closing" and no ending, look at CarService.follow() and the player's state first.
 - Play needs targetSdk 36 for new apps, so car/ moved to AGP 8.9.1, Gradle 8.11.1, Kotlin 2.0.21, compileSdk 36. The media app still targets 34.
 - Tile titles must never change: Android Auto counts a grid with new titles as a step and closes the app after five. Live text is the second line.
 - Opening is two taps everywhere (tile, then Open), closing is one. setItemSize SMALL needs Car API 8.
