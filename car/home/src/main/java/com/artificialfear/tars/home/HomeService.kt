@@ -71,8 +71,8 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
         val i = engine.info
         val items = ItemList.Builder()
         items.addItem(garageTile())
-        items.addItem(tile("Weather", i?.weather?.let { "${it.temp}°, ${it.text}" } ?: "Rest of today", i?.weather?.let { Say.sky(it) } ?: "partly") { ask("What's the weather for the rest of today?") })
-        items.addItem(tile("Next event", i?.next?.let { it.title.removePrefix("Reminder: ") + ", " + Say.day(it.start, LocalDateTime.now()) } ?: if (i != null) "Nothing this week" else "What's next", "calendar") {
+        items.addItem(tile("Weather", i?.weather?.let { Say.weatherTile(it) } ?: "Rest of today", i?.weather?.let { Say.sky(it) } ?: "partly") { ask("What's the weather for the rest of today?") })
+        items.addItem(tile("Next event", i?.next?.let { Say.eventTile(it, LocalDateTime.now()) } ?: if (i != null) "None this week" else "What's next", "calendar") {
             ask("What's my next event, and when do I need to leave for it?") })
         items.addItem(tile("Raven Band", when (val n = engine.hub) { null -> "What needs me"; 0 -> "Nothing waiting"; 1 -> "1 needs you"; else -> "$n need you" }, "hub") { ask("What needs me today?") })
         items.addItem(tile("Morning", if (i?.briefing == "morning") "Briefing is ready" else "Briefing", "sunrise") { speak(Want.Brief("morning")) })
@@ -97,7 +97,7 @@ class HomeScreen(car: CarContext) : Screen(car), DefaultLifecycleObserver {
         if (doorBusy || d?.moving == true || (engine.info == null && engine.infoAt == 0L))
             return GridItem.Builder().setTitle("Garage").setText(if (d == null) "Checking" else if (d.state == "opening") "Opening" else if (d.state == "closing") "Closing" else "Working").setLoading(true).build()
         if (d == null || d.offline) return tile("Garage", "Can't see it", "garage_offline") { engine.refresh(0) }
-        val text = d.state.replaceFirstChar { it.uppercase() } + d.forText().let { if (it.isEmpty()) "" else ", " + it.replaceFirstChar { c -> c.lowercase() } }
+        val text = Say.doorTile(d)
         return if (d.state == "open") tile("Garage", text, "garage_open") { moveDoor(Want.Garage(false)) }
         else tile("Garage", text, "garage_closed") {
             // Closing is one tap. Opening the house takes a second one, wherever he is.

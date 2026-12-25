@@ -1,5 +1,8 @@
 # Changelog
 
+## TARS Home: labels that fit (2026-12-25)
+- The garage tile reads "Closed, 11 h", and long event names stop at a whole word. Tap Next event to hear all of it.
+
 ## The Now tab is a list again (car app build after 8, 2026-12-24)
 - The tiles were too big in Mat's car, and Android Auto sets their size. It's a list now, with an icon on each row and the temperature, Hub count
   and next event in the titles.

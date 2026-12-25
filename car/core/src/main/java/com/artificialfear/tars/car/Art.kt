@@ -91,6 +91,34 @@ class ArtProvider : ContentProvider() {
 
 /** Times, weather and counts, worded for a row. */
 object Say {
+    /** About what fits under a small tile in Mat's car: "Briefing is ready" (17) does, "Closed, for 11 h" didn't. */
+    const val TILE = 16
+
+    fun doorTile(d: Door, now: Long = System.currentTimeMillis()): String {
+        val state = d.state.replaceFirstChar { it.uppercase() }
+        val m = ((now - (d.since ?: return state)) / 60_000).toInt()
+        return when {
+            m < 1 -> "$state just now"
+            m < 60 -> "$state, $m min"
+            m < 48 * 60 -> "$state, ${m / 60} h"
+            else -> "$state, ${m / 1440} days"
+        }
+    }
+    fun weatherTile(w: Weather): String = "${w.temp}°, " + when (w.text) { "partly cloudy" -> "some clouds"; "thunderstorms" -> "storms"; "snow showers" -> "snow"; else -> w.text }
+
+    /** The event's name in whole words, with when it is if there's room. A tap has TARS say all of it. */
+    fun eventTile(n: Next, now: LocalDateTime): String {
+        val name = n.title.removePrefix("Reminder: ").trim()
+        val whole = if (n.start.toLocalDate() == now.toLocalDate()) n.start.format(DateTimeFormatter.ofPattern("h:mm", Locale.US)) else n.start.format(DateTimeFormatter.ofPattern("EEE", Locale.US))
+        if (name.length + 2 + whole.length <= TILE) return "$name, $whole"
+        if (name.length <= TILE) return name
+        val words = name.split(Regex("\\s+")).toMutableList()
+        while (words.size > 1 && (words.joinToString(" ").length > TILE || words.last().lowercase() in LOOSE)) words.removeAt(words.size - 1)
+        val short = words.joinToString(" ").trimEnd(',', ':', ';', '-', '&')
+        return if (short.length <= TILE) short else short.take(TILE - 1) + "…"
+    }
+    private val LOOSE = setOf("a", "an", "the", "of", "to", "for", "with", "at", "and", "in", "on", "by", "from", "my", "&", "-", "–", "—")
+
     fun waiting(n: Int?): String? = when (n) { null -> null; 0 -> "Nothing needs you today"; 1 -> "1 thing needs you today"; else -> "$n things need you today" }
     fun day(t: LocalDateTime, now: LocalDateTime): String {
         val d: LocalDate = t.toLocalDate()

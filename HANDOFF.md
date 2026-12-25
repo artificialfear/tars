@@ -6,6 +6,8 @@ Voice assistant with a TARS (Interstellar)-style personality. A static page on G
 ## TARS Home, the tile app (12/25/2026): car/home, NOT in Mat's hands yet
 - Mat doesn't like the list in the media app and the player popping up. He chose the Google Play route: a separate IOT app on a private internal test track.
   He opens the developer account himself (US$25, ID check). Package com.artificialfear.tars.home: permanent once uploaded.
+- 12/25: installed from the internal test and running in his car: 5 small tiles across, all six fit, and the garage opens and closes from them. Labels were cut off past
+  about 17 characters, so the tile wording lives in Say (doorTile, weatherTile, eventTile; TILE = 16). Each update needs a new release in Play Console, uploaded by him.
 - 12/25: account open, upload key in the repo secrets (Mat has the file), first signed bundle is build 21 on release home-latest. He's uploading it to Internal testing.
 - Unexplained: run 51802533532 failed once in the MEDIA app's garageUnknownPlaceAsksFirstAndClosingNever (door closed, but the player sat idle and never said so).
   Then 8 full repeats passed. If Mat ever hears "Closing" and no ending, look at CarService.follow() and the player's state first.
