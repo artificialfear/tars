@@ -37,7 +37,7 @@ class Speaker(context: Context, find: (String) -> Clip?) {
     private val main = Handler(Looper.getMainLooper())
     private val quiet = HashSet<String>()
     val player = clipPlayer(context, C.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, find)
-    private val focus = Focus(context, player, { player.currentMediaItem?.mediaId in quiet }, insist = true).also { player.addListener(it) }
+    private val focus = Focus(context, player, insist = true) { player.currentMediaItem?.mediaId in quiet }.also { player.addListener(it) }
     private var released = false
 
     private fun item(id: String) = MediaItem.Builder().setMediaId(id).setUri("tars://clip/$id").build()
