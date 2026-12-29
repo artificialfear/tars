@@ -1461,7 +1461,7 @@ env.HA_TOKEN = "tok";
 // --- 2.33: spelled names, "tomorrow" after midnight
 {
   const B = await import("../worker/lib/brain.js"), W = await import("../worker/worker.js");
-  const sp = [["Myra", "Myra, M-I-R-A, not participating", "Mira"], ["Myra Stone", "Myra M I R A White no instrument", "Mira Stone"], ["M-I-R-A", "M-I-R-A no instrument", "Mira"], ["Mira", "Myra, M-I-R-A", "Mira"],
+  const sp = [["Myra", "Myra, M-I-R-A, not participating", "Mira"], ["Myra Stone", "Myra M I R A Stone no instrument", "Mira Stone"], ["M-I-R-A", "M-I-R-A no instrument", "Mira"], ["Mira", "Myra, M-I-R-A", "Mira"],
     ["Rio", "Rio, no instrument", "Rio"], ["Rio", "Rio passed 12 and Myra M-I-R-A passed 4", "Rio"], ["Jaden Cole", "Jaden J A Y D I N Cole passed 7", "Jaydin Cole"]];
   for (const [who, said, want] of sp) check(B.spelledWho(who, said) === want, `2.33: spelled: ${said} → ${B.spelledWho(who, said)}`);
   check(B.fixSpelled('<etq who="Myra" reason="no instrument"/> Done.', "Myra M I R A no instrument") === '<etq who="Mira" reason="no instrument"/> Done.' && B.fixSpelled('<tell who="Emily" text="x"/>', "E M M A") === '<tell who="Emily" text="x"/>', "2.33: only student tags are respelled");

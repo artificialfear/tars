@@ -1,5 +1,8 @@
 # Changelog
 
+## Example names (worker 2.47.1, app 2.50.4, 2026-12-29)
+- The example student in the prompt, report card and tests is now a made-up name. Nothing about how TARS works changed.
+
 ## TARS Home: labels that fit (2026-12-25)
 - The garage tile reads "Closed, 11 h", and long event names stop at a whole word. Tap Next event to hear all of it.
 - Every tile has its own colorful picture. The garage opens (with a car inside) and closes, the weather matches the sky, the calendar shows the day of your

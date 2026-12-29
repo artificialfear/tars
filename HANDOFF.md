@@ -2,6 +2,10 @@
 
 Voice assistant with a TARS (Interstellar)-style personality. A static page on GitHub Pages plus a Cloudflare Worker that holds the keys.
 
+## Example names (12/29/2026): uplink 2.47.1 · phone 2.50.4
+- The example student is now Mira Stone (misheard as "Myra"), checked against the Band Ninja roster. Check any new example name the same way.
+- The report card's Band questions use the new name, so rerun it before comparing scores.
+
 
 ## TARS Home, the tile app (12/25/2026): car/home, NOT in Mat's hands yet
 - Mat doesn't like the list in the media app and the player popping up. He chose the Google Play route: a separate IOT app on a private internal test track.
